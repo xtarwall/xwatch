@@ -1,0 +1,20 @@
+{
+  "name": "xtarwall-watch",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local change-aware security checks for coding agents, over MCP and A2A.",
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "bin": {
+    "xtarwall-watch": "bin/dh.ts"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test engine/test/*.test.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2"
+  }
+}
