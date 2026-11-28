@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Xtarwall Watch command line: the two front doors onto the same Watch logic.
+ * XWatch command line: the two front doors onto the same XWatch logic.
  *
- *   dh mcp          Watch as a local stdio MCP server for coding agents.
- *   dh a2a serve    Watch as an A2A 1.0 agent (loopback HTTP, bearer auth).
- *                   Options: [--host h] [--port p] [--allow-remote]
+ *   xwatch mcp          XWatch as a local stdio MCP server for coding agents.
+ *   xwatch a2a serve    XWatch as an A2A 1.0 agent (loopback HTTP, bearer auth).
+ *                       Options: [--host h] [--port p] [--allow-remote]
  *
- * Config comes from the environment only; Watch is passive by default (README.md).
+ * Config comes from the environment only; XWatch is passive by default (README.md).
  */
 import { runBudgetCentsFromEnv } from "../engine/src/economics/budget-args.ts";
 
@@ -16,7 +16,7 @@ const cmd = process.argv[2];
 try {
   runBudgetCentsFromEnv(process.env);
 } catch (e) {
-  console.error(`dh: ${e instanceof Error ? e.message : String(e)}`);
+  console.error(`xwatch: ${e instanceof Error ? e.message : String(e)}`);
   process.exit(2);
 }
 if (cmd === "mcp") {
@@ -25,6 +25,6 @@ if (cmd === "mcp") {
 } else if (cmd === "a2a") {
   await (await import("../engine/src/a2a/entry.ts")).startA2a(process.argv.slice(3));
 } else {
-  console.log("usage: dh mcp | dh a2a serve [--host h] [--port p] [--allow-remote]");
+  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n(also installed as xtarwall-watch)");
   process.exit(cmd === "help" || cmd === "--help" ? 0 : 1);
 }

@@ -1,6 +1,6 @@
 {
-  "name": "xtarwall-watch",
-  "version": "0.1.1",
+  "name": "@xtarwall/xwatch",
+  "version": "0.1.2",
   "type": "module",
   "description": "Local change-aware security checks for coding agents, over MCP and A2A.",
   "keywords": [
@@ -15,18 +15,22 @@
   ],
   "homepage": "https://xtarwall.com/watch/",
   "bugs": {
-    "url": "https://github.com/xtarwall/watch/issues"
+    "url": "https://github.com/xtarwall/xwatch/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/xtarwall/watch.git"
+    "url": "git+https://github.com/xtarwall/xwatch.git"
   },
   "license": "AGPL-3.0-only",
   "engines": {
     "node": ">=22.6"
   },
   "bin": {
+    "xwatch": "dist/bin/dh.js",
     "xtarwall-watch": "dist/bin/dh.js"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "files": [
     "dist/",

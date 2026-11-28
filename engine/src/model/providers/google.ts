@@ -39,7 +39,7 @@ export class GeminiAdapter extends VendorAdapter {
     const text = parts.filter((p) => typeof p?.text === "string" && p.thought !== true).map((p) => p.text as string).join("");
     const refused = !!j.promptFeedback?.blockReason || !first || (typeof first.finishReason === "string" && BLOCKED.has(first.finishReason));
     const u = j.usageMetadata ?? {};
-    // both counts must be present, else usage is "missing" and the call is charged the estimate (Codex review)
+    // both counts must be present, else usage is "missing" and the call is charged the estimate
     const inp = tokenCount(u.promptTokenCount), cand = tokenCount(u.candidatesTokenCount);
     const out = cand === undefined ? undefined : cand + (tokenCount(u.thoughtsTokenCount) ?? 0);
     return { text, refused, inputTokens: inp, outputTokens: out };

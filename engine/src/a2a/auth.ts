@@ -99,7 +99,7 @@ export async function capabilityAuth(o: { keyring: CapabilityKeyring; records: (
       const c = await verifyCapability(o.keyring, t, { orgId: o.orgId, applicationId: o.applicationId, runId: peek.run, grantId: peek.grant, now, tool: "read", target: o.target });
       const live = (await o.records()).find((g) => g.id === c.grant) ?? null;
       await checkLiveGrant(c, live, now);
-      // keyed by the VERIFIED grant + run: two tokens from one grant are two callers (Codex review).
+      // keyed by the VERIFIED grant + run: two tokens from one grant are two callers.
       return { id: `cap:${c.grant}:${c.run}`, maxTier: c.tier };
     } catch (e) {
       if (e instanceof CapabilityRefusal) return null;

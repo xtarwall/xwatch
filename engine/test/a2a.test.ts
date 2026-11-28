@@ -1,5 +1,5 @@
 /**
- * P2-05: Xtarwall Watch over A2A 1.0, driven by a spec-shaped JSON-RPC client (fetch + `A2A-Version: 1.0`):
+ * P2-05: XWatch over A2A 1.0, driven by a spec-shaped JSON-RPC client (fetch + `A2A-Version: 1.0`):
  * the real `dh a2a serve` for the card / auth / start refusals, and the same server in-process (port 0) where the
  * test must see the fixture runner's call counter.
  */

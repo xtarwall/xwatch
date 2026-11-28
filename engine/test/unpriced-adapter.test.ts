@@ -1,4 +1,4 @@
-// An adapter that holds a key but declares no price must never read as free (Codex review of SEC-10, closed 27 Nov 2026).
+// An adapter that holds a key but declares no price must never read as free.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ModelRouter, ProviderAdapter, BudgetExhaustedError } from "../src/model/router.ts";

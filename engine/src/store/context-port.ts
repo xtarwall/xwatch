@@ -167,7 +167,7 @@ export interface ResolvedRecall {
 export function resolveRecall(opts: RecallOptions = {}): ResolvedRecall {
   const k = opts.k ?? 8;
   if (!Number.isInteger(k) || k < 1 || k > 100) throw new ContextValidationError("k must be an integer 1..100");
-  // default 0 = pure cosine order (the recall contract); a recency blend is opt-in. Codex review #3.
+  // default 0 = pure cosine order (the recall contract); a recency blend is opt-in.
   const w = opts.recencyWeight ?? 0;
   if (!(w >= 0 && w <= 1)) throw new ContextValidationError("recencyWeight must be 0..1");
   const h = opts.halfLifeDays ?? 30;
@@ -200,7 +200,7 @@ export function rankContext<T extends { id: string; createdAt: string; similarit
       const ageDays = Math.max(0, now - Date.parse(c.createdAt)) / 86_400_000;
       const recency = Math.pow(0.5, ageDays / r.halfLifeDays);
       // quantised to 1e-6: pgvector computes in float4, JS in float64; noise below
-      // that must not decide the order (memory/Postgres parity, Codex review #3)
+      // that must not decide the order (memory/Postgres parity)
       const raw = (1 - r.recencyWeight) * c.similarity + r.recencyWeight * recency;
       return { ...c, score: Math.round(raw * 1e6) / 1e6 };
     })

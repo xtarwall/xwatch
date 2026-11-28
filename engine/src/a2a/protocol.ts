@@ -87,7 +87,7 @@ export interface Adapter {
 export function agentCard(o: { url: string; name: string; version: string }) {
   return {
     name: o.name,
-    description: "Xtarwall Watch: a local-first security check another agent can ask before a push or deploy. It scans what changed in a local git repo, maps the change to the configured attack candidates, and answers with redacted four-state findings (confirmed / suspected / no_issue / not_assessed) and a signed-ledger check. Passive by default.",
+    description: "XWatch: a local-first security check another agent can ask before a push or deploy. It scans what changed in a local git repo, maps the change to the configured attack candidates, and answers with redacted four-state findings (confirmed / suspected / no_issue / not_assessed) and a signed-ledger check. Passive by default.",
     supportedInterfaces: [{ url: o.url, protocolBinding: "JSONRPC", protocolVersion: A2A_PROTOCOL_VERSION }],
     version: o.version,
     capabilities: { streaming: false, pushNotifications: false, extendedAgentCard: false },

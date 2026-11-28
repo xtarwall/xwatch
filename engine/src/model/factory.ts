@@ -1,5 +1,5 @@
 /**
- * F8: build the real model adapters from the user's environment (Xtarwall Watch and `dh a2a serve`; the user's OWN key,
+ * F8: build the real model adapters from the user's environment (XWatch and `dh a2a serve`; the user's OWN key,
  * so a Watch call costs Xtarwall nothing). With no key the list is empty and every call stays on the offline mock.
  *
  * Env (names only are ever reported; values are never logged, echoed or put in an error):

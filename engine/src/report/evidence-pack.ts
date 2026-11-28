@@ -179,7 +179,7 @@ export async function buildEvidencePack(store: StoragePort, opts: EvidencePackOp
 
   // re-verification facts: ONLY a fix.verified event naming this exact finding.
   // (A run-level event must not mark every closed finding in a multi-finding run
-  // as verified — that would overstate remediation. Codex review #2.)
+  // as verified — that would overstate remediation.)
   const fixEvents = chain.filter((e) => e.action === "fix.verified");
   const fixFor = (f: FindingRecord) => f.id ? fixEvents.find((e) => (e.payload as any)?.findingId === f.id) : undefined;
 

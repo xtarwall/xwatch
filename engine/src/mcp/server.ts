@@ -1,5 +1,5 @@
 /**
- * The MCP wiring for Xtarwall Watch (P2-04): four tools over stdio, nothing else.
+ * The MCP wiring for XWatch (P2-04): four tools over stdio, nothing else.
  * Uses the low-level `Server` from the official TypeScript SDK with hand-written JSON
  * schemas; every argument is validated again in watch.ts (the schema is a hint to the
  * agent, not the guard). Results are small JSON text; errors are tool errors
@@ -64,7 +64,7 @@ function fail(code: string, message: string) {
 }
 
 export function createWatchServer(watch: XtarwallWatch): Server {
-  const server = new Server({ name: "xtarwall-watch", title: WATCH_NAME, version: WATCH_VERSION }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "xwatch", title: WATCH_NAME, version: WATCH_VERSION }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS.map((t) => ({ ...t })) as never }));
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
@@ -86,7 +86,7 @@ export function createWatchServer(watch: XtarwallWatch): Server {
     } catch (e) {
       if (e instanceof RepoRefusal) return fail(e.code, e.message);
       // never hand exception text to the agent: it can carry paths, repo text or config.
-      process.stderr.write(`xtarwall-watch: ${req.params.name} failed: ${clean(e instanceof Error ? e.message : String(e), 1000)}\n`);
+      process.stderr.write(`xwatch: ${req.params.name} failed: ${clean(e instanceof Error ? e.message : String(e), 1000)}\n`);
       return fail("internal", "internal error (details in the server log)");
     }
   });

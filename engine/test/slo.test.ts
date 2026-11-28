@@ -121,7 +121,7 @@ test("coverage counts a skip as covered by its earlier conclusive verdict, withi
     { orgId: "o", candidateId: "y", priorVerdict: "confirmed", verdictAt: iso(T0 - 60 * 24 * 60 * MIN), skippedAt: iso(T0) }, // too old
     { orgId: "o", candidateId: "z", priorVerdict: "suspected", verdictAt: iso(T0), skippedAt: iso(T0) }, // never valid
     { orgId: "o", candidateId: "w", priorVerdict: "no_issue", verdictAt: iso(T0), skippedAt: "2026-12-01T00:00:00Z" }, // out of window
-    { orgId: "other", candidateId: "v", priorVerdict: "no_issue", verdictAt: iso(T0 - MIN), skippedAt: iso(T0) }, // another org: never counted (Codex #4)
+    { orgId: "other", candidateId: "v", priorVerdict: "no_issue", verdictAt: iso(T0 - MIN), skippedAt: iso(T0) }, // another org: never counted
     { candidateId: "u", priorVerdict: "no_issue", verdictAt: iso(T0 - MIN), skippedAt: iso(T0) }, // no org: never counted
   ];
   const c = (await measureSlos(s, "o", WIN, PROPOSED_SLO_TARGETS, { skips })).coverage;

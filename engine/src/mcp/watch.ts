@@ -1,5 +1,5 @@
 /**
- * Xtarwall Watch, the local MCP front door (P2-04): the logic behind the four tools,
+ * XWatch, the local MCP front door (P2-04): the logic behind the four tools,
  * kept apart from the MCP SDK so it can be tested directly.
  *
  * Authority comes ONLY from the user's environment, set when they add the server to
@@ -49,8 +49,8 @@ import { changedFiles, containPath, resolveRepo, RepoRefusal, within, type Resol
 /** The Watch product's public name (P2-04; LATEST-BRAINSTORM §5: the product is Xtarwall). Kept in this ONE
  *  constant because the tool names are fixed as `xtarwall_*`; engine/src/brand.ts still carries the engine's
  *  working name and is renamed separately. */
-export const WATCH_NAME = "Xtarwall Watch";
-export const WATCH_VERSION = "0.1.1";
+export const WATCH_NAME = "XWatch";
+export const WATCH_VERSION = "0.1.2";
 
 /** env variables whose PRESENCE marks "the user brought their own model key" (model/factory.ts). Values are never read out. */
 export { MODEL_KEY_VARS };
@@ -200,7 +200,7 @@ function suspectedNote(raw: string): string {
 }
 function notAssessedNote(reason: string, candidate?: string): { note: string; code: string } {
   if (SAFE_NOT_ASSESSED.test(reason)) return { note: reason, code: "no_scope" };
-  process.stderr.write(`xtarwall-watch: candidate ${candidate ?? "?"} not assessed: ${clean(reason, 1000)}\n`);
+  process.stderr.write(`xwatch: candidate ${candidate ?? "?"} not assessed: ${clean(reason, 1000)}\n`);
   return { note: "assessment failed (details in the server log)", code: "assessment_failed" };
 }
 
@@ -210,7 +210,7 @@ function view(f: Finding, id: string, candidate?: string): FindingView & { code?
   if (f.moneyDataImpact) v.impact = clean(f.moneyDataImpact);
   if (f.suggestedPatch) v.fix = clean(f.suggestedPatch);
   if (f.state === "confirmed") v.proof = "sha256:" + f.proof.digest.slice(0, 16);
-  // fixed MCP-safe sentences only: engine notes can name the ephemeral target (Codex review #2).
+  // fixed MCP-safe sentences only: engine notes can name the ephemeral target.
   if (f.state === "suspected") v.note = suspectedNote(f.whatWouldProveIt);
   if (f.state === "no_issue") v.note = "a PoC was executed against an ephemeral copy; the control held";
   return v;
@@ -311,7 +311,7 @@ export class XtarwallWatch {
     const repo: ResolvedRepo = await resolveRepo(a.repoPath, c.allowedRoots);
     if (c.ledgerDir) {
       // the ledger file must never land inside the repo being scanned (read-only by default);
-      // realpath'd so a symlinked ledger dir cannot point back into it (Codex review).
+      // realpath'd so a symlinked ledger dir cannot point back into it.
       await mkdir(c.ledgerDir, { recursive: true, mode: 0o700 });
       const ld = await realpath(c.ledgerDir);
       if (within(repo.top, ld)) throw new RepoRefusal("ledger_in_repo", "DH_MCP_LEDGER_DIR is inside the repo being scanned; point it outside");

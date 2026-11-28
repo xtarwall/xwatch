@@ -1,5 +1,5 @@
 /**
- * Xtarwall Watch over A2A 1.0: a small, spec-exact JSON-RPC server on node:http that lets
+ * XWatch over A2A 1.0: a small, spec-exact JSON-RPC server on node:http that lets
  * another AI agent ask Watch for a security check. It adds a transport only: every skill is a call into the SAME
  * XtarwallWatch the MCP server uses (watch.ts), so path confinement, the risky-git-config refusal, passive-by-default,
  * the consent + grant rule for active tests and the redacted finding views are all unchanged.
@@ -68,7 +68,7 @@ export class A2aAdapter implements Adapter {
   private running = new Map<string, number>();
 
   /** a caller's Watch. Only an IDLE caller's Watch is ever evicted, so a caller cannot dodge its own busy guard by
-   *  getting a fresh instance while a scan runs (Codex review); with every slot busy, a new caller is refused. */
+   *  getting a fresh instance while a scan runs; with every slot busy, a new caller is refused. */
   private watchFor(p: Principal): XtarwallWatch {
     let w = this.watches.get(p.id);
     if (!w) {
@@ -210,7 +210,7 @@ function readBody(req: IncomingMessage, cap: number): Promise<string | null> {
     let n = 0;
     req.on("data", (c: Buffer) => {
       n += c.length;
-      // over the cap: stop reading at once; the handler answers 413 and then destroys the connection (Codex review).
+      // over the cap: stop reading at once; the handler answers 413 and then destroys the connection.
       if (n > cap) { req.removeAllListeners("data"); req.pause(); resolve(null); return; }
       chunks.push(c);
     });

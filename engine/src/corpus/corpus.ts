@@ -201,7 +201,7 @@ export function routeLabel(route: string | null | undefined): string | null {
 export function firstRequestLine(poc: string | null | undefined): string | null {
   if (typeof poc !== "string") return null;
   // ONLY the first non-empty line, and only if it IS a request line: text before
-  // it (attacker-influenced) must not choose the resource noun. (Codex review #10)
+  // it (attacker-influenced) must not choose the resource noun.
   const first = poc.slice(0, 4096).split(/\r?\n/).find((l) => l.trim() !== "");
   if (!first) return null;
   const m = /^\s*(GET|HEAD|POST|PUT|PATCH|DELETE)\s+(\S{1,512})(\s|$)/.exec(first);

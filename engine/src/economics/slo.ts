@@ -231,7 +231,7 @@ export async function measureSlos(
   let skippedCovered = 0, skippedStale = 0;
   let oldest: number | null = null;
   for (const s of opts.skips ?? []) {
-    if (s.orgId !== orgId) continue; // org isolation (Codex review #4)
+    if (s.orgId !== orgId) continue; // org isolation
     const at = ms(s.skippedAt), vAt = ms(s.verdictAt);
     if (!inWin(at)) continue;
     const age = vAt === null ? null : (at as number) - vAt;

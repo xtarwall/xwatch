@@ -124,7 +124,6 @@ export async function scanOnChange(
       const content = await deps.skip.watchedContent(cand);
       // every watch must be backed by real file content; a provider that leaves a
       // watched path out (or returns null for it) can't prove "unchanged" → assess.
-      // (Codex review #4)
       const files = content ? Object.entries(content) : [];
       const covered = cand.watches.length > 0 && cand.watches.every((w) => files.some(([p, c]) => typeof c === "string" && pathHit(p, w)));
       key = covered ? contentKey(content) : null;

@@ -76,7 +76,7 @@ export function parsePriceOverride(s: string, what: string): ModelPrice {
   const m = /^\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*$/.exec(s);
   if (!m) throw new Error(`${what} must be "<input $ per 1M tokens>,<output $ per 1M tokens>", e.g. "3,15"`);
   const inUsdPerM = Number(m[1]), outUsdPerM = Number(m[2]);
-  // > 0: a zero price would read as free and let a real call skip the run budget (Codex review)
+  // > 0: a zero price would read as free and let a real call skip the run budget
   if (!(inUsdPerM > 0 && outUsdPerM > 0 && inUsdPerM <= 1000 && outUsdPerM <= 1000)) throw new Error(`${what}: each price must be > 0 and <= 1000`);
   return { inUsdPerM, outUsdPerM, source: `user override (${what})`, readOn: "user" };
 }

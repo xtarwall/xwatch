@@ -1,5 +1,5 @@
 /**
- * `dh a2a serve [--host h] [--port p] [--allow-remote] [--public-url u]`: Xtarwall Watch as an A2A 1.0 agent (P2-05;
+ * `dh a2a serve [--host h] [--port p] [--allow-remote] [--public-url u]`: XWatch as an A2A 1.0 agent (P2-05;
  * README.md). Watch config comes from the same env as `dh mcp` (watch.ts); auth from DH_A2A_* (auth.ts). Any bad
  * value stops the server with a one-line error, as `dh` does. Logs go to stderr; the bound URL is printed there.
  */

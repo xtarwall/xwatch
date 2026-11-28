@@ -215,7 +215,7 @@ export async function verifyCapability(keyring: CapabilityKeyring, token: unknow
   try { c = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body!)); } catch { return refuse("malformed", "bad claims"); }
   if (!c || typeof c !== "object" || Array.isArray(c) || Object.keys(c).sort().join(",") !== CLAIM_KEYS || c.v !== 1) refuse("malformed", "bad claims");
   if (c.tier !== "passive" && c.tier !== "active") refuse("malformed", "bad tier");
-  // every field's type and format, before any binding logic sees it (Codex review)
+  // every field's type and format, before any binding logic sees it
   for (const k of ["org", "app", "run", "grant"] as const) if (typeof c[k] !== "string" || !UUID_RE.test(c[k])) refuse("malformed", `bad ${k}`);
   if (typeof c.tgt !== "string" || c.tgt.length === 0 || c.tgt.length > 512) refuse("malformed", "bad target");
   if (typeof c.gv !== "string" || !/^[0-9a-f]{32}$/.test(c.gv)) refuse("malformed", "bad grant version");
@@ -231,10 +231,10 @@ export async function verifyCapability(keyring: CapabilityKeyring, token: unknow
   if (x.tier !== undefined && x.tier !== "passive" && x.tier !== "active") refuse("malformed", "the expected tier is not a tier");
   if (x.tier !== undefined && c.tier !== x.tier) refuse("tier_escalation", `the run is ${x.tier}; the token is ${c.tier}`);
   // a tool check: either field present makes it one, and then BOTH must be valid. A target with a missing or unknown
-  // tool class would otherwise skip the class check entirely (Codex review, follow-up).
+  // tool class would otherwise skip the class check entirely.
   if (x.tool !== undefined || x.target !== undefined) {
     if (typeof x.tool !== "string" || !ACTIVE_TOOLS.includes(x.tool)) refuse("unknown_tool", "a tool call must name a known tool class");
-    // a tool check always names the tool's target: no target = no proof the tool stays in scope (Codex review)
+    // a tool check always names the tool's target: no target = no proof the tool stays in scope
     if (typeof x.target !== "string" || x.target.length === 0) refuse("out_of_scope", "a tool call must name its target");
     if (!c.tools.includes(x.tool!)) refuse("tier_escalation", `tool class ${x.tool} is not allowed by a ${c.tier} token`);
     if (!targetMatches(c.tgt, x.target!)) refuse("out_of_scope", "the target is outside the token's scope");

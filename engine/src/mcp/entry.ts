@@ -1,5 +1,5 @@
 /**
- * `dh mcp`: start Xtarwall Watch as a local stdio MCP server.
+ * `dh mcp`: start XWatch as a local stdio MCP server.
  *
  * Stdout is the JSON-RPC channel, so every console.log/info/debug is pointed at
  * stderr BEFORE anything else runs: one stray log line from an engine module would

@@ -22,7 +22,7 @@ import { centsFor, type ModelPrice, type Vendor } from "./prices.ts";
 export const DEFAULT_TIMEOUT_MS = 60_000;
 /** system + prompt, UTF-8 bytes. Also keeps every request inside the short-context price tiers (<= 272K tokens). */
 export const MAX_REQUEST_BYTES = 256 * 1024;
-/** the whole JSON body (escaping can grow the text; Codex review). */
+/** the whole JSON body (escaping can grow the text). */
 export const MAX_BODY_BYTES = 2 * MAX_REQUEST_BYTES + 16 * 1024;
 export const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 export const DEFAULT_MAX_OUTPUT_TOKENS = 4096;

@@ -146,7 +146,7 @@ function meterAttempt(a: { name: string; kind: ModelKind; simulated?: boolean },
     s.calls += 1;
     if (outcome === "refused") s.refused += 1;
     // a "budget" outcome is a refusal BEFORE the provider was called: it is counted, but it touched no provider
-    // (Codex review). The one "budget" outcome after a call (cost unknown) marks its provider via meterCharge.
+    // The one "budget" outcome after a call (cost unknown) marks its provider via meterCharge.
     if (canBill(a) && outcome !== "budget") { s.paid += 1; s.providers.add(a.name); }
     s.cents += cents;
   }
@@ -256,7 +256,7 @@ export class ProviderAdapter implements ModelAdapter {
       adapter: this.name,
       kind: this.kind,
       // a refusal can still bill: charge every attempted call unless the provider
-      // says explicitly it was not billed (Codex review #7)
+      // says explicitly it was not billed
       costCents: r.billed === false ? 0 : this.opts.centsPerCall ?? 0,
       refused: r.refused,
     };
@@ -349,7 +349,7 @@ export class ModelRouter {
     const out: BudgetMeter[] = [];
     const inner = METER.getStore();
     for (let s = inner; s; s = s.parent) if (s === inner || s.budget.budget !== undefined) out.push(s.budget);
-    if (!inner) out.push(this.own); // inside a run the RUN decides: a router's own meter never spans runs (Codex review)
+    if (!inner) out.push(this.own); // inside a run the RUN decides: a router's own meter never spans runs
     return out;
   }
 
@@ -367,7 +367,7 @@ export class ModelRouter {
       return new BudgetExhaustedError(m.spent + m.reserved, 0, m.budget, `${a.name}: price estimate ${String(raw)} is not a number of cents >= 0 — refused, no provider was called`);
     }
     for (const m of meters) {
-      // in-flight reservations count as spent, so concurrent run() calls cannot each pass the check (Codex review).
+      // in-flight reservations count as spent, so concurrent run() calls cannot each pass the check.
       const spent = m.spent + m.reserved;
       if (m.costUnknown) {
         return new BudgetExhaustedError(spent, raw, m.budget, `an earlier model call in this ${m.where === "run" ? "run" : "router"} reported a cost that is not a number of cents >= 0 — spend is unknown, no provider was called`);

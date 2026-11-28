@@ -198,7 +198,7 @@ const isEmptyPayload = (p: unknown) =>
  *    itself is gone, so it is reported as compacted, never as content-checked);
  *  - compacted v1: a BREAK. v1 hashed the payload inline, so nothing could bind its
  *    metadata; retention never compacts v1 events (0006), and accepting one would let a
- *    compacted v2 event be relabelled v1 to dodge the metadata check (Codex review).
+ *    compacted v2 event be relabelled v1 to dodge the metadata check.
  * Structural rules: no v1 event after a v2 one (no downgrade); compacted events form a
  * prefix of the v2 events (retention compacts the oldest; a compacted event after a full
  * v2 one means someone hid a newer event); a compacted event carries no payload. With a
@@ -214,7 +214,7 @@ export function inspectChain(records: AuditRecord[], publicKey: KeyObject | null
     const r = records[i];
     if (r.seq !== i + 1) return fail(`seq gap at index ${i}: expected ${i + 1}, got ${r.seq}`);
     if (r.prevHash !== prev) return fail(`broken link at seq ${r.seq}`);
-    // DEF-3b: an evidence-pack entry is never a ledger record (its own hash version, context and signed message)
+    // an evidence-pack entry is never a ledger record (its own hash version, context and signed message)
     if ((r as { ctx?: unknown }).ctx !== undefined || (r.hashVersion as number) === PACK_HASH_VERSION) return fail(`evidence-pack entry at seq ${r.seq}: not a ledger record`);
     if (isPackAction(r.action)) return fail(`evidence-pack action at seq ${r.seq}: not a ledger record`);
     const v = r.hashVersion ?? 1;
@@ -270,7 +270,7 @@ export function verifyChainLinks(records: AuditRecord[]): string | null {
   return inspectChain(records, null).break;
 }
 
-// ---- DEF-3b: evidence-pack entries (domain-separated from the ledger) ---------------------------------------------
+// ---- evidence-pack entries (domain-separated from the ledger) -----------------------------------------------------
 //
 // A trace pack (defend/trace.ts) is signed with the org's LEDGER key, so its entries must never be presentable as
 // ledger records (or the other way round). Three things keep them apart:

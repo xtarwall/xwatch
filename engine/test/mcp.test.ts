@@ -1,5 +1,5 @@
 /**
- * P2-04: Xtarwall Watch MCP front door, driven over real stdio with the official SDK
+ * P2-04: XWatch MCP front door, driven over real stdio with the official SDK
  * client (the server is `dh mcp` in a child process, exactly as a coding agent runs it).
  */
 import { test, after } from "node:test";
@@ -80,7 +80,7 @@ test("lists exactly the four xtarwall_ tools, all read-only", async () => {
     assert.deepEqual(tools.map((t) => t.name).sort(), ["xtarwall_explain_finding", "xtarwall_get_findings", "xtarwall_scan_changes", "xtarwall_status"]);
     for (const t of tools) assert.equal(t.annotations?.readOnlyHint, true);
     const info = s.client.getServerVersion();
-    assert.equal(info?.name, "xtarwall-watch");
+    assert.equal(info?.name, "xwatch");
   } finally { await s.close(); }
 });
 

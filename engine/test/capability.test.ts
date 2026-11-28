@@ -133,7 +133,7 @@ test("F2 key provider binding fails closed: malformed, short, 3 keys, duplicates
   }
 });
 
-test("F2 follow-up (Codex): a bogus expected tier is refused, and a tool check needs a known tool class AND a target", async () => {
+test("a bogus expected tier is refused, and a tool check needs a known tool class AND a target", async () => {
   const kr = await keyringFromBinding(JSON.stringify([S1]));
   const { token } = await mint();
   // an expected tier that is not a tier is refused, never silently ignored (omitting it is the a2a tier-agnostic path)

@@ -84,7 +84,7 @@ const UNSAFE_SHAPES: RegExp[] = [
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
   /\bpostgres(ql)?:\/\/[^\s:@\/]+:[^\s@\/]+@/,
   /https?:\/\//i, // a URL is a target, not a summary
-  // request / response / header / host / IP / id shapes (Codex review #7)
+  // request / response / header / host / IP / id shapes
   /\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/\S*/,              // an HTTP request line
   /\bHTTP\/\d(\.\d)?\b/i,                                            // a status line / protocol
   /(^|\s)(authorization|cookie|set-cookie|x-[a-z0-9-]+|host|content-type)\s*:/i, // a header

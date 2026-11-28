@@ -1,6 +1,6 @@
 # Consent and rules of engagement
 
-Watch is consent-first. It is passive by default, and it runs an active test only when you have set up all three
+XWatch is consent-first. It is passive by default, and it runs an active test only when you have set up all three
 switches described in the README for one named target. Use it only on code and systems you own or are authorized
 in writing to test.
 
