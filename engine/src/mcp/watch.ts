@@ -50,7 +50,7 @@ import { changedFiles, containPath, resolveRepo, RepoRefusal, within, type Resol
  *  constant because the tool names are fixed as `xtarwall_*`; engine/src/brand.ts still carries the engine's
  *  working name and is renamed separately. */
 export const WATCH_NAME = "Xtarwall Watch";
-export const WATCH_VERSION = "0.1.0";
+export const WATCH_VERSION = "0.1.1";
 
 /** env variables whose PRESENCE marks "the user brought their own model key" (model/factory.ts). Values are never read out. */
 export { MODEL_KEY_VARS };

@@ -10,7 +10,7 @@
  */
 import { randomUUID } from "node:crypto";
 import {
-  StoreInvariantError,
+  StoreInvariantError, assertLedgerRecord,
   type StoragePort, type RunRecord, type RunStatus, type FindingRecord,
   type AuditRecord, type CorpusRecord, type RemediationState,
   type RunStatusPatch, type AppProfileRecord, type AppProfileDeclaration, type TechniqueSkipReason,
@@ -108,6 +108,7 @@ export class MemoryStore implements StoragePort {
   }
 
   async appendAudit(e: AuditRecord): Promise<void> {
+    assertLedgerRecord(e);
     // Mirror the DB composite FK (run_id, org_id): an event that references a run
     // must reference one that exists in the SAME org — a tenant cannot attach audit
     // to another org's run (or a non-existent one).

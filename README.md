@@ -4,12 +4,15 @@ Watch checks what changed in your local git repo before you push or deploy, and 
 your declared security candidates the change reaches. It runs on your own laptop or CI, inside your coding agent as
 an **MCP** server (stdio) or as an **A2A** agent (loopback HTTP). Nothing is hosted.
 
-> Preview build. Not yet published.
+> Early release (0.1.x).
 
 ## Requirements
-- Node.js 22.6 or newer (TypeScript runs through Node's type stripping; no build step).
+- Node.js 22.6 or newer.
 - git 2.40 or newer.
-- `npm install` once in this folder.
+- From npm: `npx -y xtarwall-watch mcp` runs the package (compiled JavaScript; nothing to build). In the agent
+  commands below, use `npx -y xtarwall-watch mcp` in place of the `node ... bin/dh.ts mcp` part.
+- From a clone of this repository: `npm install` once in this folder. TypeScript then runs through Node's type
+  stripping, as in the commands below. `npm run build` writes the same compiled JavaScript to `dist/`.
 
 ## The four tools
 

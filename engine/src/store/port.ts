@@ -14,7 +14,7 @@
  * Records use the engine's own shapes; mapping to columns lives in the adapters.
  */
 import type { Finding, Confirmed } from "../findings/state.ts";
-import type { ChainHead } from "../audit/log.ts";
+import { isPackAction, type ChainHead } from "../audit/log.ts";
 
 export type RunTrigger = "change" | "technique" | "scheduled" | "manual";
 export type RunStatus = "queued" | "running" | "done" | "failed" | "refused";
@@ -183,6 +183,14 @@ export interface StoragePort {
 
 export class StoreInvariantError extends Error {
   constructor(msg: string) { super(msg); this.name = "StoreInvariantError"; }
+}
+
+/** DEF-3b: the org ledger stores ledger records only: never an evidence-pack entry (its context, hash version 3 or an
+ *  action in the pack namespace). The DB also refuses hash_version 3 (CHECK hash_version IN (1, 2), 0006). */
+export function assertLedgerRecord(e: AuditRecord): void {
+  const v = (e as { hashVersion?: unknown }).hashVersion;
+  if ((e as { ctx?: unknown }).ctx !== undefined || (v !== undefined && v !== 1 && v !== 2) || isPackAction(e.action))
+    throw new StoreInvariantError(`seq ${e.seq}: an evidence-pack entry is not a ledger record`);
 }
 
 /**

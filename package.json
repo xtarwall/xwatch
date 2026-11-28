@@ -1,17 +1,44 @@
 {
   "name": "xtarwall-watch",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.1",
   "type": "module",
   "description": "Local change-aware security checks for coding agents, over MCP and A2A.",
+  "keywords": [
+    "security",
+    "mcp",
+    "model-context-protocol",
+    "a2a",
+    "code-review",
+    "appsec",
+    "coding-agents",
+    "sarif"
+  ],
+  "homepage": "https://xtarwall.com/watch/",
+  "bugs": {
+    "url": "https://github.com/xtarwall/watch/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xtarwall/watch.git"
+  },
   "license": "AGPL-3.0-only",
   "engines": {
     "node": ">=22.6"
   },
   "bin": {
-    "xtarwall-watch": "bin/dh.ts"
+    "xtarwall-watch": "dist/bin/dh.js"
   },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "SECURITY.md",
+    "CONSENT.md"
+  ],
   "scripts": {
+    "build": "node scripts/build-dist.mjs",
+    "prepack": "node scripts/build-dist.mjs",
     "test": "node --experimental-strip-types --test engine/test/*.test.ts"
   },
   "dependencies": {

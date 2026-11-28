@@ -148,7 +148,7 @@ export function toSarif(findings: readonly Finding[], opts: SarifOptions = {}): 
         tool: {
           driver: {
             name: PRODUCT_NAME,
-            informationUri: opts.informationUri ?? "https://github.com/REPLACE-ME/xtarwall-watch",
+            informationUri: opts.informationUri ?? "https://github.com/xtarwall/watch",
             version: opts.toolVersion ?? "0.1.0",
             rules: buildRules(confirmed),
           },

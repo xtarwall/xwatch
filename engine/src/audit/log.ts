@@ -17,6 +17,7 @@ import {
   verify as edVerify,
   type KeyObject,
 } from "node:crypto";
+import { WIRE_PREFIX } from "../brand.ts";
 
 export interface AuditInput {
   orgId: string;
@@ -70,6 +71,7 @@ function hashV2(prevHex: string, seq: number, inp: Omit<AuditInput, "payload">, 
 }
 
 function seal(signingKey: KeyObject, prev: string, seq: number, inp: AuditInput): AuditRecord {
+  if (isPackAction(inp.action)) throw new Error(`refusing to seal an evidence-pack action into the ledger: ${inp.action}`);
   const digest = payloadDigest(inp.payload);
   const thisHash = hashV2(prev, seq, inp, digest);
   const signature = edSign(null, Buffer.from(thisHash, "hex"), signingKey).toString("hex");
@@ -212,6 +214,9 @@ export function inspectChain(records: AuditRecord[], publicKey: KeyObject | null
     const r = records[i];
     if (r.seq !== i + 1) return fail(`seq gap at index ${i}: expected ${i + 1}, got ${r.seq}`);
     if (r.prevHash !== prev) return fail(`broken link at seq ${r.seq}`);
+    // DEF-3b: an evidence-pack entry is never a ledger record (its own hash version, context and signed message)
+    if ((r as { ctx?: unknown }).ctx !== undefined || (r.hashVersion as number) === PACK_HASH_VERSION) return fail(`evidence-pack entry at seq ${r.seq}: not a ledger record`);
+    if (isPackAction(r.action)) return fail(`evidence-pack action at seq ${r.seq}: not a ledger record`);
     const v = r.hashVersion ?? 1;
     if (v !== 1 && v !== 2) return fail(`unknown hash version at seq ${r.seq}`);
     if (v === 1 && sawV2) return fail(`hash version downgrade at seq ${r.seq}`);
@@ -263,4 +268,74 @@ export function verifyChain(records: AuditRecord[], publicKey: KeyObject): strin
  */
 export function verifyChainLinks(records: AuditRecord[]): string | null {
   return inspectChain(records, null).break;
+}
+
+// ---- DEF-3b: evidence-pack entries (domain-separated from the ledger) ---------------------------------------------
+//
+// A trace pack (defend/trace.ts) is signed with the org's LEDGER key, so its entries must never be presentable as
+// ledger records (or the other way round). Three things keep them apart:
+//   1. the hash input carries a fixed context string and its own version: canonical({ctx, v: 3, seq, orgId, runId,
+//      action, payloadDigest}), so no pack hash is the hash of any ledger body (v1 / v2 bodies have no ctx);
+//   2. the signature is over utf8(ctx) ‖ 0x00 ‖ thisHash bytes, never over the bare 32-byte hash the ledger signs, so a
+//      pack signature never verifies as a ledger signature and no ledger signature verifies as a pack one;
+//   3. the ledger refuses the pack's action namespace (`xtarwall.pack.`) when sealing (seal) and verifying (inspectChain),
+//      and inspectPackChain refuses any entry that is not v3 with the context.
+export const PACK_CONTEXT = `${WIRE_PREFIX}-evidence-pack-v1`;
+export const PACK_HASH_VERSION = 3 as const;
+/** every pack action starts with this; the ledger never seals or accepts one. */
+export const PACK_ACTION_NAMESPACE = `${WIRE_PREFIX}.pack.`;
+export const isPackAction = (a: unknown) => typeof a === "string" && a.startsWith(PACK_ACTION_NAMESPACE);
+
+/** one sealed pack entry. Not an AuditRecord on purpose: ledger code cannot take one, even at the type level. */
+export interface PackEntry {
+  ctx: typeof PACK_CONTEXT; hashVersion: typeof PACK_HASH_VERSION;
+  seq: number; orgId: string; runId: null; action: string; payload: unknown;
+  prevHash: string; thisHash: string; signature: string; payloadDigest: string;
+}
+
+function hashPack(prevHex: string, seq: number, orgId: string, action: string, digest: string): string {
+  const body = canonical({ ctx: PACK_CONTEXT, v: PACK_HASH_VERSION, seq, orgId, runId: null, action, payloadDigest: digest });
+  return createHash("sha256").update(prevHex, "hex").update(body).digest("hex");
+}
+/** the exact bytes a pack signature covers. */
+export function packSignedMessage(thisHashHex: string): Buffer {
+  return Buffer.concat([Buffer.from(PACK_CONTEXT, "utf8"), Buffer.from([0]), Buffer.from(thisHashHex, "hex")]);
+}
+
+/** Seal a pack's entries as a chain of their own, from genesis. Every action must be in the pack namespace. */
+export function sealPackEntries(signingKey: KeyObject, orgId: string, events: { action: string; payload: unknown }[]): PackEntry[] {
+  let prev = "";
+  return events.map((e, i) => {
+    if (!isPackAction(e.action)) throw new Error(`a pack entry needs a ${PACK_ACTION_NAMESPACE} action: ${e.action}`);
+    const seq = i + 1, digest = payloadDigest(e.payload);
+    const prevHash = prev, thisHash = hashPack(prevHash, seq, orgId, e.action, digest);
+    const signature = edSign(null, packSignedMessage(thisHash), signingKey).toString("hex");
+    prev = thisHash;
+    return { ctx: PACK_CONTEXT, hashVersion: PACK_HASH_VERSION, seq, orgId, runId: null, action: e.action, payload: e.payload, prevHash, thisHash, signature, payloadDigest: digest };
+  });
+}
+
+/** Walk a pack's entries: seq 1..n, links, ctx + v3 on every entry (a ledger record is refused), the payload digest,
+ *  the hash and the signature over packSignedMessage. Returns the first break, or null. */
+export function inspectPackChain(entries: unknown[], publicKey: KeyObject): string | null {
+  let prev = "";
+  for (let i = 0; i < entries.length; i++) {
+    const r = entries[i] as Partial<PackEntry> | null;
+    if (!r || typeof r !== "object") return `entry ${i + 1}: not an entry`;
+    if (r.ctx !== PACK_CONTEXT || r.hashVersion !== PACK_HASH_VERSION) return `entry ${i + 1}: not a pack entry (a ledger-format record, or another context)`;
+    if (r.seq !== i + 1) return `seq gap at index ${i}: expected ${i + 1}, got ${r.seq}`;
+    if (r.prevHash !== prev) return `broken link at seq ${r.seq}`;
+    if (r.runId !== null) return `seq ${r.seq}: a pack entry has no run`;
+    if (!isPackAction(r.action)) return `seq ${r.seq}: not a pack action`;
+    if (typeof r.orgId !== "string") return `seq ${r.seq}: no organization`;
+    if (typeof r.thisHash !== "string" || !HEX64.test(r.thisHash)) return `malformed hash at seq ${r.seq}`;
+    const d = payloadDigest(r.payload);
+    if (r.payloadDigest !== d) return `content tampered at seq ${r.seq}`;
+    if (hashPack(prev, r.seq, r.orgId, r.action as string, d) !== r.thisHash) return `content tampered at seq ${r.seq}`;
+    let ok = false;
+    try { ok = edVerify(null, packSignedMessage(r.thisHash), publicKey, Buffer.from(String(r.signature), "hex")); } catch { ok = false; }
+    if (!ok) return `bad signature at seq ${r.seq}`;
+    prev = r.thisHash;
+  }
+  return null;
 }
