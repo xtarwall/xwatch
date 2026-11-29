@@ -39,5 +39,5 @@ and on normal use — that is what "0 false positives by construction" means.
 - `run.ts` — boots a fresh app per case, scores TP/FP/FN/TN, prints the card, exits non-zero on any failure.
 
 ## Status
-Built and passing in the 4.8 lane (ATK-DEMO). Public release ships with the open XWatch package (OSS-2) and waits
-on Bhawesh's go; the website's "run it yourself" link points here once it's published.
+Public and live in the open XWatch package: https://github.com/xtarwall/xwatch/tree/main/demo . Built and passing
+in the 4.8 lane (ATK-DEMO); the website's "run it yourself" link points here.
