@@ -1,12 +1,46 @@
-# XWatch
+# XWatch: open-source app security for coding agents that alerts only on a proven exploit
 
-XWatch is an open-source security check for coding agents. Before you push or deploy, it looks at what changed in
-your local git repo, works out which of your declared security candidates the change reaches, assesses them and
-returns findings your agent can act on. It runs on your own laptop or CI, inside your coding agent as an **MCP**
-server (stdio) or as an **A2A** agent (loopback HTTP), with your own AI key. Nothing is hosted.
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](https://github.com/xtarwall/xwatch/blob/main/LICENSE)
+[![npm](https://img.shields.io/npm/v/@xtarwall/xwatch)](https://www.npmjs.com/package/@xtarwall/xwatch)
 
-- npm: `@xtarwall/xwatch` (command `xwatch`; `xtarwall-watch` is kept as an alias)
-- Site: https://xtarwall.com/watch/
+**XWatch is a free, open-source security check that runs before you push.** It reads what changed in your git repo, works out which security risks the change reaches, and returns findings your coding agent can act on, with a fix. It raises an alert only when a test actually reproduced the problem: no exploit, no alert. It runs on your laptop, in CI, or inside Claude Code, Codex and Cursor as an MCP server, with your own AI key. Nothing is hosted.
+
+## What it does
+
+- **Change-aware.** Scans staged, unstaged and untracked changes against `HEAD` or a base branch, not the whole repo every time.
+- **Four honest states.** Every finding is **Confirmed** (a test reproduced it, with proof), **Suspected**, **No issue** or **Not assessed**. Only Confirmed is an alert.
+- **Passive by default.** Nothing is executed against anything until you give consent for one named target and a live scope grant; active tests run only against the short-lived copy you name, never production.
+- **Your key, your machine.** Anthropic, OpenAI, Google Gemini or Groq. With no key set, every model call goes to an offline mock and costs nothing; a paid call needs a run budget you set.
+- **Built for the flaws that cost money.** Free credits drained, browser-only quotas, AI endpoints anyone can call on your bill, one tenant reading another's data.
+
+### The engine behind it, measured
+
+These are results of **Xtarwall's engine** (the recipe layer and the full engine), not of an `xwatch` run on your machine. XWatch carries the same "no exploit, no alert" rule. Last re-run: 29 Nov 2026.
+
+| Public test app | Pinned commit | Classes found, of those in our test plan | Safe controls that raised an alert | Run layer |
+|---|---|---|---|---|
+| [crAPI](https://github.com/OWASP/crAPI): REST API with a shop, coupons and a store credit | `b5fc307f3e5f` | 5 of 5 | 0 of 5 | Full engine: proof stored per finding, signed ledger |
+| [VAmPI](https://github.com/erev0s/VAmPI): REST API (Flask) | `f16052dce83f` | 5 of 5 | 0 of 5 | Recipe layer, then the full engine with a signed ledger |
+| [DVGA](https://github.com/dolevf/Damn-Vulnerable-GraphQL-Application): GraphQL API (Flask) | `a961308c02d1` | 6 of 6 | 0 of 6 | Recipe layer (no ledger on this run) |
+| **Total** | | **16 of 16** | **0 of 16** | |
+
+- **16 of 16 classes confirmed by running the exploit** (crAPI 5 of 5 · VAmPI 5 of 5 · DVGA 6 of 6), with **0 of 16 safe controls raising an alert**.
+- **3 of 3 money flaws proven on crAPI**, each with a stored proof in a signed ledger of 35 hash-chained events.
+- Recall is per app, against the classes in our test plan for that app, not against every weakness the app documents. crAPI documents 18 challenges; this run attempted 4 of them and confirmed all 4. The others were not attempted, so they count neither as found nor as missed.
+
+Definitions, pinned versions and misses: [how we measured](https://xtarwall.com/methodology/).
+
+## Try it: one command, a real proof
+
+The [demo](https://github.com/xtarwall/xwatch/tree/main/demo) boots a fictional vulnerable app, attacks it, and checks that the safe version of each feature stays quiet. Offline, no AI key, no spend.
+
+```bash
+git clone https://github.com/xtarwall/xwatch
+cd xwatch
+node --experimental-strip-types demo/run.ts
+```
+
+It prints the proven attacks and the false alarms, then `PASS` (or exits non-zero on any failure).
 
 ## Install
 
@@ -22,6 +56,33 @@ Or use the one-line installer shown at https://xtarwall.com/watch/.
 
 From a clone of this repository: run `npm install` once, then `node --experimental-strip-types bin/dh.ts mcp`
 (TypeScript runs through Node's type stripping). `npm run build` writes the compiled JavaScript to `dist/`.
+
+Add it to Claude Code (Codex and Cursor are in [Add it to your coding agent](#add-it-to-your-coding-agent) below):
+
+```bash
+claude mcp add xwatch --scope user -e DH_MCP_ALLOWED_ROOTS="$HOME/code" -- npx -y @xtarwall/xwatch mcp
+```
+
+### Point it at your app
+
+1. Ask your agent to scan your changes. With nothing else set, you get a change summary and passive findings.
+2. Describe what to check: `DH_CANDIDATES` (your candidate list) and `DH_TARGET` (the target your grants name).
+3. To allow active tests on that one target: a live scope grant in `DH_GRANTS`, and `DH_MCP_ACTIVE_CONSENT` set to exactly `DH_TARGET`, confirming written authorisation ([CONSENT.md](CONSENT.md)).
+
+Every variable is in [Environment](#environment) below.
+
+## Upgrade: XGuard and XShield
+
+XWatch runs where you run it. The paid tiers run it for you, and go further:
+
+- **XGuard**: proof on every push. Attacks a short-lived copy of your app (never production) across all your repos, writes the fix, and keeps a signed, hash-chained record of each finding that you can re-check.
+- **XShield**: everything in XGuard, plus a wall around your live app: known attacks blocked, repeat sources slowed, decoy keys that alert when touched. Starts in observe mode; alerts at any hour.
+
+[Compare plans on xtarwall.com/pricing](https://xtarwall.com/pricing/).
+
+## What it doesn't cover yet
+
+XWatch is not the full engine: no hosted checks on every push, no live protection, and its findings output is redacted (no proof-of-concept, only a digest prefix). The harness behind the numbers above and the ledger verifier are not public yet. None of those results come from a customer's app. [All stated gaps](https://xtarwall.com/#not-yet).
 
 ## Add it to your coding agent
 
@@ -174,3 +235,7 @@ XWatch is licensed under the GNU Affero General Public License, version 3 only (
 - **Commercial licences on other terms** are available on request: email licensing@xtarwall.com.
 
 `LICENSE` holds the full, binding text and `NOTICE` the copyright notice; this summary does not replace them.
+
+---
+
+<sub>XWatch is part of [Xtarwall](https://xtarwall.com/). An Xtarvrse company. Licence: AGPL-3.0.</sub>
