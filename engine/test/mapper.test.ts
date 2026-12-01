@@ -176,3 +176,20 @@ test("source masking: comments and strings never drive route discovery", () => {
   assert.equal(s.masked.length, s.code.length);
   assert.ok(s.literals.some((l) => l.value === "/real") && s.literals.some((l) => l.hasExpr));
 });
+
+test("mapper confinement: an indexed file under a parent directory swapped for a symlink is never read", async () => {
+  const outsideDir = join(tmp, "outside-dir");
+  mkdirSync(join(outsideDir, "x"), { recursive: true });
+  writeFileSync(join(outsideDir, "x", "route.ts"), `export async function POST() { return new Response("outside-parent"); }\n`);
+  const dir = repoFrom("symlink-parent", null, (d) => {
+    writeFileSync(join(d, "package.json"), JSON.stringify({ dependencies: { next: "15.0.0" } }));
+    mkdirSync(join(d, "app/api/x"), { recursive: true });
+    writeFileSync(join(d, "app/api/x/route.ts"), `export async function GET() { return new Response("inside"); }\n`);
+  });
+  // after the commit the index still lists app/api/x/route.ts; the work tree's app/api now points outside
+  rmSync(join(dir, "app/api"), { recursive: true, force: true });
+  symlinkSync(outsideDir, join(dir, "app/api"));
+  const r = await mapRepo(dir);
+  assert.equal(r.summary.routes.length, 0, "a route was read through a symlinked parent directory");
+  assert.deepEqual(r.coverage.map((c) => c.reason), ["symlink"]);
+});

@@ -2,10 +2,14 @@
  * Read the repo's files for the mapper, through the same confinement as the MCP front door
  * (engine/src/mcp/repo.ts): the repo is resolved by `resolveRepo` (realpath'd, git work tree,
  * risky git config refused), files are listed by hardened git, every path is checked with
- * `within`, symlinks are skipped (never followed), and size and count are capped.
+ * `within`, symlinks are skipped (never followed), and size and count are capped. Each candidate is
+ * realpath'd and must still resolve inside the repo root, so a symlinked PARENT directory (an indexed
+ * `a/b.ts` whose `a` was later swapped for a link) can never redirect a read outside the repo; the
+ * read itself opens the resolved path with O_NOFOLLOW and re-checks it is a regular file.
  * Read-only, local only, no network.
  */
-import { lstat, readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { git, within, MAX_PATH_LEN } from "../mcp/repo.ts";
 import type { ResolvedRepo } from "../mcp/repo.ts";
@@ -60,12 +64,31 @@ export async function readRepoFiles(repo: ResolvedRepo): Promise<RepoFiles> {
       const st = await lstat(abs);
       if (st.isSymbolicLink()) { skipped.push({ path: p, reason: "symlink" }); continue; }
       if (!st.isFile()) continue; // deleted in the work tree, or not a regular file
-      if (st.size > MAX_FILE_BYTES) { skipped.push({ path: p, reason: "file_too_large" }); continue; }
-      files.push({ path: p, text: await readFile(abs, "utf8") });
+      // a symlinked parent directory: the final component is a file, but the path resolves elsewhere
+      const real = await realpath(abs);
+      if (real !== abs || !within(repo.root, real)) { skipped.push({ path: p, reason: "symlink" }); continue; }
+      const text = await readContained(real);
+      if (text === null) { skipped.push({ path: p, reason: "file_too_large" }); continue; }
+      if (text === undefined) { skipped.push({ path: p, reason: "symlink" }); continue; }
+      files.push({ path: p, text });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") continue; // deleted in the work tree
       skipped.push({ path: p, reason: "unreadable" });
     }
   }
   return { files, skipped, listTruncated };
+}
+
+/** read a resolved, contained path without following a link swapped in after the check; null = over the size cap,
+ * undefined = not a regular file any more. */
+async function readContained(real: string): Promise<string | null | undefined> {
+  const fh = await open(real, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const st = await fh.stat();
+    if (!st.isFile()) return undefined;
+    if (st.size > MAX_FILE_BYTES) return null;
+    return await fh.readFile("utf8");
+  } finally {
+    await fh.close();
+  }
 }
