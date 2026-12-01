@@ -7,8 +7,12 @@
  *                       Options: [--host h] [--port p] [--allow-remote]
  *   xwatch scan         One change scan from the command line or CI (the same logic as the MCP scan tool):
  *                       writes SARIF and the PR-comment markdown; exit 1 on a Confirmed finding.
+ *   xwatch check [--repo dir]
+ *                       Zero-config app check: maps the app, uses the free Xtarwall brain after your yes, else offline checks.
  *   xwatch check --show-payload [--repo dir]
  *                       Print exactly what would be sent to the free Xtarwall brain; sends nothing.
+ *   xwatch brain allow | off | status
+ *                       Your yes for the free Xtarwall brain (asked once), take it back, or see its state.
  *
  * Config comes from the environment only; XWatch is passive by default (README.md).
  */
@@ -40,7 +44,7 @@ if (cmd === "mcp") {
   });
   process.exitCode = code;
 } else if (cmd === "check") {
-  // stdout carries only the payload bytes: engine logs go to stderr.
+  // stdout carries only the payload bytes or the report: engine logs go to stderr.
   const toErr = (...a: unknown[]) => { process.stderr.write(a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ") + "\n"); };
   console.log = toErr;
   console.info = toErr;
@@ -51,9 +55,23 @@ if (cmd === "mcp") {
     stderr: (s) => { process.stderr.write(s); },
     cwd: process.cwd(),
   });
+} else if (cmd === "brain") {
+  const { runBrain } = await import("../engine/src/cli/brain.ts");
+  const isTTY = !!process.stdin.isTTY && !!process.stdout.isTTY;
+  const prompt = async (q: string) => {
+    const { createInterface } = await import("node:readline/promises");
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    try { return await rl.question(q); } catch { return null; } finally { rl.close(); }
+  };
+  process.exitCode = await runBrain(process.argv.slice(3), process.env, {
+    stdout: (s) => { process.stdout.write(s); },
+    stderr: (s) => { process.stderr.write(s); },
+    isTTY,
+    prompt: isTTY ? prompt : undefined,
+  });
 } else if (cmd === "a2a") {
   await (await import("../engine/src/a2a/entry.ts")).startA2a(process.argv.slice(3));
 } else {
-  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n       xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]\n       xwatch check --show-payload [--repo dir]\n(also installed as xtarwall-watch)");
+  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n       xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]\n       xwatch check [--show-payload] [--repo dir]\n       xwatch brain allow | off | status\n(also installed as xtarwall-watch)");
   process.exit(cmd === "help" || cmd === "--help" ? 0 : 1);
 }

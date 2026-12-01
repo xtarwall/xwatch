@@ -6,18 +6,27 @@
  *
  * stdout carries the payload body only (canonical JSON, no trailing newline), so `xwatch check --show-payload > f`
  * holds the exact bytes. Everything else (the install-id header that would travel with it, counts) goes to stderr.
- * The real `xwatch check` (consent, the brain call, the report) is lane L5; without --show-payload this refuses.
  *
- * Exit codes: 0 printed · 2 error or bad arguments.
+ *   xwatch check [--repo <dir>]
+ *
+ * The zero-config app check (engine/src/app/check-app.ts, the same code path as the MCP tool `xtarwall_check_app`):
+ * maps the app, calls the free Xtarwall brain only after the human's yes (`xwatch brain allow`), else runs the
+ * offline public checks, and prints the report. The network lives in brain/client.ts only.
+ *
+ * Exit codes: 0 report printed (findings are Suspected, never a failure) · 2 error or bad arguments.
  */
 import { resolve } from "node:path";
 import { RepoRefusal, resolveRepo, within } from "../mcp/repo.ts";
-import { buildSummary, stubMapper, type AppMapper } from "../brain/payload.ts";
+import { buildSummary, type AppMapper } from "../brain/payload.ts";
+import { createAppMapper } from "../mapper/adapter.ts";
+import { runAppCheck, renderReport, PLAIN, type AppCheckDeps } from "../app/check-app.ts";
+import type { BrainEndpoint, FetchLike } from "../brain/client.ts";
 import { loadOrCreateInstall, repoTagFor, rootCommit } from "../brain/identity.ts";
 import { xwatchHome, assertOutsideRepos } from "../brain/sent-log.ts";
 
-export const CHECK_USAGE = "usage: xwatch check --show-payload [--repo <dir>]";
-export const INSTALL_HEADER = "x-xwatch-install";
+export const CHECK_USAGE = "usage: xwatch check [--show-payload] [--repo <dir>]";
+/** The header that carries the install id (brain-l3 core.ts). */
+export const INSTALL_HEADER = "x-xw-install";
 
 export class CheckUsageError extends Error {}
 
@@ -43,7 +52,6 @@ export function parseCheckArgs(argv: readonly string[], cwd: string): CheckCliAr
       throw new CheckUsageError(`unknown argument: ${String(raw).slice(0, 40).replace(/[^\x20-\x7e]/g, "?")}`);
     }
   }
-  if (!showPayload) throw new CheckUsageError("only --show-payload is available yet: the brain call arrives in a later release");
   return { repo: repo ?? resolve(cwd), showPayload };
 }
 
@@ -56,6 +64,9 @@ export interface CheckIo {
 export interface CheckSeams {
   mapper?: AppMapper;
   homedir?: () => string;
+  fetch?: FetchLike;
+  endpoint?: BrainEndpoint;
+  now?: () => number;
 }
 
 export async function runCheck(argv: readonly string[], env: { [k: string]: string | undefined }, io: CheckIo, seams: CheckSeams = {}): Promise<number> {
@@ -71,16 +82,21 @@ export async function runCheck(argv: readonly string[], env: { [k: string]: stri
     const home = xwatchHome(env, seams.homedir);
     if (within(repo.top, resolve(home))) throw new RepoRefusal("bad_output", "the xwatch home must be outside the scanned repo (set XWATCH_HOME)");
     await assertOutsideRepos(home, repo.top); // before anything is created there
+    if (!args.showPayload) {
+      const deps: AppCheckDeps = { env, homedir: seams.homedir, mapper: seams.mapper as AppCheckDeps["mapper"], fetch: seams.fetch, endpoint: seams.endpoint, now: seams.now };
+      const r = await runAppCheck(repo.top, deps); // the CLI cannot ask in a coding tool: the report says how to allow
+      io.stdout(renderReport(r, PLAIN));
+      return 0;
+    }
     const install = await loadOrCreateInstall(home);
     const tag = repoTagFor(install.secret, await rootCommit(repo.top));
-    const facts = await (seams.mapper ?? stubMapper).map(repo.top);
+    const facts = await (seams.mapper ?? createAppMapper()).map(repo.top);
     const built = buildSummary(facts, { repoTag: tag });
     io.stdout(built.body);
     io.stderr(
       `\nxwatch check: nothing was sent. Above: the exact body (${new TextEncoder().encode(built.body).length} bytes), ` +
         `sent with header ${INSTALL_HEADER}: ${install.id}. ` +
-        `${built.summary.routes.length} route(s) in it, ${built.notAssessed.length} left out (Not assessed).` +
-        `${seams.mapper ? "" : " App mapping is not built yet, so the app shows as unknown."}\n`,
+        `${built.summary.routes.length} route(s) in it, ${built.notAssessed.length} left out (Not assessed).\n`,
     );
     return 0;
   } catch (e) {
