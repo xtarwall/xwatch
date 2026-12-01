@@ -66,6 +66,16 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
     const imports = importsOf(src);
     const importSpecs = imports.map((i) => i.spec);
     const local = new Map<string, Kind>();
+    // a receiver not declared here counts only in a server file, or when it is a function parameter
+    // (fastify plugins, `module.exports = (app) => ...`); an axios `api.post(...)` in client code never does.
+    const serverFile = imports.some((i) => /^(express|hono|hono\/.+|@hono\/.+|fastify|fastify-plugin)$/.test(i.spec));
+    const params = new Set<string>();
+    for (const pm of s.matchAll(/\bfunction\s*\*?\s*[\w$]*\s*\(([^()]*)\)|\(([^()]*)\)\s*(?::[^=]*)?=>|\b([A-Za-z_$][\w$]*)\s*=>/g)) {
+      for (const part of (pm[1] ?? pm[2] ?? pm[3] ?? "").split(",")) {
+        const id = /^\s*\.{0,3}([A-Za-z_$][\w$]*)/.exec(part);
+        if (id) params.add(id[1]);
+      }
+    }
     const instRe = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]+)?=\s*(?:await\s+)?(express\s*\(\s*\)|express\.Router\s*\(|Router\s*\(|new\s+(?:Open[Aa][Pp][Ii])?Hono\b|[Ff]astify\s*\()/g;
     let mm: RegExpExecArray | null;
     while ((mm = instRe.exec(s))) local.set(mm[1], /Router/.test(mm[2]) ? "router" : "root");
@@ -144,7 +154,7 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
     CALL_RE.lastIndex = 0;
     while ((mm = CALL_RE.exec(s))) {
       const [, recv, verb] = mm;
-      if (!local.has(recv) && !KNOWN_RECEIVERS.has(recv)) continue;
+      if (!local.has(recv) && !(KNOWN_RECEIVERS.has(recv) && (serverFile || params.has(recv)))) continue;
       const open = mm.index + mm[0].length - 1;
       const args = splitArgs(s, open);
       if (!args) continue;
@@ -184,7 +194,7 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
         for (const t of texts) {
           const k = p ? targetKey(t.trim()) : null;
           if (p && k) mounts.push({ ownerKey, prefix: p, targetKey: k });
-          if (isRoot) useTexts.push({ text: t, targetKey: k, scoped: !!p });
+          useTexts.push({ text: t, targetKey: k, scoped: !!p || !isRoot });
         }
       } else if (verb === "register") {
         const first = args[0] ? s.slice(args[0].start, args[0].end).trim() : "";
@@ -200,7 +210,9 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
       } else if (verb === "on") {
         const line = lineAt(src, mm.index);
         const ml = args[0] ? literalAt(src, args[0].start) : null;
-        if (!ml || ml.quote === "`") uncovered.push({ file: f.path, line, reason: "dynamic_method" });
+        const first = args[0] ? s.slice(args[0].start, args[0].end).trim() : "";
+        if (!ml || ml.quote === "`") { if (first.startsWith("[")) uncovered.push({ file: f.path, line, reason: "dynamic_method" }); }
+        else if (!/^(get|post|put|patch|delete|head|options)$/i.test(ml.value)) continue; // server.on("error", ...)
         else addRoute(ownerKey, ml.value.toLowerCase(), pathOf(args[1]), mm.index, args.slice(2), 1);
       }
     }
@@ -229,9 +241,9 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
     return out.length ? out : null;
   };
   // app-level .use(): a mounted router is not middleware; anything else may guard or limit every route
-  const routeOwners = new Set(pending.map((p) => canon(p.ownerKey)));
+  const routeOwners = new Set([...pending.map((p) => canon(p.ownerKey)), ...mounts.map((m) => canon(m.ownerKey))]);
   for (const u of useTexts) {
-    if (u.targetKey && (routeOwners.has(canon(u.targetKey)) || byTarget.has(canon(u.targetKey)))) continue;
+    if (u.targetKey && routeOwners.has(canon(u.targetKey))) continue; // a mounted router, not middleware
     if (SESSION_GUARD.test(u.text) || /\b[\w$]*(auth|Auth|session|Session|guard|Guard|protect|Protect|jwt|Jwt|clerk|Clerk)[\w$]*\b/.test(u.text)) signals.globalGuard = true;
     if (RATE_ANYWHERE.test(u.text) && !u.scoped) signals.globalRateLimit = true;
   }

@@ -78,6 +78,21 @@
       },
       {
         "h": "r5",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:other"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r6",
         "method": "POST",
         "shape": [
           "lit:other",
@@ -129,6 +144,12 @@
       "path": "/api/health"
     },
     "r5": {
+      "file": "app/api/test/route.ts",
+      "line": 1,
+      "method": "GET",
+      "path": "/api/test"
+    },
+    "r6": {
       "file": "app/api/webhooks/stripe/route.ts",
       "line": 5,
       "method": "POST",

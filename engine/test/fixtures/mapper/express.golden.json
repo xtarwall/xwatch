@@ -11,6 +11,40 @@
     "routes": [
       {
         "h": "r1",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:other"
+        ],
+        "guard": "unknown",
+        "ownerCheck": "unknown",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "yes",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r2",
+        "method": "GET",
+        "shape": [
+          "lit:admin",
+          "lit:other"
+        ],
+        "guard": "unknown",
+        "ownerCheck": "unknown",
+        "touches": [
+          "admin"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "yes",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r3",
         "method": "POST",
         "shape": [
           "lit:other",
@@ -28,7 +62,7 @@
         "clientOnlyCheck": "unknown"
       },
       {
-        "h": "r2",
+        "h": "r4",
         "method": "GET",
         "shape": [
           "lit:other",
@@ -47,7 +81,7 @@
         "clientOnlyCheck": "unknown"
       },
       {
-        "h": "r3",
+        "h": "r5",
         "method": "DELETE",
         "shape": [
           "lit:other",
@@ -67,12 +101,12 @@
         "clientOnlyCheck": "unknown"
       },
       {
-        "h": "r4",
+        "h": "r6",
         "method": "GET",
         "shape": [
           "lit:other"
         ],
-        "guard": "none",
+        "guard": "unknown",
         "ownerCheck": "unknown",
         "touches": [],
         "validatesInput": "unknown",
@@ -81,13 +115,13 @@
         "clientOnlyCheck": "unknown"
       },
       {
-        "h": "r5",
+        "h": "r7",
         "method": "POST",
         "shape": [
           "lit:other",
           "lit:upload"
         ],
-        "guard": "none",
+        "guard": "unknown",
         "ownerCheck": "unknown",
         "touches": [
           "upload"
@@ -108,32 +142,44 @@
   },
   "handles": {
     "r1": {
+      "file": "src/routes/account.js",
+      "line": 5,
+      "method": "GET",
+      "path": "/account/profile"
+    },
+    "r2": {
+      "file": "src/routes/admin.js",
+      "line": 3,
+      "method": "GET",
+      "path": "/admin/stats"
+    },
+    "r3": {
       "file": "src/routes/billing.js",
       "line": 10,
       "method": "POST",
       "path": "/api/billing/charge"
     },
-    "r2": {
+    "r4": {
       "file": "src/routes/billing.js",
       "line": 16,
       "method": "GET",
       "path": "/api/billing/invoices/:id"
     },
-    "r3": {
+    "r5": {
       "file": "src/routes/billing.js",
       "line": 17,
       "method": "DELETE",
       "path": "/api/billing/invoices/:id"
     },
-    "r4": {
+    "r6": {
       "file": "src/server.js",
-      "line": 13,
+      "line": 18,
       "method": "GET",
       "path": "/health"
     },
-    "r5": {
+    "r7": {
       "file": "src/server.js",
-      "line": 16,
+      "line": 21,
       "method": "POST",
       "path": "/api/upload"
     }
@@ -147,13 +193,13 @@
     },
     {
       "file": "src/server.js",
-      "line": 14,
+      "line": 19,
       "reason": "dynamic_path",
       "method": "POST"
     },
     {
       "file": "src/server.js",
-      "line": 15,
+      "line": 20,
       "reason": "unsupported_method",
       "method": "ALL"
     }

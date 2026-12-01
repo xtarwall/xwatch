@@ -16,8 +16,11 @@ export const MAX_FILE_BYTES = 512 * 1024;
 
 const CODE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
 const META_FILE = /(^|\/)(package\.json|wrangler\.(toml|json|jsonc)|vercel\.json|Dockerfile|netlify\.toml|fly\.toml)$/;
-const DENY_DIR = /(^|\/)(node_modules|\.next|dist|build|out|\.wrangler|\.vercel|coverage|\.git|\.turbo|\.output|vendor)(\/|$)/;
-const TEST_FILE = /(^|\/)(__tests__|__mocks__|test|tests|e2e|cypress|playwright)\/|\.(test|spec|stories)\.[a-z]+$|\.d\.ts$/;
+/** denied at any depth: dependencies and tool caches. */
+const DENY_ANY = /(^|\/)(node_modules|\.next|\.git|\.turbo|\.output|\.wrangler|\.vercel)(\/|$)/;
+/** denied only at the repo top or a package root, so `app/api/test/route.ts` is still read. */
+const DENY_TOP = /^(?:(?:packages|apps)\/[^/]+\/)?(dist|build|out|coverage|vendor|test|tests|e2e|cypress|playwright)\//;
+const TEST_FILE = /(^|\/)(__tests__|__mocks__)\/|\.(test|spec|stories)\.[a-z]+$|\.d\.ts$/;
 
 export interface RepoFile {
   /** root-relative path (local only; never enters the summary). */
@@ -48,7 +51,7 @@ export async function readRepoFiles(repo: ResolvedRepo): Promise<RepoFiles> {
     .filter((p) => p.length <= MAX_PATH_LEN && !/[\u0000-\u001f\u007f]/.test(p))
     .filter((p) => within(repo.root, join(repo.top, p)))
     .map((p) => p.slice(rootRel.length))
-    .filter((p) => !DENY_DIR.test(p) && !TEST_FILE.test(p) && (CODE_EXT.test(p) || META_FILE.test(p)))
+    .filter((p) => !DENY_ANY.test(p) && !DENY_TOP.test(p) && !TEST_FILE.test(p) && (CODE_EXT.test(p) || META_FILE.test(p)))
     .sort();
   for (const p of wanted) {
     if (files.length >= MAX_FILES_READ) { skipped.push({ path: p, reason: "file_cap" }); continue; }
@@ -59,7 +62,8 @@ export async function readRepoFiles(repo: ResolvedRepo): Promise<RepoFiles> {
       if (!st.isFile()) continue; // deleted in the work tree, or not a regular file
       if (st.size > MAX_FILE_BYTES) { skipped.push({ path: p, reason: "file_too_large" }); continue; }
       files.push({ path: p, text: await readFile(abs, "utf8") });
-    } catch {
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") continue; // deleted in the work tree
       skipped.push({ path: p, reason: "unreadable" });
     }
   }

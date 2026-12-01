@@ -122,7 +122,7 @@ export function prepare(text: string): Source {
       lastSig = /[A-Za-z0-9_$)\]]/.test(c) ? "w" : c;
       // keywords after which a slash starts a regex
       if (lastSig === "w") {
-        const m = /(?:return|typeof|case|do|else|in|of|yield|await)$/.exec(text.slice(Math.max(0, i - 6), i + 1));
+        const m = /(?:^|[^\w$])(?:return|typeof|case|do|else|in|of|yield|await)$/.exec(text.slice(Math.max(0, i - 7), i + 1));
         if (m && !/[A-Za-z0-9_$]/.test(text[i + 1] ?? "")) lastSig = "";
       }
     }
