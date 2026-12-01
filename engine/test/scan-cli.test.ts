@@ -6,7 +6,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, realpathSync, existsSync, symlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, realpathSync, existsSync, symlinkSync, lstatSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -144,14 +144,42 @@ test("--fail-on never: a Confirmed finding still exits 0", async () => {
   assert.match(t.out.join(""), /confirmed 1/);
 });
 
-test("refuses to write an output through a symlink", async () => {
+test("never writes through a symlink planted at the output path: it is replaced, its target untouched", async () => {
   const target = join(tmp, "victim.txt");
   writeFileSync(target, "keep\n");
   const link = join(tmp, "link.sarif");
   symlinkSync(target, link);
   const t = io();
-  assert.equal(await runScan(["--base", "main", "--sarif", link], {}, t.io), 2);
+  assert.equal(await runScan(["--base", "main", "--sarif", link], {}, t.io), 0);
   assert.equal(readFileSync(target, "utf8"), "keep\n");
+  assert.equal(lstatSync(link).isSymbolicLink(), false);
+  assert.match(readFileSync(link, "utf8"), /"version": ?"2\.1\.0"/);
+});
+
+test("refuses output files inside the scanned repo", async () => {
+  const t = io();
+  assert.equal(await runScan(["--base", "main", "--sarif", join(repo, "out.sarif")], {}, t.io), 2);
+  assert.match(t.err.join(""), /bad_output|outside the scanned repo/);
+  assert.equal(existsSync(join(repo, "out.sarif")), false);
+});
+
+test("refuses DH_CANDIDATES and DH_GRANTS that live inside the scanned repo (PR code must not supply them)", async () => {
+  const mod = join(repo, "cands.mjs");
+  writeFileSync(mod, "throw new Error('must never be imported');\n");
+  const grants = join(repo, "grants.json");
+  writeFileSync(grants, "[]\n");
+  for (const env of [{ DH_CANDIDATES: mod, DH_TARGET: "t" }, { DH_GRANTS: grants }]) {
+    const t = io();
+    assert.equal(await runScan(["--base", "main"], env, t.io), 2);
+    assert.match(t.err.join(""), /inside the scanned repo/);
+  }
+  rmSync(mod); rmSync(grants);
+});
+
+test("--base auto: the last commit when it exists", async () => {
+  const t = io();
+  assert.equal(await runScan(["--base", "auto", "--json"], {}, t.io), 0);
+  assert.match(t.err.join(""), /--base auto = HEAD~1/);
 });
 
 test("not a git repo: exit 2", async () => {

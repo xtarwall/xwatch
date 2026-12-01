@@ -86,14 +86,9 @@ runs:
 
         base="$XW_BASE"
         if [ -z "$base" ] || [[ "$base" =~ ^0+$ ]]; then
-          # a new branch's push has an all-zero 'before'; a manual run has none
-          if git -C "$GITHUB_WORKSPACE" rev-parse --verify --quiet "HEAD~1^{commit}" >/dev/null 2>&1; then
-            echo "::notice::XWatch: no base commit for this event; scanning the last commit (HEAD~1)"
-            base="HEAD~1"
-          else
-            echo "::notice::XWatch: no base commit for this event; scanning uncommitted changes only"
-            base=""
-          fi
+          # a new branch's push has an all-zero 'before'; a manual run has none. "auto" = the last commit if it
+          # exists, else uncommitted changes, decided inside xwatch scan through its hardened git wrapper.
+          base="auto"
         fi
 
         out="$RUNNER_TEMP/xwatch"

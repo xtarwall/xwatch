@@ -15,17 +15,19 @@
  * every finding field escaped by md-escape.ts) go only to the files named. --json prints the redacted MCP result.
  * The human summary prints counts only, never repo-controlled text (a file name could be a CI log command).
  */
-import { lstat, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { open, rename, unlink, realpath } from "node:fs/promises";
+import { constants as FS } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { resolve, dirname, basename, join } from "node:path";
 import { loadWatchConfig, WatchConfigError, XtarwallWatch, WATCH_VERSION, type WatchEnv } from "../mcp/watch.ts";
-import { RepoRefusal, validateRef } from "../mcp/repo.ts";
+import { RepoRefusal, validateRef, within, resolveRepo, git } from "../mcp/repo.ts";
 import { toSarifString } from "../report/sarif.ts";
 import { renderPrComment, COMMENT_MARKER } from "../report/pr-comment.ts";
 import { mdInlineCode } from "../report/md-escape.ts";
 import { PRODUCT_NAME } from "../brand.ts";
 
 export const SCAN_USAGE =
-  "usage: xwatch scan [--repo <dir>] [--base <ref>] [--sarif <file>] [--comment <file>] [--json] [--fail-on confirmed|never] [--active]";
+  "usage: xwatch scan [--repo <dir>] [--base <ref>|auto] [--sarif <file>] [--comment <file>] [--json] [--fail-on confirmed|never] [--active]";
 
 export class ScanUsageError extends Error {}
 
@@ -67,7 +69,7 @@ export function parseScanArgs(argv: readonly string[], cwd: string): ScanCliArgs
   const failOn = (seen.get("--fail-on") as string | undefined) ?? "confirmed";
   if (failOn !== "confirmed" && failOn !== "never") throw new ScanUsageError("--fail-on must be confirmed or never");
   const base = seen.get("--base") as string | undefined;
-  if (base !== undefined) {
+  if (base !== undefined && base !== "auto") {
     try { validateRef(base); } catch (e) { throw new ScanUsageError(e instanceof Error ? e.message.replace(/^baseRef/, "--base") : "bad --base"); }
   }
   const path = (k: string) => { const v = seen.get(k) as string | undefined; return v === undefined ? undefined : resolve(cwd, v); };
@@ -91,15 +93,46 @@ export interface ScanIo {
 /** Test seams, passed straight to loadWatchConfig (the same seams the MCP tests use). */
 export type ScanSeams = Parameters<typeof loadWatchConfig>[1];
 
-/** Refuse to write through a symlink (a scanned PR could plant one at a predictable path). */
+/** Atomic, no-follow output write: a fresh temp file is created with O_EXCL|O_NOFOLLOW in the target's directory and
+ *  renamed over the target, so a symlink planted at the output path is replaced, never followed, and the check and
+ *  the write act on the same file (no lstat-then-write race). */
 async function writeOut(file: string, body: string): Promise<void> {
+  const tmp = join(dirname(file), `.${basename(file)}.${randomBytes(8).toString("hex")}.tmp`);
+  const fh = await open(tmp, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | FS.O_NOFOLLOW, 0o644);
   try {
-    if ((await lstat(file)).isSymbolicLink()) throw new RepoRefusal("bad_output", "an output path is a symlink; refusing to write through it");
-  } catch (e) {
-    if (e instanceof RepoRefusal) throw e;
-    /* absent: fine */
+    await fh.writeFile(body);
+  } finally {
+    await fh.close();
   }
-  await writeFile(file, body, { mode: 0o644 });
+  try {
+    await rename(tmp, file);
+  } catch (e) {
+    await unlink(tmp).catch(() => {});
+    throw e;
+  }
+}
+
+/** PR runs scan an attacker-controlled checkout: code and scope grants must never come from inside it.
+ *  DH_CANDIDATES is imported (code) and DH_GRANTS grants active scope, so both are refused when they resolve
+ *  inside the scanned repo, and output files may not be written inside it either. */
+async function refuseInsideRepo(repo: string, env: WatchEnv, outputs: (string | undefined)[]): Promise<void> {
+  let root: string;
+  try { root = await realpath(repo); } catch { return; } // resolveRepo reports a missing repo
+  const inside = async (p: string, mustExist: boolean) => {
+    let r: string;
+    try { r = await realpath(p); } catch {
+      if (mustExist) return false;
+      try { r = join(await realpath(dirname(p)), basename(p)); } catch { return false; }
+    }
+    return within(root, r);
+  };
+  for (const k of ["DH_CANDIDATES", "DH_GRANTS"] as const) {
+    const v = env[k];
+    if (typeof v === "string" && v !== "" && (await inside(v, true))) {
+      throw new WatchConfigError(`${k} is inside the scanned repo; in CI the code under review must not supply its own candidates or scope grants. Keep it outside the checkout`);
+    }
+  }
+  for (const o of outputs) if (o && (await inside(o, false))) throw new RepoRefusal("bad_output", "output files must be written outside the scanned repo (for example under $RUNNER_TEMP)");
 }
 
 const HINTS: Record<string, string> = {
@@ -117,10 +150,19 @@ export async function runScan(argv: readonly string[], env: WatchEnv, io: ScanIo
     return 2;
   }
   try {
+    await refuseInsideRepo(args.repo, env, [args.sarif, args.comment]);
     const cfg = await loadWatchConfig(env, seams);
+    let baseRef = args.base;
+    if (baseRef === "auto") {
+      // "auto": the last commit when it exists, else uncommitted changes only. Git runs through the hardened wrapper,
+      // after resolveRepo's repo-config checks.
+      const repo = await resolveRepo(args.repo);
+      baseRef = (await git(repo.top, ["rev-parse", "--verify", "--quiet", "HEAD~1^{commit}"]).then(() => true, () => false)) ? "HEAD~1" : undefined;
+      io.stderr(`xwatch scan: note: --base auto = ${baseRef ?? "uncommitted changes only"}\n`);
+    }
     for (const w of cfg.warnings) io.stderr(`xwatch scan: note: ${w}\n`);
     const watch = new XtarwallWatch(cfg);
-    const r = await watch.scan({ repoPath: args.repo, baseRef: args.base, active: args.active || undefined });
+    const r = await watch.scan({ repoPath: args.repo, baseRef, active: args.active || undefined });
     const raw = watch.rawFindings();
     const confirmed = r.counts.confirmed;
 

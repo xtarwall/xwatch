@@ -192,7 +192,7 @@ A `.ts` module in `DH_CANDIDATES` is loaded by your own Node, so it needs a Node
 ```bash
 xwatch mcp                                    # stdio MCP server (what coding agents run)
 xwatch a2a serve [--host h] [--port p] [--allow-remote]   # A2A 1.0 agent
-xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]
+xwatch scan [--repo dir] [--base ref|auto] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]
 ```
 
 `xwatch scan` runs one change scan from the command line or CI. It uses the same logic and the same gates as the
@@ -201,11 +201,14 @@ xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [
 
 - `--repo`: the repo folder (default: the current folder).
 - `--base`: diff against the merge-base of this branch, tag or commit and `HEAD` (default: `HEAD`, which means
-  uncommitted changes).
+  uncommitted changes). `auto` means the last commit when it exists, else uncommitted changes.
 - `--sarif`: write SARIF 2.1.0 to this file. Only Confirmed findings become results.
 - `--comment`: write the pull-request comment as Markdown. The proof is always redacted there; finding text is escaped.
 - `--json`: print the redacted result as JSON.
 - Exit codes: `0` ok, `1` a Confirmed finding (with `--fail-on confirmed`, the default), `2` error or bad arguments.
+- Code under review never configures its own review: `DH_CANDIDATES` (a module XWatch imports) and `DH_GRANTS` (scope
+  grants) are refused when they sit inside the scanned repo, and output files must be written outside it. Output files
+  are written atomically and never through a symlink.
 
 As an A2A agent, for another agent or a CI job:
 
@@ -257,7 +260,8 @@ On a private repo, also add `actions: read` to `permissions:` (the SARIF upload 
 posted with the job's own `GITHUB_TOKEN`, so there is always exactly one XWatch comment per pull request.
 
 Outputs: `exit-code`, `confirmed`, `sarif-file`. Candidates, grants and the other variables in the table above come
-from the job's `env:`. Without `DH_CANDIDATES` a run lists the changed files and assesses nothing, and the comment
+from the job's `env:`, and must point outside the checkout (for example a file your workflow writes under
+`$RUNNER_TEMP` from a secret or a trusted branch). Without `DH_CANDIDATES` a run lists the changed files and assesses nothing, and the comment
 says so (it never shows a pass for a run that assessed nothing). On a pull request from a fork (or from Dependabot) the token is read-only, so the upload and the comment are
 skipped with a notice and the result is in the job summary. Every input reaches the shell only through environment
 variables, and third-party actions are pinned to full commit shas.
