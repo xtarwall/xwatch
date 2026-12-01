@@ -2,6 +2,7 @@
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](https://github.com/xtarwall/xwatch/blob/main/LICENSE)
 [![npm](https://img.shields.io/npm/v/@xtarwall/xwatch)](https://www.npmjs.com/package/@xtarwall/xwatch)
+[![xtarwall/xwatch MCP server](https://glama.ai/mcp/servers/xtarwall/xwatch/badges/score.svg)](https://glama.ai/mcp/servers/xtarwall/xwatch)
 
 **XWatch is a free, open-source security check that runs before you push.** It reads what changed in your git repo, works out which security risks the change reaches, and returns findings your coding agent can act on, with a fix. It raises an alert only when a test actually reproduced the problem: no exploit, no alert. It runs on your laptop, in CI, or inside Claude Code, Codex and Cursor as an MCP server, with your own AI key. Nothing is hosted.
 
