@@ -60,7 +60,7 @@ This agreement is governed by the laws of India. The courts at Gurugram, Haryana
 
 ## 11. How you agree
 
-11.1 You agree to this agreement by signing it through the CLA Assistant link (cla-assistant.io) that the CLA check posts on your first pull request, signed in with your GitHub account; or by emailing licensing@xtarwall.com that you agree to version 1.0 of the XWatch Individual Contributor Licence Agreement, from the email address used in your commits.
+11.1 You agree to this agreement by replying on your first pull request, from your GitHub account, with exactly this sentence: "I have read the XWatch CLA (version 1.0) and I agree to it." The XWatch CLA check on the pull request records your GitHub user id, your username, the pull request, a link to your comment and the time on the `cla-signatures` branch of the repository. You can also agree by emailing licensing@xtarwall.com that you agree to version 1.0 of the XWatch Individual Contributor Licence Agreement, from the email address used in your commits.
 
 11.2 Once you agree, the agreement covers every Contribution you have submitted to the Project and every Contribution you submit after that.
 

@@ -1,0 +1,90 @@
+# XWatch contributor agreement (CLA) check: our own, no third-party service, no third-party actions.
+# - Runs on pull_request_target so it can comment on pull requests from forks, and NEVER checks out or runs any
+#   pull-request code: it only reads the event, the GitHub API and the signatures file on the `cla-signatures` branch.
+# - A contributor signs by commenting the exact sentence below on their pull request; the signature (GitHub user id,
+#   login, pull request, comment link, time) is recorded on the `cla-signatures` branch; the "XWatch CLA" status turns green.
+# - Every event value reaches the shell only through env vars (no ${{ }} inside run:).
+name: XWatch CLA
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+  issue_comment:
+    types: [created]
+permissions:
+  contents: write        # only to update signatures.json on the cla-signatures branch
+  pull-requests: write   # to post the one-time sign-up comment
+  statuses: write        # to set the "XWatch CLA" status on the pull request's head commit
+concurrency:
+  group: xwatch-cla-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  cla:
+    if: github.event_name == 'pull_request_target' || (github.event.issue.pull_request && github.event.comment.user.type != 'Bot')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check or record the signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENT_USER_ID: ${{ github.event.comment.user.id }}
+          COMMENT_URL: ${{ github.event.comment.html_url }}
+        run: |
+          set -euo pipefail
+          SENTENCE="I have read the XWatch CLA (version 1.0) and I agree to it."
+          BRANCH="cla-signatures"
+          EXEMPT_IDS=" 107643124 "   # repository owner (bhaweshtibrewal); bots are exempt by type below
+
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "bad pull request number"; exit 1; }
+          pr="$(gh api "repos/$REPO/pulls/$PR_NUMBER")"
+          author_id="$(jq -r '.user.id' <<<"$pr")"; author_login="$(jq -r '.user.login' <<<"$pr")"
+          author_type="$(jq -r '.user.type' <<<"$pr")"; head_sha="$(jq -r '.head.sha' <<<"$pr")"
+          [[ "$author_id" =~ ^[0-9]+$ && "$head_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected pull request data"; exit 1; }
+
+          status() { gh api -X POST "repos/$REPO/statuses/$head_sha" -f state="$1" -f context="XWatch CLA" -f description="$2" >/dev/null; }
+
+          if [[ "$author_type" == "Bot" || "$EXEMPT_IDS" == *" $author_id "* ]]; then status success "No agreement needed"; exit 0; fi
+
+          # signatures.json on the cla-signatures branch: [{ "id": 123, "login": "...", "pr": 1, "comment": "url", "at": "iso" }]
+          load() {
+            file="$(gh api "repos/$REPO/contents/signatures.json?ref=$BRANCH" 2>/dev/null || true)"
+            if [[ -z "$file" || "$(jq -r '.sha // empty' <<<"$file")" == "" ]]; then echo "Missing $BRANCH branch or signatures.json"; exit 1; fi
+            sha="$(jq -r '.sha' <<<"$file")"; sigs="$(jq -r '.content' <<<"$file" | base64 -d)"
+          }
+          load
+          signed() { jq -e --argjson id "$author_id" 'any(.[]; .id == $id)' <<<"$sigs" >/dev/null; }
+
+          if [[ "$EVENT" == "issue_comment" ]] && ! signed; then
+            # only the pull request's author can sign, with the exact sentence (whitespace around it ignored)
+            body="$(printf '%s' "$COMMENT_BODY" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+            if [[ "$COMMENT_USER_ID" == "$author_id" && "$body" == "$SENTENCE" ]]; then
+              for attempt in 1 2 3; do
+                new="$(jq --argjson id "$author_id" --arg login "$author_login" --argjson pr "$PR_NUMBER" \
+                        --arg comment "$COMMENT_URL" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                        '. + [{id: $id, login: $login, pr: $pr, comment: $comment, at: $at}]' <<<"$sigs")"
+                if gh api -X PUT "repos/$REPO/contents/signatures.json" -f branch="$BRANCH" -f sha="$sha" \
+                     -f message="CLA signed by user id $author_id" -f content="$(printf '%s\n' "$new" | base64 -w0)" >/dev/null; then
+                  sigs="$new"; break
+                fi
+                sleep 2; load
+              done
+            fi
+          fi
+
+          if signed; then status success "Contributor agreement signed"; exit 0; fi
+
+          # not signed: post the sign-up comment once, then fail the status
+          marker="<!-- xwatch-cla -->"
+          if ! gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate --jq '.[].body' | grep -qF "$marker"; then
+            gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" -f body="$marker
+          Thank you for contributing to XWatch. Before we can merge your first pull request, please read the [XWatch Individual Contributor Licence Agreement](https://github.com/$REPO/blob/main/CLA.md) and, if you agree, reply on this pull request with exactly this sentence:
+
+              $SENTENCE
+
+          One signature covers all your contributions. You keep ownership of your work. Questions: licensing@xtarwall.com" >/dev/null
+          fi
+          status failure "Please sign the contributor agreement (see the comment)"
+          exit 1
