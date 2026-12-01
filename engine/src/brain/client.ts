@@ -1,7 +1,8 @@
 /**
  * The brain client: the ONLY module in XWatch that talks to the free Xtarwall brain (wire format = brain-l3 core.ts).
  *
- *   POST /v1/install  {v:1, pub, ts, sig}            → {v:1, installId}   (once per install key; the brain keeps the PUBLIC key)
+ *   POST /v1/install  {v:1, pub, ts, nonce, pow, sig} → {v:1, installId}  (once per install key; the brain keeps the PUBLIC key;
+ *                     a fresh 16-byte nonce per attempt and a 20-bit proof-of-work, brain/OPS-L6.md section 1)
  *   POST /v1/check    summary body + x-xw-install / x-xw-ts / x-xw-sig → signed answer (schema-v1 BrainResponse)
  *
  * Every request is signed with the install's Ed25519 key; x-xw-ts is strictly increasing (kept in state.json).
@@ -11,7 +12,7 @@
  * a network failure is "no answer": the caller runs the offline checks and says why. Nothing the brain sends is ever
  * executed; its text is data for the report.
  */
-import { createHash, createPublicKey, verify as edVerify } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, verify as edVerify } from "node:crypto";
 import { open } from "node:fs/promises";
 import { constants as FS } from "node:fs";
 import { join } from "node:path";
@@ -72,7 +73,38 @@ export function brainEndpoint(env: { [k: string]: string | undefined }, pub = BR
 export const kidFor = (pub: string) => createHash("sha256").update(Buffer.from(pub, "base64url")).digest("hex").slice(0, 16);
 export const sha256Hex = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 export const checkSigMessage = (id: string, ts: string, bodySha: string) => `xwatch-check-v1\n${id}\n${ts}\n${bodySha}`;
-export const installSigMessage = (pub: string, ts: number) => `xwatch-install-v1\n${pub}\n${ts}`;
+export const installSigMessage = (pub: string, ts: number, nonce: string) => `xwatch-install-v2\n${pub}\n${ts}\n${nonce}`;
+
+/** Proof-of-work bits the brain asks for on every install (brain contract; ~1 s on a laptop, geometric). */
+export const POW_BITS = 20;
+/** Shown (on stderr / the MCP log, never stdout) while the one-time proof-of-work runs. */
+export const POW_NOTICE = "setting up your free brain key… (one time, about a second)";
+const powDigest = (pub: string, ts: number, nonce: string, pow: string) =>
+  createHash("sha256").update(`xwatch-pow-v1\n${pub}\n${ts}\n${nonce}\n${pow}`, "utf8").digest();
+
+/** Leading zero bits of a digest. */
+export function leadingZeroBits(d: Uint8Array): number {
+  let n = 0;
+  for (const b of d) { if (b === 0) { n += 8; continue; } return n + Math.clz32(b) - 24; }
+  return n;
+}
+
+/** Count i.toString(36) from 0 until sha256("xwatch-pow-v1\n"+pub+"\n"+ts+"\n"+nonce+"\n"+pow) has `bits` leading
+ *  zero bits (the brain's solvePowSync). Synchronous on purpose: one SHA-256 per try, no network. */
+export function solvePow(pub: string, ts: number, nonce: string, bits = POW_BITS): string {
+  for (let i = 0; ; i++) {
+    const pow = i.toString(36);
+    if (pow.length > 16) throw new Error("proof-of-work not found");
+    if (leadingZeroBits(powDigest(pub, ts, nonce, pow)) >= bits) return pow;
+  }
+}
+
+/** The exact install body, keys in contract order: {v, pub, ts, nonce, pow, sig}. */
+export function installBody(install: InstallIdentity, ts: number, opts: { bits?: number; nonce?: string } = {}): string {
+  const nonce = opts.nonce ?? randomBytes(16).toString("base64url");
+  const pow = solvePow(install.pub, ts, nonce, opts.bits ?? POW_BITS);
+  return JSON.stringify({ v: 1, pub: install.pub, ts, nonce, pow, sig: signWithInstall(install, installSigMessage(install.pub, ts, nonce)) });
+}
 
 // ---- local state: registration, last ts, recent run ids (0600, in the xwatch home) ----
 
@@ -109,6 +141,10 @@ export interface BrainClientOptions {
   fetch?: FetchLike;
   now?: () => number;
   timeoutMs?: number;
+  /** Proof-of-work bits for the install (default POW_BITS; tests against a fake brain use fewer). */
+  powBits?: number;
+  /** One-line notices for the human (the proof-of-work message). Never stdout: stdout is the report or JSON-RPC. */
+  onNotice?: (line: string) => void;
 }
 
 function verifyAnswer(text: string, body: string, sent: ReadonlySet<string>, pub: string, nowMs: number, seen: readonly string[]): BrainResponse | null {
@@ -162,7 +198,8 @@ export class BrainClient {
     const inst = this.o.install;
     if (st.registered === inst.id) return null;
     const ts = await this.nextTs(st);
-    const body = JSON.stringify({ v: 1, pub: inst.pub, ts, sig: signWithInstall(inst, installSigMessage(inst.pub, ts)) });
+    this.o.onNotice?.(POW_NOTICE);
+    const body = installBody(inst, ts, { bits: this.o.powBits }); // a fresh nonce per attempt: a refused install retries with a new one
     const res = await this.post("/v1/install", {}, body);
     if (!res) return "network";
     if (res.status === 429) return "quota";

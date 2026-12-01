@@ -5,6 +5,7 @@
  * agent, not the guard). Results are small JSON text; errors are tool errors
  * (`isError: true`) with a short code + message, never a stack or an env value.
  */
+import { brainStatus } from "../brain/status.ts";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, ListPromptsRequestSchema, GetPromptRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -70,7 +71,7 @@ export const TOOLS = [
   },
   {
     name: "xtarwall_status",
-    description: "Server status: model mode and whether a model key is set (never its value), the run budget, candidates, grants, whether active tests are allowed, and the ledger.",
+    description: "Server status: model mode and whether a model key is set (never its value), the run budget, candidates, grants, whether active tests are allowed, the ledger, and the free brain (your yes and its Brain Terms version, install id, today's brain checks and limits).",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
@@ -129,7 +130,12 @@ export function createWatchServer(watch: XtarwallWatch, appSeams: AppSeams = {})
         case "xtarwall_scan_changes": return ok(await watch.scan(args));
         case "xtarwall_get_findings": return ok(watch.findings());
         case "xtarwall_explain_finding": return ok(watch.explain(args.id));
-        case "xtarwall_status": return ok(watch.status());
+        case "xtarwall_status": {
+          // The brain fields are read only and never fail the tool: a broken xwatch home shows as an error string.
+          let brain: unknown;
+          try { brain = await brainStatus(appSeams.env ?? process.env, { homedir: appSeams.homedir }); } catch (e) { brain = { error: String(e instanceof Error ? e.message : e).split("\n")[0]!.slice(0, 200) }; }
+          return ok({ ...watch.status(), brain });
+        }
         case "xtarwall_check_app": {
           const repo = await resolveRepo(args.repoPath, watch.allowedRoots);
           // The app check reads the whole work tree (repo.top), so with DH_MCP_ALLOWED_ROOTS set the work tree itself,
@@ -142,7 +148,7 @@ export function createWatchServer(watch: XtarwallWatch, appSeams: AppSeams = {})
             }
           }
           const canAsk = !!server.getClientCapabilities()?.elicitation;
-          const r = await runAppCheck(repo.top, { env: process.env, mapper: createAppMapper(watch.allowedRoots), ...appSeams, ask: canAsk ? ask : undefined });
+          const r = await runAppCheck(repo.top, { env: process.env, mapper: createAppMapper(watch.allowedRoots), onNotice: (l: string) => { process.stderr.write(`xwatch: ${l}\n`); }, ...appSeams, ask: canAsk ? ask : undefined });
           return { content: [{ type: "text" as const, text: renderReport(r, MD) }] };
         }
         default: return fail("unknown_tool", "unknown tool");

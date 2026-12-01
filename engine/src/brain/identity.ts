@@ -81,7 +81,7 @@ export async function rootCommit(top: string): Promise<string> {
 }
 
 /** v1 files (no key pair yet) are upgraded in place: the secret is kept, so repo tags stay the same. */
-async function readInstall(file: string): Promise<(Omit<InstallIdentity, "pub" | "key"> & Partial<InstallIdentity>) | null> {
+export async function readInstall(file: string): Promise<(Omit<InstallIdentity, "pub" | "key"> & Partial<InstallIdentity>) | null> {
   let fh;
   try {
     fh = await open(file, FS.O_RDONLY | FS.O_NOFOLLOW);
@@ -110,6 +110,11 @@ async function readInstall(file: string): Promise<(Omit<InstallIdentity, "pub" |
   } finally {
     await fh.close();
   }
+}
+
+/** The install id if install.json exists and is valid, else null. Read only: never creates anything (status). */
+export async function peekInstallId(home: string): Promise<string | null> {
+  try { return (await readInstall(join(home, "install.json")))?.id ?? null; } catch { return null; }
 }
 
 /** Load the install identity from `home` (the xwatch home, e.g. ~/.xwatch), creating it on first use. */

@@ -67,6 +67,7 @@ export interface CheckSeams {
   fetch?: FetchLike;
   endpoint?: BrainEndpoint;
   now?: () => number;
+  powBits?: number;
 }
 
 export async function runCheck(argv: readonly string[], env: { [k: string]: string | undefined }, io: CheckIo, seams: CheckSeams = {}): Promise<number> {
@@ -83,7 +84,7 @@ export async function runCheck(argv: readonly string[], env: { [k: string]: stri
     if (within(repo.top, resolve(home))) throw new RepoRefusal("bad_output", "the xwatch home must be outside the scanned repo (set XWATCH_HOME)");
     await assertOutsideRepos(home, repo.top); // before anything is created there
     if (!args.showPayload) {
-      const deps: AppCheckDeps = { env, homedir: seams.homedir, mapper: seams.mapper as AppCheckDeps["mapper"], fetch: seams.fetch, endpoint: seams.endpoint, now: seams.now };
+      const deps: AppCheckDeps = { env, homedir: seams.homedir, mapper: seams.mapper as AppCheckDeps["mapper"], fetch: seams.fetch, endpoint: seams.endpoint, now: seams.now, powBits: seams.powBits, onNotice: (l: string) => io.stderr(`xwatch check: ${l}\n`) };
       const r = await runAppCheck(repo.top, deps); // the CLI cannot ask in a coding tool: the report says how to allow
       io.stdout(renderReport(r, PLAIN));
       return 0;

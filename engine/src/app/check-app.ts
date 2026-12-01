@@ -32,6 +32,10 @@ export interface AppCheckDeps {
   /** Test seam: a brain endpoint with its own key (production uses the pinned key + XWATCH_BRAIN_URL). */
   endpoint?: BrainEndpoint;
   now?: () => number;
+  /** Test seam: proof-of-work bits for the one-time install (default 20, the brain contract). */
+  powBits?: number;
+  /** One-line notices for the human (e.g. "setting up your free brain key…"); stderr or the MCP log, never stdout. */
+  onNotice?: (line: string) => void;
 }
 
 export interface ReportFinding { sev: Severity; cwe: string; title: string; fix: string[]; xguardKind: boolean; method: string; path: string; file: string; line: number }
@@ -155,7 +159,7 @@ export async function runAppCheck(repoTop: string, deps: AppCheckDeps): Promise<
       why = null; // nothing to send: offline public checks cover an app with no summarised routes
     } else {
       sentLog = await writeSentLog(built.body, { home, repoTop });
-      const client = new BrainClient({ home, endpoint, install, fetch: deps.fetch, now: deps.now });
+      const client = new BrainClient({ home, endpoint, install, fetch: deps.fetch, now: deps.now, powBits: deps.powBits, onNotice: deps.onNotice });
       const res = await client.check(built.body, new Set(built.handles.keys()));
       if (res.ok) {
         const findings = res.answer.findings.map(toReport).filter((f): f is ReportFinding => f !== null).sort(sortF);

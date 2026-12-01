@@ -9,9 +9,9 @@
  *
  * Exit codes: 0 done · 1 not allowed (declined / not a terminal) · 2 error or bad arguments.
  */
-import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { xwatchHome, SENT_NAME_RE } from "../brain/sent-log.ts";
+import { xwatchHome } from "../brain/sent-log.ts";
+import { FREE_LIMITS, todaySentCount } from "../brain/status.ts";
 import { loadOrCreateInstall } from "../brain/identity.ts";
 import { BRAIN_TERMS_VERSION, consentStatus, consentText, readConsent, writeConsent } from "../brain/consent.ts";
 import { brainEndpoint } from "../brain/client.ts";
@@ -32,10 +32,6 @@ const STATUS_WORDS = {
   stale: "asked again: the Brain Terms changed since your yes (offline checks only until you allow again)",
 } as const;
 
-async function todayCount(home: string, now: Date): Promise<number> {
-  const day = now.toISOString().slice(0, 10);
-  try { return (await readdir(join(home, "sent"))).filter((n) => SENT_NAME_RE.test(n) && n.startsWith(day)).length; } catch { return 0; }
-}
 
 export async function runBrain(argv: readonly string[], env: { [k: string]: string | undefined }, io: BrainIo, seams: { homedir?: () => string; now?: () => Date } = {}): Promise<number> {
   const sub = argv[0];
@@ -73,9 +69,9 @@ export async function runBrain(argv: readonly string[], env: { [k: string]: stri
       `  your yes:        ${STATUS_WORDS[consentStatus(rec)]}${rec ? ` (given ${rec.at.slice(0, 10)} for Brain Terms ${rec.terms})` : ""}`,
       `  Brain Terms:     ${BRAIN_TERMS_VERSION} (xtarwall.com/brain-terms/)`,
       `  brain:           ${typeof ep === "string" ? (ep === "unavailable" ? "not available yet (offline checks only)" : "XWATCH_BRAIN_URL is not a valid https address") : ep.url}`,
-      `  today (UTC):     ${await todayCount(home, now)} brain check(s) sent from this machine`,
-      "  free limits:     20 brain checks a day for each repository; 3 repositories a day (per install key)",
-      `  sent log:        ${join(home, "sent")} (last 20 kept)`,
+      `  today (UTC):     ${await todaySentCount(home, now)} brain check(s) sent from this machine`,
+      `  free limits:     ${FREE_LIMITS.checksPerRepoPerDay} brain checks a day for each repository; ${FREE_LIMITS.reposPerInstallPerDay} repositories a day (per install key)`,
+      `  sent log:        ${join(home, "sent")} (last 20 kept; \`xwatch sent --last\` prints the newest)`,
       "",
     ].join("\n"));
     return 0;

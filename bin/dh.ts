@@ -13,6 +13,7 @@
  *                       Print exactly what would be sent to the free Xtarwall brain; sends nothing.
  *   xwatch brain allow | off | status
  *                       Your yes for the free Xtarwall brain (asked once), take it back, or see its state.
+ *   xwatch sent --last  Print exactly what was last sent to the free Xtarwall brain (byte for byte).
  *
  * Config comes from the environment only; XWatch is passive by default (README.md).
  */
@@ -69,9 +70,15 @@ if (cmd === "mcp") {
     isTTY,
     prompt: isTTY ? prompt : undefined,
   });
+} else if (cmd === "sent") {
+  const { runSent } = await import("../engine/src/cli/sent.ts");
+  process.exitCode = await runSent(process.argv.slice(3), process.env, {
+    stdout: (s) => { process.stdout.write(s); },
+    stderr: (s) => { process.stderr.write(s); },
+  });
 } else if (cmd === "a2a") {
   await (await import("../engine/src/a2a/entry.ts")).startA2a(process.argv.slice(3));
 } else {
-  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n       xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]\n       xwatch check [--show-payload] [--repo dir]\n       xwatch brain allow | off | status\n(also installed as xtarwall-watch)");
+  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n       xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]\n       xwatch check [--show-payload] [--repo dir]\n       xwatch brain allow | off | status\n       xwatch sent --last\n(also installed as xtarwall-watch)");
   process.exit(cmd === "help" || cmd === "--help" ? 0 : 1);
 }
