@@ -26,7 +26,7 @@ export const XDEFEND_OFFER = "Add XDefend (free, open source) to guard this app 
 /** documented = an XDefend adapter shape its README shows (Node: Express/Connect/node:http; Cloudflare Workers);
  *  untested = XDefend's public decide() in a runtime its README does not list; none = no setup we can write. */
 export type Support = "documented" | "untested" | "none";
-export type Target = "express" | "fastify" | "hono-workers" | "hono-node" | "next" | "workers" | "node-http" | "unknown";
+export type Target = "express" | "fastify" | "hono-workers" | "hono-node" | "hono" | "next" | "workers" | "node-http" | "unknown";
 
 export interface Decoy {
   kind: "route" | "canary" | "record";
@@ -229,18 +229,19 @@ function snippet(t: Target, e: Entry | null, nextFn: string): string {
         `  if (d.respond) return reply.code(d.respond.status).headers({ "content-type": "text/plain", ...d.respond.headers }).send(d.respond.text);`,
         `});`].join("\n");
     case "hono-workers":
-    case "hono-node": {
-      const ip = t === "hono-workers" ? `c.req.header("cf-connecting-ip")` : `getConnInfo(c).remote.address`;
+    case "hono-node":
+    case "hono": {
+      const ip = t === "hono-workers" ? `, ip: c.req.header("cf-connecting-ip")` : t === "hono-node" ? `, ip: getConnInfo(c).remote.address` : "";
       return [importLine(false, "createLiveGuard"), ...(t === "hono-node" ? [`import { getConnInfo } from "@hono/node-server/conninfo";`] : []), "", guard,
         `${app}.use("*", async (c, next) => {`,
-        `  const d = await xdefend.decide({ method: c.req.method, url: c.req.url, headers: c.req.raw.headers, ip: ${ip} });`,
+        `  const d = await xdefend.decide({ method: c.req.method, url: c.req.url, headers: c.req.raw.headers${ip} });`,
         `  ${LOG("c.req.method", "c.req.path")}`,
         `  if (d.respond) return ${resp};`,
         `  await next();`,
         `});`].join("\n");
     }
     case "next":
-      return [`import { NextResponse, type NextRequest } from "next/server";`, importLine(false, "createLiveGuard"), "", guard, "",
+      return [e?.ts === false ? `import { NextResponse } from "next/server";` : `import { NextResponse, type NextRequest } from "next/server";`, importLine(false, "createLiveGuard"), "", guard, "",
         `export async function ${nextFn}(request${e?.ts === false ? "" : ": NextRequest"}) {`,
         `  // x-real-ip is set by Vercel; on another host use its client-IP header (only block mode needs the IP)`,
         `  const d = await xdefend.decide({ method: request.method, url: request.url, headers: request.headers, ip: request.headers.get("x-real-ip") ?? undefined });`,
@@ -274,7 +275,7 @@ const NOT_COVERED = [
 // ---------- plan ----------
 
 const NAMES: Record<Target, [string, string]> = {
-  express: ["Express", ""], fastify: ["Fastify", ""], "hono-workers": ["Hono", " on Cloudflare Workers"], "hono-node": ["Hono", " on Node"],
+  express: ["Express", ""], fastify: ["Fastify", ""], "hono-workers": ["Hono", " on Cloudflare Workers"], "hono-node": ["Hono", " on Node"], hono: ["Hono", ""],
   next: ["Next.js", ""], workers: ["Cloudflare Workers", ""], "node-http": ["Node (node:http)", ""], unknown: ["framework not recognised", ""],
 };
 
@@ -287,7 +288,7 @@ export function planXdefend(files: RepoFile[], map: MapResult): XdefendPlan {
   let target: Target = "unknown";
   let entry: Entry | null = null;
   if (fw === "next-app" || fw === "next-pages") target = "next";
-  else if (fw === "hono") { entry = findEntry(files, "hono"); target = app.deployHint === "cloudflare" ? "hono-workers" : "hono-node"; }
+  else if (fw === "hono") { entry = findEntry(files, "hono"); target = app.deployHint === "cloudflare" ? "hono-workers" : map.rawDeps.includes("@hono/node-server") ? "hono-node" : "hono"; }
   else if (fw === "fastify") { entry = findEntry(files, "fastify"); target = "fastify"; }
   else if (fw === "express") { entry = findEntry(files, "express"); target = "express"; }
   else if (app.deployHint === "cloudflare" && (entry = workerEntry(files))) target = "workers";
@@ -310,7 +311,8 @@ export function planXdefend(files: RepoFile[], map: MapResult): XdefendPlan {
     }
     case "fastify": if (entry) placement = `In {file}: the import at the top; the rest right after \`${entry.name}\` is created ({at}), before any plugin or route is registered.`; break;
     case "hono-workers":
-    case "hono-node": if (entry) placement = `In {file}: the import at the top; the rest right after \`${entry.name}\` is created ({at}), before the first route or \`.route()\`.`; break;
+    case "hono-node":
+    case "hono": if (entry) placement = `In {file}: the import at the top; the rest right after \`${entry.name}\` is created ({at}), before the first route or \`.route()\`.`; break;
     case "workers": if (entry) placement = `In {file} (your Worker's main file): the import at the top, the guard and \`withXdefend\` above \`export default\`, then call your existing fetch logic through \`withXdefend\`.`; break;
     case "node-http": if (entry) placement = `In {file}: the import at the top, the guard above \`createServer\` ({at}), and pass every request through \`withXdefend\` before your handler.`; break;
     case "next": {
@@ -339,7 +341,9 @@ export function planXdefend(files: RepoFile[], map: MapResult): XdefendPlan {
 
   let support: Support = "documented";
   let supportNote = "XDefend's README documents this runtime.";
-  if (target === "fastify" || target === "hono-node") {
+  if (target === "hono") {
+    supportNote = "We could not tell which runtime this Hono app runs on (no wrangler file, no @hono/node-server). XDefend documents Node 20+ and Cloudflare Workers; on either, this calls its public decide(). The snippet passes no client IP, so per-request matching works but the 429 limits and the blocklist (block mode) need you to add the IP your runtime gives you as `ip`.";
+  } else if (target === "fastify" || target === "hono-node") {
     supportNote = "Node is a documented XDefend runtime; this uses the guard's public decide() from a hook, since XDefend ships adapters for Express/Connect/node:http and Workers only.";
   } else if (target === "hono-workers") {
     supportNote = "Cloudflare Workers is a documented XDefend runtime; this calls the guard's public decide() from a Hono middleware.";
@@ -368,10 +372,12 @@ export function planXdefend(files: RepoFile[], map: MapResult): XdefendPlan {
   const preferApi = appPaths.some((p) => p === "/api" || p.startsWith("/api/"));
   const personal = map.allRoutes.find((r) => r.method === "GET" && r.facts.touches.includes("personal_data"));
   const routes = pickDecoyRoutes(appPaths, personal ? 1 : 2, preferApi);
+  const unread = map.coverage.filter((c) => ["dynamic_path", "mount_unresolved", "file_too_large", "file_cap", "symlink", "unreadable"].includes(c.reason)).length;
+  const unreadNote = unread ? [`XWatch could not read the path of ${unread} route${unread === 1 ? "" : "s"} or file${unread === 1 ? "" : "s"} (listed as Not assessed by \`xwatch check\`): confirm none of them serves this path before you add it.`] : [];
   const decoys: Decoy[] = [];
   for (const p of routes) {
     decoys.push({ kind: "route", title: `Decoy route ${p}`, why: "An admin-looking path no page of yours links to and no route of yours serves (checked against this app's map). Only someone probing for hidden endpoints will request it.",
-      steps: [`Add \`{ decoyId: "decoy-${p.split("/").filter(Boolean).join("-")}", path: "${p}" }\` to \`routes\` below.`, "Link it from nowhere. A request to it is answered 404 (even in observe mode) and logged; in block mode the source is then blocked for 10 minutes."] });
+      steps: [`Add \`{ decoyId: "decoy-${p.split("/").filter(Boolean).join("-")}", path: "${p}" }\` to \`routes\` below.`, "Link it from nowhere. A request to it is answered 404 (even in observe mode) and logged; in block mode the source is then blocked for 10 minutes.", ...unreadNote] });
   }
   decoys.push({ kind: "canary", title: "Canary key", why: "A fake credential placed where an intruder looks for keys. Your app never uses it, so anyone presenting it in an `Authorization` or `x-api-key` header has read something they should not have.",
     steps: [
@@ -396,7 +402,8 @@ export function planXdefend(files: RepoFile[], map: MapResult): XdefendPlan {
     `  canaries: [{ decoyId: "canary-legacy-key", sha256: "<sha256 of your canary value>" }],`,
     ...(personal ? [`  records: [{ decoyId: "honey-customer", ref: "<the fake row's id>" }],`] : []),
     "});",
-    "// replace the createLiveGuard line above with this one: decoy touchers are then blocked too, in block mode",
+    "// replace the import and the createLiveGuard line above with these (export `decoys` if a honey-record handler lives in another file);",
+    "// decoy touchers are then blocked too, in block mode",
     `const xdefend = createLiveGuard({ mode: "observe", decoys });`,
   ].join("\n");
 
@@ -422,6 +429,7 @@ const fill = (tpl: string, where: Record<string, string> | undefined, esc: Defen
   tpl.replace(/\{(file|at|after|route)\}/g, (m, k: string) => (where && where[k] !== undefined ? esc.code(where[k]!) : m));
 
 export function renderXdefendPlan(p: XdefendPlan, esc: DefendEscapers): string {
+  const lang = /\.(ts|tsx|mts|cts)$/.test(p.file ?? "") ? "ts" : "js";
   const L: string[] = ["XDefend for this app (free, open source, Apache-2.0): steps for your coding agent", ""];
   L.push("XWatch did not change any file. Apply these steps only if you want XDefend; your coding agent can do it when you ask.", "");
   L.push(`App: ${p.frameworkName} · XDefend support: ${p.support}`);
@@ -432,7 +440,7 @@ export function renderXdefendPlan(p: XdefendPlan, esc: DefendEscapers): string {
     L.push("1. Install", fence("sh", p.install), "");
     L.push(`2. Add the guard in observe mode${p.file ? `: ${esc.code(p.file)}${p.createFile ? " (new file)" : ""}` : ""}`);
     L.push(fill(p.placement, p.where, esc));
-    L.push(fence(/\.ts$|\.tsx$/.test(p.file ?? "") || p.target === "next" ? "ts" : "js", p.code), "");
+    L.push(fence(lang, p.code), "");
     L.push("3. Switch to block later");
     p.blockLater.forEach((s, i) => L.push(`   ${i + 1}. ${s}`));
     L.push("");
@@ -441,7 +449,7 @@ export function renderXdefendPlan(p: XdefendPlan, esc: DefendEscapers): string {
       L.push(`   - ${d.title}: ${fill(d.why, d.where, esc)}`);
       d.steps.forEach((s) => L.push(`     ${s}`));
     }
-    L.push(fence(/\.ts$|\.tsx$/.test(p.file ?? "") || p.target === "next" ? "ts" : "js", p.decoyCode), "");
+    L.push(fence(lang, p.decoyCode), "");
   }
   L.push(`${p.support === "none" ? "2" : "5"}. What XDefend does not cover`);
   for (const n of p.notCovered) L.push(`   - ${n}`);

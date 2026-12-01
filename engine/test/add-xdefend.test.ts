@@ -108,11 +108,26 @@ test("Hono on Workers: the root app (not a mounted sub-app), cf-connecting-ip, r
   assertObserve(p); assertRealApi(p);
 });
 
-test("Hono on Node: conninfo import from @hono/node-server", () => {
+test("Hono off Workers: conninfo only when @hono/node-server is a dependency, else no IP and says so", () => {
   const files = fixtureFiles("hono").filter((f) => f.path !== "wrangler.toml");
   const p = plan(files);
-  assert.equal(p.target, "hono-node");
-  assert.match(p.code, /import \{ getConnInfo \} from "@hono\/node-server\/conninfo";/);
+  assert.equal(p.target, "hono"); assert.equal(p.frameworkName, "Hono 4");
+  assert.doesNotMatch(p.code, /getConnInfo|node-server|\bip:/);
+  assert.match(p.supportNote, /429 limits and the blocklist/);
+  assertObserve(p); assertRealApi(p);
+  const withNode = files.map((f) => (f.path === "package.json" ? pkg({ hono: "^4.6.0", "@hono/node-server": "^1.13.0" }) : f));
+  const q = plan(withNode);
+  assert.equal(q.target, "hono-node"); assert.equal(q.frameworkName, "Hono 4 on Node");
+  assert.match(q.code, /import \{ getConnInfo \} from "@hono\/node-server\/conninfo";/);
+  assert.match(q.code, /ip: getConnInfo\(c\)\.remote\.address/);
+  assertObserve(q); assertRealApi(q);
+});
+
+test("Next.js in plain JavaScript: middleware.js with no TypeScript syntax", () => {
+  const p = plan([pkg({ next: "^15.0.0", react: "^19.0.0" }), { path: "app/page.jsx", text: "export default function P() { return null; }\n" }]);
+  assert.equal(p.file, "middleware.js"); assert.equal(p.createFile, true);
+  assert.doesNotMatch(p.code, /\btype |: NextRequest/);
+  assert.match(renderXdefendPlan(p, PLAIN), /```js\nimport \{ NextResponse \} from "next\/server";/);
   assertObserve(p); assertRealApi(p);
 });
 
@@ -177,6 +192,8 @@ test("decoys: 2-3 suggestions from the map, never a path the app serves, canary 
   }
   // a record decoy points at a real customer-data route (Express fixture: GET /account/profile)
   const ex = plan(fixtureFiles("express"));
+  // the Express fixture has a route whose path is built at run time: each route decoy says so instead of claiming a full check
+  for (const d of ex.decoys.filter((x) => x.kind === "route")) assert.ok(d.steps.some((s) => /could not read the path of \d+ route/.test(s)));
   const rec = ex.decoys.find((d) => d.kind === "record")!;
   assert.equal(rec.where?.route, "GET /account/profile"); assert.match(ex.decoyCode, /records: \[/);
   // collisions: exact, params, catch-alls
