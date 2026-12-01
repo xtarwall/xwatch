@@ -226,3 +226,20 @@ test("mapper ReDoS: a hostile 200 KB line of '():' does not stall the parameter 
   assert.ok(ms < 2000, `mapping a hostile line took ${ms} ms`);
   assert.equal(r.summary.routes.length, 1);
 });
+
+test("mapper ReDoS: hostile 200 KB lines for the function-keyword, instance and handler-body scans stay fast", { timeout: 60_000 }, () => {
+  const pkg = { path: "package.json", text: JSON.stringify({ dependencies: { express: "4.0.0" } }) };
+  const head = ['import express from "express";', "const app = express();", 'app.get("/x", h);'];
+  const cases: Record<string, string> = {
+    "function + whitespace runs": ("function" + " ".repeat(4000) + "x").repeat(50),
+    "const x: with no = or ;": "const a:b ".repeat(20_000),
+    "handler const h: with no = or ;": "const h:b ".repeat(20_000),
+  };
+  for (const [name, hostile] of Object.entries(cases)) {
+    const t0 = Date.now();
+    const r = mapFiles([pkg, { path: "src/app.js", text: [...head, hostile].join("\n") }]);
+    const ms = Date.now() - t0;
+    assert.ok(ms < 2000, `${name}: ${ms} ms`);
+    assert.ok(r.stats.candidates >= 1, name);
+  }
+});
