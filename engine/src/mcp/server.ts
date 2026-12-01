@@ -12,7 +12,9 @@ import { runAppCheck, renderReport, type AppCheckDeps, type ConsentAnswer } from
 import { CONSENT_TITLE, CONSENT_LINES } from "../brain/consent.ts";
 import { mdText, mdInlineCode } from "../report/md-escape.ts";
 import { XtarwallWatch, WATCH_NAME, WATCH_VERSION, clean } from "./watch.ts";
-import { RepoRefusal, resolveRepo } from "./repo.ts";
+import { RepoRefusal, resolveRepo, within } from "./repo.ts";
+import { realpath } from "node:fs/promises";
+import { createAppMapper } from "../mapper/adapter.ts";
 
 export const TOOLS = [
   {
@@ -130,8 +132,17 @@ export function createWatchServer(watch: XtarwallWatch, appSeams: AppSeams = {})
         case "xtarwall_status": return ok(watch.status());
         case "xtarwall_check_app": {
           const repo = await resolveRepo(args.repoPath, watch.allowedRoots);
+          // The app check reads the whole work tree (repo.top), so with DH_MCP_ALLOWED_ROOTS set the work tree itself,
+          // not just the folder named, must sit inside an allowed root; the mapper re-applies the same limit.
+          if (watch.allowedRoots.length > 0) {
+            const roots: string[] = [];
+            for (const a of watch.allowedRoots) { try { roots.push(await realpath(a)); } catch { /* a missing root allows nothing */ } }
+            if (!roots.some((a) => within(a, repo.top))) {
+              throw new RepoRefusal("outside_allowed_roots", "this repo's work tree is outside the roots allowed by DH_MCP_ALLOWED_ROOTS");
+            }
+          }
           const canAsk = !!server.getClientCapabilities()?.elicitation;
-          const r = await runAppCheck(repo.top, { env: process.env, ...appSeams, ask: canAsk ? ask : undefined });
+          const r = await runAppCheck(repo.top, { env: process.env, mapper: createAppMapper(watch.allowedRoots), ...appSeams, ask: canAsk ? ask : undefined });
           return { content: [{ type: "text" as const, text: renderReport(r, MD) }] };
         }
         default: return fail("unknown_tool", "unknown tool");

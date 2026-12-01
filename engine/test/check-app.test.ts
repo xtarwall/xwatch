@@ -267,3 +267,15 @@ test("MCP: declined or no elicitation = offline with the allow line; arguments c
   assert.equal(bad.isError, true); assert.match(textOf(bad), /bad_arg/);
   assert.equal(await readConsent(h2), null); assert.ok(!existsSync(join(h2, "sent")));
 });
+
+test("MCP: with DH_MCP_ALLOWED_ROOTS set to a subfolder, the app check refuses a repo whose work tree is wider", async () => {
+  const b = fakeBrain(); const h = home(); const r = repo({ "README.md": "x\n", "sub/a.txt": "y\n" });
+  const sub = join(r, "sub");
+  const watch = new XtarwallWatch(await loadWatchConfig({ DH_MCP_ALLOWED_ROOTS: sub }));
+  const server = createWatchServer(watch, { env: { XWATCH_HOME: h }, mapper: fakeMapper(), fetch: b.fetch, endpoint: b.endpoint });
+  const client = new Client({ name: "t", version: "1" }, { capabilities: {} });
+  const [a, c] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(a), client.connect(c)]);
+  const res: any = await client.callTool({ name: "xtarwall_check_app", arguments: { repoPath: sub } });
+  assert.match(JSON.stringify(res), /outside_allowed_roots/);
+});
