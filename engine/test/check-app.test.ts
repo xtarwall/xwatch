@@ -143,15 +143,17 @@ test("no call when the yes is off, not-now, or for an older Brain Terms version"
   }
 });
 
-test("placeholder brain (no pinned key / .invalid URL) and a non-https URL never call out", async () => {
-  assert.equal(brainEndpoint({}), "unavailable");
+test("no pinned key and a non-https URL never call out; the shipped default is the live brain, and a network failure falls back offline", async () => {
+  assert.equal(brainEndpoint({}, ""), "unavailable");
+  const live = brainEndpoint({}) as any;
+  assert.equal(typeof live, "object"); assert.match(JSON.stringify(live), /xtarwall-brain\.xtarwall\.workers\.dev/);
   assert.equal(brainEndpoint({ XWATCH_BRAIN_URL: "http://brain.example.com" }, "A".repeat(43)), "bad_url");
   assert.notEqual(typeof brainEndpoint({ XWATCH_BRAIN_URL: "http://127.0.0.1:8787" }, "A".repeat(43)), "string");
   const h = home(); const r = repo(); await writeConsent(h, "allowed");
   let called = 0;
   const res = await check(h, r, { fetch: async () => { called++; throw new Error("no"); } });
-  assert.equal(called, 0); assert.equal(res.offlineWhy, "unavailable");
-  assert.match(renderReport(res), /not available yet/);
+  assert.ok(called >= 1); assert.equal(res.mode === "online", false); assert.ok(res.offlineWhy);
+  assert.doesNotThrow(() => renderReport(res));
 });
 
 test("with the yes and a good signed answer: online report, handles re-attached locally, sent log = exact body, one registration", async () => {

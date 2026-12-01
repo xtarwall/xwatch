@@ -20,11 +20,11 @@ import { ensurePrivateDir, writeFileAtomic } from "../util/safe-write.ts";
 import { signWithInstall, type InstallIdentity } from "./identity.ts";
 import { MAX_RESPONSE_BYTES, parseResponse, responseSigningBytes, type BrainResponse } from "./schema-v1.ts";
 
-/** PLACEHOLDER until the brain is deployed: the brain's raw Ed25519 public key, base64url (BRAIN_SIGNING_PUB).
- *  While it is empty XWatch never calls the brain (offline checks only). */
-export const BRAIN_PUBLIC_KEY = "";
-/** PLACEHOLDER host until deploy (the .invalid TLD never resolves). Override with XWATCH_BRAIN_URL. */
-export const DEFAULT_BRAIN_URL = "https://brain.xtarwall.invalid";
+/** The free Xtarwall brain's raw Ed25519 public key, base64url (BRAIN_SIGNING_PUB; deployed 1 Dec 2026). Every answer
+ *  must verify against it; an empty key means XWatch never calls the brain (offline checks only). */
+export const BRAIN_PUBLIC_KEY = "FXMxiAh2kVTLfWOy-vN2kzB7LzJsSekN_q1l0rxfpXw";
+/** The free Xtarwall brain (its own isolated Cloudflare account). Override with XWATCH_BRAIN_URL. */
+export const DEFAULT_BRAIN_URL = "https://xtarwall-brain.xtarwall.workers.dev";
 export const BRAIN_TIMEOUT_MS = 10_000;
 /** Clock slack allowed for an answer's iat being ahead of this machine. */
 export const IAT_SKEW_SEC = 300;
