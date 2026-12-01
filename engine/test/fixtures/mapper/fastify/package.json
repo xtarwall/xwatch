@@ -1,0 +1,9 @@
+{
+  "name": "fixture-fastify",
+  "private": true,
+  "dependencies": {
+    "fastify": "^5.0.0",
+    "@fastify/jwt": "^9.0.0",
+    "pg": "^8.13.0"
+  }
+}

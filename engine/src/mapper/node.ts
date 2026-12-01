@@ -1,0 +1,246 @@
+/**
+ * Route finder for Express, Hono and Fastify: `x.get('/p', ...mw, handler)` style calls on a
+ * known app/router instance, Express `router.route('/p').get(..)` chains, Hono `.route()` and
+ * Express `.use()` mounts, Fastify `register(plugin, { prefix })` and `fastify.route({ ... })`.
+ * Mount prefixes are followed across files through relative imports; a router whose prefix
+ * cannot be followed is listed as not understood (never guessed).
+ */
+import { dirname, join, normalize } from "node:path";
+import type { RepoFile } from "./files.ts";
+import { prepare, matchClose, splitArgs, importsOf, literalAt, lineAt } from "./source.ts";
+import type { Source } from "./source.ts";
+import type { CoverageEntry, Discovery, FoundRoute } from "./types.ts";
+import type { Method } from "./summary-v1.ts";
+import { RATE_ANYWHERE, SESSION_GUARD } from "./facts.ts";
+
+void prepare;
+
+const KNOWN_RECEIVERS = new Set(["app", "router", "api", "server", "fastify", "instance", "routes", "r", "v1", "v2", "hono", "route"]);
+const VERB = /^(get|post|put|patch|delete|all|head|options)$/;
+const CALL_RE = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*\.\s*(get|post|put|patch|delete|all|head|options|route|use|register|on)\s*\(/g;
+
+type Kind = "root" | "router" | "param";
+
+interface Mount { ownerKey: string; prefix: string[]; targetKey: string }
+
+interface PendingRoute {
+  ownerKey: string;
+  route: Omit<FoundRoute, "segments"> & { path: string[] };
+}
+
+export interface NodeSignals { globalGuard: boolean; globalRateLimit: boolean }
+
+function splitPath(p: string): string[] {
+  return p.split("/").filter((s) => s !== "");
+}
+
+function resolveSpec(fromFile: string, spec: string, paths: Set<string>): string | null {
+  let base: string;
+  if (spec.startsWith(".")) base = normalize(join(dirname(fromFile), spec));
+  else if (spec.startsWith("@/") || spec.startsWith("~/")) base = spec.slice(2);
+  else return null;
+  const stems = [base, base.replace(/\.(js|mjs|cjs)$/, ""), "src/" + base];
+  for (const stem of stems) {
+    for (const c of [stem, ...[".ts", ".js", ".mjs", ".cjs", ".tsx", ".mts"].map((e) => stem + e), ...["/index.ts", "/index.js", "/index.mjs"].map((e) => stem + e)]) {
+      if (paths.has(c)) return c;
+    }
+  }
+  return null;
+}
+
+export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Discovery & { signals: NodeSignals } {
+  const paths = new Set(files.map((f) => f.path));
+  const kinds = new Map<string, Kind>(); // key file#ident
+  const aliases = new Map<string, string>(); // file#default -> file#ident
+  const mounts: Mount[] = [];
+  const pending: PendingRoute[] = [];
+  const uncovered: CoverageEntry[] = [];
+  const signals: NodeSignals = { globalGuard: false, globalRateLimit: false };
+  const useTexts: { text: string; targetKey: string | null; scoped: boolean }[] = [];
+
+  for (const f of files) {
+    if (!/\.(ts|js|mjs|cjs|mts|cts|tsx|jsx)$/.test(f.path)) continue;
+    if (!/\.\s*(get|post|put|patch|delete|all|head|options|route|use|register|on)\s*\(/.test(f.text)) continue;
+    const src = cache(f);
+    const s = src.masked;
+    const imports = importsOf(src);
+    const importSpecs = imports.map((i) => i.spec);
+    const local = new Map<string, Kind>();
+    const instRe = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]+)?=\s*(?:await\s+)?(express\s*\(\s*\)|express\.Router\s*\(|Router\s*\(|new\s+(?:Open[Aa][Pp][Ii])?Hono\b|[Ff]astify\s*\()/g;
+    let mm: RegExpExecArray | null;
+    while ((mm = instRe.exec(s))) local.set(mm[1], /Router/.test(mm[2]) ? "router" : "root");
+    const exportDef = /\bexport\s+default\s+([A-Za-z_$][\w$]*)\s*;?/.exec(s) ?? /\bmodule\.exports\s*=\s*([A-Za-z_$][\w$]*)/.exec(s);
+    if (exportDef && local.has(exportDef[1])) aliases.set(`${f.path}#default`, `${f.path}#${exportDef[1]}`);
+
+    const keyFor = (recv: string): string => {
+      if (local.has(recv)) { kinds.set(`${f.path}#${recv}`, local.get(recv)!); return `${f.path}#${recv}`; }
+      kinds.set(`${f.path}#default`, kinds.get(`${f.path}#default`) ?? "param");
+      return `${f.path}#default`;
+    };
+    const targetKey = (ident: string): string | null => {
+      if (local.has(ident)) return `${f.path}#${ident}`;
+      for (const im of imports) {
+        const file = resolveSpec(f.path, im.spec, paths);
+        if (!file) continue;
+        if (im.def === ident) return `${file}#default`;
+        if (im.names.includes(ident)) return `${file}#${ident}`;
+      }
+      return null;
+    };
+    const fnBody = (ident: string): { from: number; to: number } | null => {
+      const re = new RegExp(`\\b(?:function\\s+${ident.replace(/\$/g, "\\$")}\\s*\\(|(?:const|let|var)\\s+${ident.replace(/\$/g, "\\$")}\\s*(?::[^=;]+)?=)`);
+      const d = re.exec(s);
+      if (!d) return null;
+      const brace = s.indexOf("{", d.index + d[0].length);
+      const semi = s.indexOf(";", d.index + d[0].length);
+      if (brace < 0) return { from: d.index, to: semi < 0 ? s.length : semi };
+      const end = matchClose(s, brace);
+      return { from: d.index, to: end < 0 ? s.length : end };
+    };
+    const consumed = new Set<number>();
+
+    const addRoute = (ownerKey: string, verb: string, pathLit: string[] | null, callIdx: number, args: { start: number; end: number }[], handlerArgs: number) => {
+      const line = lineAt(src, callIdx);
+      const method = verb.toUpperCase();
+      if (!pathLit) { uncovered.push({ file: f.path, line, reason: "dynamic_path", method }); return; }
+      if (!/^(GET|POST|PUT|PATCH|DELETE)$/.test(method)) { uncovered.push({ file: f.path, line, reason: "unsupported_method", method }); return; }
+      const hArgs = args.slice(args.length - handlerArgs);
+      const mid = args.slice(0, args.length - handlerArgs);
+      const last = hArgs[hArgs.length - 1];
+      let code = "", masked = "", bodyKnown = false;
+      if (last) {
+        const text = s.slice(last.start, last.end).trim();
+        const ident = /^[A-Za-z_$][\w$]*$/.test(text) ? text : null;
+        const body = ident ? fnBody(ident) : null;
+        if (ident && body) { code = src.code.slice(body.from, body.to); masked = s.slice(body.from, body.to); bodyKnown = true; }
+        else if (!ident && !/^[\w$.]+$/.test(text)) { code = src.code.slice(last.start, last.end); masked = s.slice(last.start, last.end); bodyKnown = true; }
+      }
+      const wrappers = mid.map((a) => src.code.slice(a.start, a.end)).join("\n");
+      pending.push({ ownerKey, route: { file: f.path, line, method: method as Method, path: pathLit, code, masked, wrappers, imports: importSpecs, bodyKnown } });
+    };
+    const pathOf = (a: { start: number; end: number } | undefined): string[] | null => {
+      if (!a) return null;
+      const lit = literalAt(src, a.start);
+      if (!lit || lit.hasExpr || s.slice(lit.end, a.end).trim() !== "") return null;
+      return splitPath(lit.value);
+    };
+    /** follow `.get(...).post(...)` chained after a call that ends at `end`. */
+    const followChain = (ownerKey: string, end: number, path: string[] | null, pathInArgs: boolean) => {
+      let at = end;
+      for (;;) {
+        const cm = /^\s*\.\s*(get|post|put|patch|delete|all|head|options)\s*\(/.exec(s.slice(at));
+        if (!cm) return;
+        const open = at + cm[0].length - 1;
+        const args = splitArgs(s, open);
+        if (!args) return;
+        consumed.add(at);
+        if (pathInArgs) addRoute(ownerKey, cm[1], pathOf(args[0]), at + cm[0].indexOf(cm[1]), args.slice(1), args.length - 1 >= 1 ? 1 : 0);
+        else addRoute(ownerKey, cm[1], path, at + cm[0].indexOf(cm[1]), args, args.length >= 1 ? 1 : 0);
+        at = matchClose(s, open);
+        if (at < 0) return;
+      }
+    };
+
+    CALL_RE.lastIndex = 0;
+    while ((mm = CALL_RE.exec(s))) {
+      const [, recv, verb] = mm;
+      if (!local.has(recv) && !KNOWN_RECEIVERS.has(recv)) continue;
+      const open = mm.index + mm[0].length - 1;
+      const args = splitArgs(s, open);
+      if (!args) continue;
+      const close = matchClose(s, open);
+      const ownerKey = keyFor(recv);
+      const isRoot = local.get(recv) === "root" || !local.has(recv);
+      if (VERB.test(verb)) {
+        if (args.length < 2) continue; // app.get('setting') and the like: not a route
+        addRoute(ownerKey, verb, pathOf(args[0]), mm.index, args.slice(1), 1);
+        followChain(ownerKey, close, null, true);
+      } else if (verb === "route") {
+        if (args.length === 1 && literalAt(src, args[0].start)?.quote !== undefined && s.slice(args[0].start, args[0].end).trim().match(/^["'`]/)) {
+          followChain(ownerKey, close, pathOf(args[0]), false); // express router.route('/p').get(..)
+        } else if (args.length === 1) {
+          // fastify.route({ method, url, handler })
+          const obj = src.code.slice(args[0].start, args[0].end);
+          const meth = /\bmethod\s*:\s*["']([A-Za-z]+)["']/.exec(obj);
+          const url = /\b(?:url|path)\s*:\s*(["'])([^"'`$]*)\1/.exec(obj);
+          const line = lineAt(src, mm.index);
+          if (!meth) uncovered.push({ file: f.path, line, reason: "dynamic_method" });
+          else if (!url) uncovered.push({ file: f.path, line, reason: "dynamic_path", method: meth[1].toUpperCase() });
+          else {
+            const m2 = meth[1].toUpperCase();
+            if (!/^(GET|POST|PUT|PATCH|DELETE)$/.test(m2)) uncovered.push({ file: f.path, line, reason: "unsupported_method", method: m2 });
+            else pending.push({ ownerKey, route: { file: f.path, line, method: m2 as Method, path: splitPath(url[2]), code: obj, masked: s.slice(args[0].start, args[0].end), wrappers: "", imports: importSpecs, bodyKnown: true } });
+          }
+        } else if (args.length >= 2) {
+          // hono app.route('/p', sub)
+          const p = pathOf(args[0]);
+          const t = targetKey(s.slice(args[1].start, args[1].end).trim());
+          if (p && t) mounts.push({ ownerKey, prefix: p, targetKey: t });
+        }
+      } else if (verb === "use") {
+        const p = args.length >= 2 ? pathOf(args[0]) : null;
+        const rest = p ? args.slice(1) : args;
+        const texts = rest.map((a) => src.code.slice(a.start, a.end));
+        for (const t of texts) {
+          const k = p ? targetKey(t.trim()) : null;
+          if (p && k) mounts.push({ ownerKey, prefix: p, targetKey: k });
+          if (isRoot) useTexts.push({ text: t, targetKey: k, scoped: !!p });
+        }
+      } else if (verb === "register") {
+        const first = args[0] ? s.slice(args[0].start, args[0].end).trim() : "";
+        const opts = args[1] ? src.code.slice(args[1].start, args[1].end) : "";
+        const pre = /\bprefix\s*:\s*(["'])([^"'`$]*)\1/.exec(opts);
+        let t: string | null = null;
+        const dyn = /^import\s*\(/.test(first) ? literalAt(src, args[0].start + first.indexOf("(") + 1) : null;
+        if (dyn) { const file = resolveSpec(f.path, dyn.value, paths); t = file ? `${file}#default` : null; }
+        else t = targetKey(first);
+        if (t) mounts.push({ ownerKey, prefix: pre ? splitPath(pre[2]) : [], targetKey: t });
+        if (/\b[\w$]*(auth|Auth|jwt|Jwt|session|Session)[\w$]*\b/.test(first) && isRoot) signals.globalGuard = true;
+        if (RATE_ANYWHERE.test(first)) signals.globalRateLimit = true;
+      } else if (verb === "on") {
+        const line = lineAt(src, mm.index);
+        const ml = args[0] ? literalAt(src, args[0].start) : null;
+        if (!ml || ml.quote === "`") uncovered.push({ file: f.path, line, reason: "dynamic_method" });
+        else addRoute(ownerKey, ml.value.toLowerCase(), pathOf(args[1]), mm.index, args.slice(2), 1);
+      }
+    }
+    void consumed;
+    // fastify hooks: addHook('onRequest'|'preHandler', auth) on the root
+    if (/\baddHook\s*\(\s*["'](onRequest|preHandler|preValidation)["']\s*,\s*[\w$.]*(auth|Auth|jwt|Jwt|verify|Verify|session|Session)/.test(src.code)) signals.globalGuard = true;
+  }
+
+  // resolve mount prefixes
+  const canon = (k: string) => aliases.get(k) ?? k;
+  const byTarget = new Map<string, Mount[]>();
+  for (const m of mounts) {
+    const k = canon(m.targetKey);
+    byTarget.set(k, [...(byTarget.get(k) ?? []), m]);
+  }
+  const prefixes = (key: string, depth: number, seen: Set<string>): string[][] | null => {
+    const k = canon(key);
+    const ms = byTarget.get(k);
+    if (!ms || ms.length === 0) return kinds.get(k) === "router" ? null : [[]];
+    if (depth > 6 || seen.has(k)) return null;
+    const out: string[][] = [];
+    for (const m of ms) {
+      const up = prefixes(m.ownerKey, depth + 1, new Set([...seen, k]));
+      if (up) for (const u of up) out.push([...u, ...m.prefix]);
+    }
+    return out.length ? out : null;
+  };
+  // app-level .use(): a mounted router is not middleware; anything else may guard or limit every route
+  const routeOwners = new Set(pending.map((p) => canon(p.ownerKey)));
+  for (const u of useTexts) {
+    if (u.targetKey && (routeOwners.has(canon(u.targetKey)) || byTarget.has(canon(u.targetKey)))) continue;
+    if (SESSION_GUARD.test(u.text) || /\b[\w$]*(auth|Auth|session|Session|guard|Guard|protect|Protect|jwt|Jwt|clerk|Clerk)[\w$]*\b/.test(u.text)) signals.globalGuard = true;
+    if (RATE_ANYWHERE.test(u.text) && !u.scoped) signals.globalRateLimit = true;
+  }
+  const found: FoundRoute[] = [];
+  for (const p of pending) {
+    const pre = prefixes(p.ownerKey, 0, new Set());
+    const { path, ...rest } = p.route;
+    if (!pre) { uncovered.push({ file: rest.file, line: rest.line, reason: "mount_unresolved", method: rest.method }); continue; }
+    for (const u of pre) found.push({ ...rest, segments: [...u, ...path] });
+  }
+  return { found, uncovered, signals };
+}
