@@ -252,11 +252,13 @@ passive, makes no network call for the scan and spends nothing.
 | `ai-key` | (none) | Your own model key, from a secret. Used only together with `run-budget-cents`. |
 | `ai-provider` | `anthropic` | `anthropic`, `openai`, `gemini` or `groq`. |
 | `run-budget-cents` | (none) | Spending cap per run in whole cents. Unset means no paid model call. |
-| `github-token` | `github.token` | Token for the comment. |
+
+On a private repo, also add `actions: read` to `permissions:` (the SARIF upload needs it there). The comment is
+posted with the job's own `GITHUB_TOKEN`, so there is always exactly one XWatch comment per pull request.
 
 Outputs: `exit-code`, `confirmed`, `sarif-file`. Candidates, grants and the other variables in the table above come
 from the job's `env:`. Without `DH_CANDIDATES` a run lists the changed files and assesses nothing, and the comment
-says so. On a pull request from a fork (or from Dependabot) the token is read-only, so the upload and the comment are
+says so (it never shows a pass for a run that assessed nothing). On a pull request from a fork (or from Dependabot) the token is read-only, so the upload and the comment are
 skipped with a notice and the result is in the job summary. Every input reaches the shell only through environment
 variables, and third-party actions are pinned to full commit shas.
 

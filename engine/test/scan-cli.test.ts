@@ -94,8 +94,8 @@ test("static scan (no candidates): exit 0, SARIF with no results, comment says n
   assert.deepEqual(s.runs[0].results, []);
   const md = readFileSync(comment, "utf8");
   assert.ok(md.startsWith("<!-- xtarwall:scan -->"));
-  assert.match(md, /No exploit, no alert/);
-  assert.match(md, /assessed nothing/);
+  assert.doesNotMatch(md, /No exploit, no alert/, "a static run claims no pass");
+  assert.match(md, /nothing was assessed/);
   const j = JSON.parse(t.out.join(""));
   assert.equal(j.mode, "static");
   assert.equal(j.changed.count, 1);

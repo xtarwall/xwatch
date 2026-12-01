@@ -40,10 +40,6 @@ inputs:
     description: Optional. Spending cap per run in whole cents (DH_RUN_BUDGET_CENTS). Unset means no paid model call.
     required: false
     default: ""
-  github-token:
-    description: Token for the pull-request comment.
-    required: false
-    default: ${{ github.token }}
 
 outputs:
   exit-code:
@@ -145,7 +141,7 @@ runs:
       if: inputs.comment == 'true' && github.event_name == 'pull_request' && steps.scan.outputs.comment-file != '' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
       shell: bash
       env:
-        GH_TOKEN: ${{ inputs.github-token }}
+        GH_TOKEN: ${{ github.token }}
         XW_REPO: ${{ github.repository }}
         XW_PR: ${{ github.event.pull_request.number }}
         XW_COMMENT_FILE: ${{ steps.scan.outputs.comment-file }}

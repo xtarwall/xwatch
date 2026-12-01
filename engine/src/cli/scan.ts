@@ -20,7 +20,9 @@ import { resolve } from "node:path";
 import { loadWatchConfig, WatchConfigError, XtarwallWatch, WATCH_VERSION, type WatchEnv } from "../mcp/watch.ts";
 import { RepoRefusal, validateRef } from "../mcp/repo.ts";
 import { toSarifString } from "../report/sarif.ts";
-import { renderPrComment } from "../report/pr-comment.ts";
+import { renderPrComment, COMMENT_MARKER } from "../report/pr-comment.ts";
+import { mdInlineCode } from "../report/md-escape.ts";
+import { PRODUCT_NAME } from "../brand.ts";
 
 export const SCAN_USAGE =
   "usage: xwatch scan [--repo <dir>] [--base <ref>] [--sarif <file>] [--comment <file>] [--json] [--fail-on confirmed|never] [--active]";
@@ -125,10 +127,20 @@ export async function runScan(argv: readonly string[], env: WatchEnv, io: ScanIo
     if (args.sarif) await writeOut(args.sarif, toSarifString(raw, { toolVersion: WATCH_VERSION, category: "xwatch/" }) + "\n");
     if (args.comment) {
       // public PR comments are world-readable: the proof is ALWAYS redacted here; the full proof is only in SARIF.
-      let md = renderPrComment(raw, { changeRef: r.against, changedPaths: r.changed.count, redactProof: true });
+      let md: string;
       if (r.mode === "static") {
-        md += "\n\n_No candidates configured (`DH_CANDIDATES`): this run listed the changed paths and assessed nothing._";
-      } else if (r.mode === "passive" && r.affectedCandidates > 0) {
+        // nothing was assessed: no green "no exploit" line, which would read as a pass. Same marker, so it is upserted.
+        md = [
+          COMMENT_MARKER,
+          `### ${PRODUCT_NAME} — change scan`,
+          `${mdInlineCode(r.against)} · ${Number(r.changed.count) | 0} path(s) changed`,
+          "",
+          "ℹ️ **Change summary only.** No candidates are configured (`DH_CANDIDATES`), so nothing was assessed and nothing is claimed either way.",
+        ].join("\n");
+      } else {
+        md = renderPrComment(raw, { changeRef: r.against, changedPaths: r.changed.count, redactProof: true });
+      }
+      if (r.mode === "passive" && r.affectedCandidates > 0) {
         md += "\n\n_Passive run: no proof of concept was executed, so nothing here could be Confirmed._";
       }
       await writeOut(args.comment, md + "\n");
