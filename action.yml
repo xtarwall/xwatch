@@ -1,0 +1,174 @@
+# XWatch GitHub Action: scan a pull request's changes with `xwatch scan`, write SARIF (optionally uploaded to
+# code scanning), optionally post or update ONE pull-request comment, and fail only on a Confirmed finding.
+#
+# Safe by default: passive (nothing is executed against anything), no network for the scan, no paid model call
+# unless you pass your own key AND a run budget. Use it on `pull_request`, never `pull_request_target`.
+# Every input reaches the shell only through `env:` and quoted variables.
+name: XWatch
+description: Change-aware security checks on every pull request. Alerts only on a proven exploit (no exploit, no alert).
+author: Xtarwall
+branding:
+  icon: shield
+  color: gray-dark
+
+inputs:
+  base:
+    description: Commit or ref to diff against (the merge-base with HEAD is used). Default the pull request's base sha, else the push's 'before' sha.
+    required: false
+    default: ${{ github.event.pull_request.base.sha || github.event.before }}
+  fail-on:
+    description: "'confirmed' fails the job on a Confirmed finding; 'never' only reports."
+    required: false
+    default: confirmed
+  upload-sarif:
+    description: Upload the SARIF file to GitHub code scanning (needs permissions security-events write; skipped on fork pull requests).
+    required: false
+    default: "true"
+  comment:
+    description: Post or update one pull-request comment (needs permissions pull-requests write; skipped on fork pull requests).
+    required: false
+    default: "true"
+  ai-key:
+    description: Optional. Your own model API key (pass a secret). Used only with run-budget-cents; without both the offline mock runs at $0.
+    required: false
+    default: ""
+  ai-provider:
+    description: Which provider ai-key belongs to, anthropic, openai, gemini or groq.
+    required: false
+    default: anthropic
+  run-budget-cents:
+    description: Optional. Spending cap per run in whole cents (DH_RUN_BUDGET_CENTS). Unset means no paid model call.
+    required: false
+    default: ""
+  github-token:
+    description: Token for the pull-request comment.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  exit-code:
+    description: 0 ok, 1 a Confirmed finding (with fail-on confirmed), 2 error.
+    value: ${{ steps.scan.outputs.exit-code }}
+  confirmed:
+    description: Number of Confirmed findings.
+    value: ${{ steps.scan.outputs.confirmed }}
+  sarif-file:
+    description: Path of the SARIF file written.
+    value: ${{ steps.scan.outputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node 22
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: "22"
+
+    - name: XWatch scan
+      id: scan
+      shell: bash
+      env:
+        XW_BASE: ${{ inputs.base }}
+        XW_FAIL_ON: ${{ inputs.fail-on }}
+        XW_AI_KEY: ${{ inputs.ai-key }}
+        XW_AI_PROVIDER: ${{ inputs.ai-provider }}
+        XW_BUDGET: ${{ inputs.run-budget-cents }}
+      run: |
+        set -uo pipefail
+        case "$XW_FAIL_ON" in confirmed|never) ;; *) echo "::error::XWatch: fail-on must be 'confirmed' or 'never'"; exit 2 ;; esac
+        if [ -n "$XW_AI_KEY" ]; then
+          case "$XW_AI_PROVIDER" in
+            anthropic) export ANTHROPIC_API_KEY="$XW_AI_KEY" ;;
+            openai) export OPENAI_API_KEY="$XW_AI_KEY" ;;
+            gemini|google) export GEMINI_API_KEY="$XW_AI_KEY" ;;
+            groq) export GROQ_API_KEY="$XW_AI_KEY" ;;
+            *) echo "::error::XWatch: ai-provider must be anthropic, openai, gemini or groq"; exit 2 ;;
+          esac
+        fi
+        unset XW_AI_KEY
+        if [ -n "$XW_BUDGET" ]; then export DH_RUN_BUDGET_CENTS="$XW_BUDGET"; fi
+
+        base="$XW_BASE"
+        if [ -z "$base" ] || [[ "$base" =~ ^0+$ ]]; then
+          # a new branch's push has an all-zero 'before'; a manual run has none
+          if git -C "$GITHUB_WORKSPACE" rev-parse --verify --quiet "HEAD~1^{commit}" >/dev/null 2>&1; then
+            echo "::notice::XWatch: no base commit for this event; scanning the last commit (HEAD~1)"
+            base="HEAD~1"
+          else
+            echo "::notice::XWatch: no base commit for this event; scanning uncommitted changes only"
+            base=""
+          fi
+        fi
+
+        out="$RUNNER_TEMP/xwatch"
+        mkdir -p "$out"
+        sarif="$out/xwatch.sarif"; comment="$out/comment.md"; summary="$out/summary.json"
+        rm -f "$sarif" "$comment" "$summary"
+        args=(scan --repo "$GITHUB_WORKSPACE" --sarif "$sarif" --comment "$comment" --json --fail-on "$XW_FAIL_ON")
+        if [ -n "$base" ]; then args+=(--base "$base"); fi
+
+        # no workflow commands from anything the scan prints (repo-controlled text must never drive the runner)
+        stop="xwatch-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+        echo "::stop-commands::$stop"
+        node --experimental-strip-types --disable-warning=ExperimentalWarning "$GITHUB_ACTION_PATH/bin/dh.ts" "${args[@]}" > "$summary"
+        code=$?
+        echo "::$stop::"
+
+        confirmed=0
+        if [ -s "$summary" ]; then
+          confirmed=$(node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.stdout.write(String(Number(s.counts.confirmed)||0))' "$summary")
+        fi
+        {
+          echo "exit-code=$code"
+          echo "confirmed=$confirmed"
+          if [ -s "$sarif" ]; then echo "sarif-file=$sarif"; fi
+          if [ -s "$comment" ]; then echo "comment-file=$comment"; fi
+        } >> "$GITHUB_OUTPUT"
+        if [ -s "$comment" ]; then cat "$comment" >> "$GITHUB_STEP_SUMMARY"; fi
+        if [ "$code" -ge 2 ]; then echo "::error::XWatch could not scan (exit $code); see the log above"; exit "$code"; fi
+        exit 0
+
+    - name: Note skipped uploads on a read-only token
+      if: github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]')
+      shell: bash
+      run: |
+        echo "::notice::XWatch: this pull request runs with a read-only token (fork or Dependabot), so the SARIF upload and the comment are skipped. Results are in the job summary."
+
+    - name: Upload SARIF to code scanning
+      if: inputs.upload-sarif == 'true' && steps.scan.outputs.sarif-file != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif-file }}
+        category: xwatch
+
+    - name: Post or update the pull-request comment
+      if: inputs.comment == 'true' && github.event_name == 'pull_request' && steps.scan.outputs.comment-file != '' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        XW_REPO: ${{ github.repository }}
+        XW_PR: ${{ github.event.pull_request.number }}
+        XW_COMMENT_FILE: ${{ steps.scan.outputs.comment-file }}
+      run: |
+        set -uo pipefail
+        if ! [[ "$XW_PR" =~ ^[0-9]+$ ]]; then echo "::notice::XWatch: no pull-request number; comment skipped"; exit 0; fi
+        # our own earlier comment: the hidden marker AND written by the Actions bot (never edit someone else's)
+        id=$(gh api --paginate "repos/$XW_REPO/issues/$XW_PR/comments" \
+          --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- xtarwall:scan -->"))) | .id' 2>/dev/null | tail -n 1) || id=""
+        if [[ "$id" =~ ^[0-9]+$ ]]; then
+          gh api -X PATCH "repos/$XW_REPO/issues/comments/$id" -F "body=@$XW_COMMENT_FILE" >/dev/null \
+            || echo "::notice::XWatch: could not update the comment (token without pull-requests write?)"
+        else
+          gh api -X POST "repos/$XW_REPO/issues/$XW_PR/comments" -F "body=@$XW_COMMENT_FILE" >/dev/null \
+            || echo "::notice::XWatch: could not post the comment (token without pull-requests write?)"
+        fi
+        exit 0
+
+    - name: Fail on a Confirmed finding
+      if: steps.scan.outputs.exit-code == '1'
+      shell: bash
+      env:
+        XW_CONFIRMED: ${{ steps.scan.outputs.confirmed }}
+      run: |
+        echo "::error::XWatch: $XW_CONFIRMED Confirmed finding(s), each backed by an executed proof. See code scanning or the job summary."
+        exit 1

@@ -1,0 +1,22 @@
+# Runs this repo's own XWatch Action (`uses: ./`) on its pull requests. pull_request only, never
+# pull_request_target: a fork's pull request gets a read-only token and no secrets, so the action skips the
+# SARIF upload and the comment there and still reports in the job summary.
+name: XWatch self-test
+on: pull_request
+permissions:
+  contents: read
+  security-events: write
+  pull-requests: write
+concurrency:
+  group: xwatch-self-test-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  xwatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./
