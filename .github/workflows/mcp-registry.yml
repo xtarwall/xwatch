@@ -1,0 +1,26 @@
+# Publish server.json to the official MCP Registry under io.github.xtarwall/xwatch.
+# Run by hand (Actions > Publish to MCP Registry > Run workflow) after the npm version in server.json is live.
+# Org namespaces need GitHub OIDC: the interactive device login cannot read organisation roles.
+name: Publish to MCP Registry
+on: workflow_dispatch
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the npm version is live
+        run: |
+          want=$(node -p "require('./server.json').version")
+          have=$(npm view @xtarwall/xwatch version)
+          echo "server.json $want, npm $have"
+          test "$want" = "$have"
+      - name: Install mcp-publisher 1.8.1 (pinned, checksum checked)
+        run: |
+          curl -sL -o p.tgz https://github.com/modelcontextprotocol/registry/releases/download/v1.8.1/mcp-publisher_linux_amd64.tar.gz
+          echo "a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc  p.tgz" | sha256sum -c -
+          tar xzf p.tgz mcp-publisher
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish
