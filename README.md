@@ -192,7 +192,24 @@ A `.ts` module in `DH_CANDIDATES` is loaded by your own Node, so it needs a Node
 ```bash
 xwatch mcp                                    # stdio MCP server (what coding agents run)
 xwatch a2a serve [--host h] [--port p] [--allow-remote]   # A2A 1.0 agent
+xwatch scan [--repo dir] [--base ref|auto] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]
 ```
+
+`xwatch scan` runs one change scan from the command line or CI. It uses the same logic and the same gates as the
+`scan_changes` tool, and takes its config from the same environment variables. It is passive unless you also pass
+`--active` and the environment grants it (see above).
+
+- `--repo`: the repo folder (default: the current folder).
+- `--base`: diff against the merge-base of this branch, tag or commit and `HEAD` (default: `HEAD`, which means
+  uncommitted changes). `auto` means the last commit when it exists, else uncommitted changes.
+- `--sarif`: write SARIF 2.1.0 to this file. Only Confirmed findings become results.
+- `--comment`: write the pull-request comment as Markdown. The proof is always redacted there; finding text is escaped.
+- `--json`: print the redacted result as JSON.
+- Exit codes: `0` ok, `1` a Confirmed finding (with `--fail-on confirmed`, the default), `2` error or bad arguments.
+- Code under review never configures its own review: `DH_CANDIDATES` (a module XWatch imports), `DH_GRANTS` (scope
+  grants), `DH_KEY_DIR` and `DH_MCP_LEDGER_DIR` are refused when they sit anywhere in the scanned repo's work tree, and
+  output files must be written outside it. Output files
+  are written atomically and never through a symlink.
 
 As an A2A agent, for another agent or a CI job:
 
@@ -204,8 +221,53 @@ The Agent Card is at `GET /.well-known/agent-card.json`; JSON-RPC 2.0 is at `POS
 sha256 is in that file. It binds to loopback unless you pass `--allow-remote`. Clients send `A2A-Version: 1.0`.
 In CI, start it in the job, call `scan_changes` on the checked-out repo, and fail the job on a Confirmed finding.
 
-The package also ships SARIF 2.1.0 and pull-request comment renderers as library modules (`dist/engine/src/report/`).
-This release has no command that writes SARIF or posts a PR comment for you; a CI script can import them.
+## GitHub Action
+
+Add XWatch to your pull requests with one workflow file, `.github/workflows/xwatch.yml`:
+
+```yaml
+name: XWatch
+on: pull_request            # never pull_request_target
+permissions:
+  contents: read
+  security-events: write    # SARIF upload to code scanning
+  pull-requests: write      # the one XWatch comment
+jobs:
+  xwatch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0              # the base commit must exist
+          persist-credentials: false  # XWatch refuses a repo whose git config pulls in other files
+      - uses: xtarwall/xwatch@v0
+```
+
+It scans the pull request's changes against its base, writes SARIF and uploads it to code scanning, posts or updates
+one comment on the pull request, and fails the job only on a Confirmed finding. The free mode needs no secret: it is
+passive, makes no network call for the scan and spends nothing.
+
+| Input | Default | Meaning |
+|---|---|---|
+| `base` | the pull request's base sha (on `push`: the `before` sha) | Commit or ref to diff against. |
+| `fail-on` | `confirmed` | `confirmed` fails the job on a Confirmed finding; `never` only reports. |
+| `upload-sarif` | `true` | Upload SARIF to code scanning. Set `false` on a private repo without code scanning. |
+| `comment` | `true` | Post or update one comment on the pull request. |
+| `ai-key` | (none) | Your own model key, from a secret. Used only together with `run-budget-cents`. |
+| `ai-provider` | `anthropic` | `anthropic`, `openai`, `gemini` or `groq`. |
+| `run-budget-cents` | (none) | Spending cap per run in whole cents. Unset means no paid model call. |
+
+On a private repo, also add `actions: read` to `permissions:` (the SARIF upload needs it there). The comment is
+posted with the job's own `GITHUB_TOKEN`, so there is always exactly one XWatch comment per pull request.
+
+Outputs: `exit-code`, `confirmed`, `sarif-file`. Candidates, grants and the other variables in the table above come
+from the job's `env:`, and must point outside the checkout (for example a file your workflow writes under
+`$RUNNER_TEMP` from a secret or a trusted branch). Without `DH_CANDIDATES` a run lists the changed files and assesses nothing, and the comment
+says so (it never shows a pass for a run that assessed nothing). On a pull request from a fork (or from Dependabot) the token is read-only, so the upload and the comment are
+skipped with a notice and the result is in the job summary. Every input reaches the shell only through environment
+variables, and third-party actions are pinned to full commit shas.
+
+The SARIF 2.1.0 and pull-request comment renderers are also library modules (`dist/engine/src/report/`).
 
 ## Signed record
 

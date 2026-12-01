@@ -5,6 +5,8 @@
  *   xwatch mcp          XWatch as a local stdio MCP server for coding agents.
  *   xwatch a2a serve    XWatch as an A2A 1.0 agent (loopback HTTP, bearer auth).
  *                       Options: [--host h] [--port p] [--allow-remote]
+ *   xwatch scan         One change scan from the command line or CI (the same logic as the MCP scan tool):
+ *                       writes SARIF and the PR-comment markdown; exit 1 on a Confirmed finding.
  *
  * Config comes from the environment only; XWatch is passive by default (README.md).
  */
@@ -22,9 +24,22 @@ try {
 if (cmd === "mcp") {
   // stdout is the JSON-RPC channel: nothing else may print to it.
   await (await import("../engine/src/mcp/entry.ts")).startMcp();
+} else if (cmd === "scan") {
+  // stdout carries only the scan's own output (--json is machine-read): engine logs go to stderr.
+  const toErr = (...a: unknown[]) => { process.stderr.write(a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ") + "\n"); };
+  console.log = toErr;
+  console.info = toErr;
+  console.debug = toErr;
+  const { runScan } = await import("../engine/src/cli/scan.ts");
+  const code = await runScan(process.argv.slice(3), process.env, {
+    stdout: (s) => { process.stdout.write(s); },
+    stderr: (s) => { process.stderr.write(s); },
+    cwd: process.cwd(),
+  });
+  process.exitCode = code;
 } else if (cmd === "a2a") {
   await (await import("../engine/src/a2a/entry.ts")).startA2a(process.argv.slice(3));
 } else {
-  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n(also installed as xtarwall-watch)");
+  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n       xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]\n(also installed as xtarwall-watch)");
   process.exit(cmd === "help" || cmd === "--help" ? 0 : 1);
 }

@@ -248,6 +248,9 @@ export class XtarwallWatch {
   readonly cfg: WatchConfig;
   private store = new MemoryStore();
   private last: LastRun | null = null;
+  /** the last scan's UNREDACTED findings, for the local CLI's SARIF / PR-comment writers only (cli/scan.ts).
+   *  Never part of any MCP or A2A answer: those carry the redacted FindingView only. */
+  private lastRaw: Finding[] = [];
   private busy = false;
   /** one profile per server (not per scan), so history builds up across scans. */
   private readonly intelPort: IntelPort | null;
@@ -346,7 +349,9 @@ export class XtarwallWatch {
 
     const affected = affectedCandidates(changed, c.candidates) as EngineCandidate[];
     const views: FindingView[] = [];
+    const found: Finding[] = [];
     this.lastAssessedOrder = [];
+    this.lastRaw = [];
     if (affected.length > 0) {
       // SEC-10 per run: one shared router with NO budget of its own; every candidate is its own run (engine-scanner's
       // meterRun) and gets its OWN budget of c.budgetCents (withRunBudget meters nothing), so one candidate's spend
@@ -370,7 +375,6 @@ export class XtarwallWatch {
       }
       const ordered = session ? session.prioritise(capped) : capped;
       const scanner = session ? session.wrap(base) : base;
-      const found: Finding[] = [];
       let i = 0;
       for (const cand of ordered) {
         i++;
@@ -400,6 +404,7 @@ export class XtarwallWatch {
     if (c.ledgerDir) ledgerFile = await this.writeLedger(runId, chain);
 
     this.last = { runId, at, findings: views };
+    this.lastRaw = found;
     return {
       runId,
       mode,
@@ -411,6 +416,12 @@ export class XtarwallWatch {
       ledger: { events: chain.length, valid: summary.break === null, line: chainSummaryLine(summary), key: c.keySource, file: ledgerFile ? "written" : undefined },
       notes,
     };
+  }
+
+  /** The last scan's raw findings (PoC, target, evidence included), for the local CLI that writes SARIF and the
+   *  PR comment (which redacts the proof itself). NOT exposed over MCP/A2A: server.ts never calls this. */
+  rawFindings(): readonly Finding[] {
+    return this.lastRaw;
   }
 
   findings() {
