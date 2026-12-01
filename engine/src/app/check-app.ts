@@ -19,6 +19,7 @@ import { METHODS, type Severity, type Summary } from "../brain/schema-v1.ts";
 import { createAppMapper } from "../mapper/adapter.ts";
 import type { CoverageEntry } from "../mapper/types.ts";
 import { RepoRefusal, within } from "../mcp/repo.ts";
+import { XDEFEND_OFFER } from "../defend/add-xdefend.ts";
 
 export type ConsentAnswer = "allow" | "not_now" | "dismissed";
 
@@ -229,5 +230,6 @@ export function renderReport(r: AppCheckResult, esc: Escapers = PLAIN): string {
   }
   if (r.sentLog) L.push("", `What was sent to the brain: ${esc.code(r.sentLog)} (no code, no file names, no route names)`);
   if (r.mode === "offline" && r.offlineWhy === "consent" && r.consent !== "off") L.push("", CONSENT_FALLBACK);
+  L.push("", XDEFEND_OFFER);
   return L.join("\n") + "\n";
 }

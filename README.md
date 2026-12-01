@@ -95,6 +95,14 @@ XWatch is one of four Xtarwall products, each with its own job:
 
 XGuard, XShield and XDefeat are separate hosted products, in early access: [xtarwall.com/pricing](https://xtarwall.com/pricing/).
 
+## Add XDefend
+
+XWatch finds weak spots; [XDefend](https://www.npmjs.com/package/@xtarwall/xdefend) (`@xtarwall/xdefend`, free, open source, Apache-2.0) guards the running app: every request is checked inside your own process against a short list of attack signatures, in **observe** mode first (nothing blocked, matches logged), block when you are ready. It is the in-app guard XShield builds on, and it has no network code.
+
+Ask your coding agent to "add XDefend to this app" (the `xtarwall_add_xdefend` tool), or run `xwatch defend`. XWatch maps the app on your machine, detects the framework and returns the install command, the exact lines for it in observe mode and the file they go in, how to switch to block later, two or three decoys picked from your app's map (an unlinked admin-looking route that none of your routes serves, a canary key you configure only by its sha256, a honey record on a route that reads customer data) and what XDefend does not cover. XWatch never edits your code and makes no network call for this; your agent applies the steps after you ask.
+
+Express, Connect, `node:http` and Cloudflare Workers are XDefend's documented runtimes; Fastify and Hono use the guard's public `decide()` from a hook or middleware on those runtimes. Next.js is not a documented XDefend runtime: the steps say so, use its middleware (`proxy.ts` from Next.js 16) and list what that setup misses. For a framework XWatch does not recognise, it says so instead of guessing.
+
 ## What it doesn't cover yet
 
 XWatch is not the full engine: no hosted checks on every push, no live protection, and its findings output is redacted (no proof-of-concept, only a digest prefix). The harness behind the numbers above and the ledger verifier are not public yet. None of those results come from a customer's app. [All stated gaps](https://xtarwall.com/#not-yet).

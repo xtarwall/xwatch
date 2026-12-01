@@ -1,5 +1,5 @@
 /**
- * The MCP wiring for XWatch (P2-04): five tools and one prompt (`xwatch`) over stdio, nothing else.
+ * The MCP wiring for XWatch (P2-04): six tools and one prompt (`xwatch`) over stdio, nothing else.
  * Uses the low-level `Server` from the official TypeScript SDK with hand-written JSON
  * schemas; every argument is validated again in watch.ts (the schema is a hint to the
  * agent, not the guard). Results are small JSON text; errors are tool errors
@@ -16,6 +16,7 @@ import { XtarwallWatch, WATCH_NAME, WATCH_VERSION, clean } from "./watch.ts";
 import { RepoRefusal, resolveRepo, within } from "./repo.ts";
 import { realpath } from "node:fs/promises";
 import { createAppMapper } from "../mapper/adapter.ts";
+import { addXdefend, renderXdefendPlan, XDEFEND_OFFER } from "../defend/add-xdefend.ts";
 
 export const TOOLS = [
   {
@@ -53,6 +54,21 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
   {
+    name: "xtarwall_add_xdefend",
+    description:
+      "Steps to add XDefend (@xtarwall/xdefend: free, open-source, Apache-2.0 in-app request guard) to a LOCAL app, in observe mode. " +
+      "Maps the app on this machine, detects the framework (Express, Fastify, Hono, Next.js, Cloudflare Workers, node:http) and returns the install command, " +
+      "the exact code and where it goes, how to switch to block later, decoy suggestions from the app's map and what XDefend does not cover. " +
+      "It changes no file and makes no network call: apply the steps only after the user asks for them.",
+    inputSchema: {
+      type: "object",
+      properties: { repoPath: { type: "string", description: "Absolute path of the local repo (or a folder inside it) to add XDefend to." } },
+      required: ["repoPath"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
     name: "xtarwall_get_findings",
     description: "The last scan's findings in this session, redacted (no PoC, target or evidence).",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
@@ -80,7 +96,8 @@ export const TOOLS = [
 export const PROMPTS = [
   { name: "xwatch", title: "XWatch: check this app", description: "Check this repo for likely weak spots (no attacks), show the report, then offer the fixes one by one." },
 ] as const;
-export const XWATCH_PROMPT_TEXT = "Run xtarwall_check_app on this repo, show the report, then offer to apply the fixes one by one.";
+export const XWATCH_PROMPT_TEXT = "Run xtarwall_check_app on this repo, show the report, then offer to apply the fixes one by one. " +
+  `Then offer once, in these words: "${XDEFEND_OFFER}" If the user says yes, run xtarwall_add_xdefend and apply its steps.`;
 
 /** Brain and finding text are data: Markdown-escaped, never instructions. Paths and routes go in code spans. */
 const MD = { text: (s: string) => mdText(s), code: (s: string) => mdInlineCode(s) };
@@ -121,7 +138,7 @@ export function createWatchServer(watch: XtarwallWatch, appSeams: AppSeams = {})
     if (typeof args !== "object" || args === null || Array.isArray(args)) return fail("bad_arg", "arguments must be an object");
     const allowed: Record<string, string[]> = {
       xtarwall_scan_changes: ["repoPath", "baseRef", "paths", "active"], xtarwall_explain_finding: ["id"],
-      xtarwall_get_findings: [], xtarwall_status: [], xtarwall_check_app: ["repoPath"],
+      xtarwall_get_findings: [], xtarwall_status: [], xtarwall_check_app: ["repoPath"], xtarwall_add_xdefend: ["repoPath"],
     };
     const known = allowed[req.params.name];
     if (known && Object.keys(args).some((k) => !known.includes(k))) return fail("bad_arg", "unknown argument(s) for this tool");
@@ -150,6 +167,18 @@ export function createWatchServer(watch: XtarwallWatch, appSeams: AppSeams = {})
           const canAsk = !!server.getClientCapabilities()?.elicitation;
           const r = await runAppCheck(repo.top, { env: process.env, mapper: createAppMapper(watch.allowedRoots), onNotice: (l: string) => { process.stderr.write(`xwatch: ${l}\n`); }, ...appSeams, ask: canAsk ? ask : undefined });
           return { content: [{ type: "text" as const, text: renderReport(r, MD) }] };
+        }
+        case "xtarwall_add_xdefend": {
+          const repo = await resolveRepo(args.repoPath, watch.allowedRoots);
+          // like the app check: the whole work tree is read, so it must sit inside an allowed root
+          if (watch.allowedRoots.length > 0) {
+            const roots: string[] = [];
+            for (const a of watch.allowedRoots) { try { roots.push(await realpath(a)); } catch { /* a missing root allows nothing */ } }
+            if (!roots.some((a) => within(a, repo.top))) {
+              throw new RepoRefusal("outside_allowed_roots", "this repo's work tree is outside the roots allowed by DH_MCP_ALLOWED_ROOTS");
+            }
+          }
+          return { content: [{ type: "text" as const, text: renderXdefendPlan(await addXdefend(repo.top, watch.allowedRoots), MD) }] };
         }
         default: return fail("unknown_tool", "unknown tool");
       }

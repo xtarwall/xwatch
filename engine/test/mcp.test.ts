@@ -73,11 +73,11 @@ async function connect(env: Record<string, string>) {
   return { client, call, close: () => client.close() };
 }
 
-test("lists exactly the five xtarwall_ tools, all read-only, and the xwatch prompt", async () => {
+test("lists exactly the six xtarwall_ tools, all read-only, and the xwatch prompt", async () => {
   const s = await connect({});
   try {
     const { tools } = await s.client.listTools();
-    assert.deepEqual(tools.map((t) => t.name).sort(), ["xtarwall_check_app", "xtarwall_explain_finding", "xtarwall_get_findings", "xtarwall_scan_changes", "xtarwall_status"]);
+    assert.deepEqual(tools.map((t) => t.name).sort(), ["xtarwall_add_xdefend", "xtarwall_check_app", "xtarwall_explain_finding", "xtarwall_get_findings", "xtarwall_scan_changes", "xtarwall_status"]);
     for (const t of tools) assert.equal(t.annotations?.readOnlyHint, true);
     const { prompts } = await s.client.listPrompts();
     assert.deepEqual(prompts.map((p) => p.name), ["xwatch"]);
