@@ -70,8 +70,8 @@ export async function runCheck(argv: readonly string[], env: { [k: string]: stri
     const repo = await resolveRepo(args.repo);
     const home = xwatchHome(env, seams.homedir);
     if (within(repo.top, resolve(home))) throw new RepoRefusal("bad_output", "the xwatch home must be outside the scanned repo (set XWATCH_HOME)");
+    await assertOutsideRepos(home, repo.top); // before anything is created there
     const install = await loadOrCreateInstall(home);
-    await assertOutsideRepos(home, repo.top);
     const tag = repoTagFor(install.secret, await rootCommit(repo.top));
     const facts = await (seams.mapper ?? stubMapper).map(repo.top);
     const built = buildSummary(facts, { repoTag: tag });

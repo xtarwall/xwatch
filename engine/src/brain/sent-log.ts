@@ -31,9 +31,18 @@ export function xwatchHome(env: { [k: string]: string | undefined }, home: () =>
   return join(home(), ".xwatch");
 }
 
-/** Refuse a location inside `repoTop` or inside any git work tree (a `.git` entry in it or any parent). */
+/** Refuse a location inside `repoTop` or inside any git work tree (a `.git` entry in it or any parent). A path that
+ *  does not exist yet is judged by its nearest existing parent, so this runs BEFORE anything is created. */
 export async function assertOutsideRepos(dir: string, repoTop?: string): Promise<void> {
-  const real = await realpath(dir);
+  let probe = resolve(dir);
+  let real: string;
+  for (;;) {
+    try { real = await realpath(probe); break; } catch {
+      const up = dirname(probe);
+      if (up === probe) throw new SentLogError("the xwatch home has no existing parent");
+      probe = up;
+    }
+  }
   if (repoTop && within(await realpath(repoTop), real)) throw new SentLogError("the xwatch home must be outside the scanned repo");
   let cur = real;
   for (;;) {
@@ -55,10 +64,11 @@ export interface SentLogOptions {
 
 /** Write `body` (the exact bytes sent) to the log and prune to the newest `keep`. Returns the file path. */
 export async function writeSentLog(body: string, opts: SentLogOptions): Promise<string> {
+  await assertOutsideRepos(opts.home, opts.repoTop);
   await ensurePrivateDir(opts.home);
   const dir = join(opts.home, "sent");
   await ensurePrivateDir(dir);
-  await assertOutsideRepos(dir, opts.repoTop);
+  await assertOutsideRepos(dir, opts.repoTop); // again after creation: the home itself may be a link-free path now
   const stamp = (opts.now ?? new Date()).toISOString().replace(/[:.]/g, "-");
   const file = join(dir, `${stamp}-${randomBytes(4).toString("hex")}.json`);
   await writeFileAtomic(file, body, 0o600);
