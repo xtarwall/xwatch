@@ -4,7 +4,7 @@
 # Safe by default: passive (nothing is executed against anything), no network for the scan, no paid model call
 # unless you pass your own key AND a run budget. Use it on `pull_request`, never `pull_request_target`.
 # Every input reaches the shell only through `env:` and quoted variables.
-name: XWatch
+name: XWatch by Xtarwall
 description: Change-aware security checks on every pull request. Alerts only on a proven exploit (no exploit, no alert).
 author: Xtarwall
 branding:
