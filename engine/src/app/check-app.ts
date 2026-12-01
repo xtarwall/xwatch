@@ -165,7 +165,7 @@ export async function runAppCheck(repoTop: string, deps: AppCheckDeps): Promise<
         const findings = res.answer.findings.map(toReport).filter((f): f is ReportFinding => f !== null).sort(sortF);
         return {
           mode: "online", offlineWhy: null, consent, picture, checked: res.answer.coverage.routesChecked, areas: res.answer.coverage.areas,
-          findings, notAssessed, closing: res.answer.closing.map((l) => `${l.product}: ${l.text}`), sentLog,
+          findings, notAssessed, closing: res.answer.closing.map((l) => (l.text.startsWith(l.product) ? l.text : `${l.product}: ${l.text}`)), sentLog, // brain-int's lines already open with the product name
         };
       }
       why = res.why;
