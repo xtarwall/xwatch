@@ -15,10 +15,9 @@
  * every finding field escaped by md-escape.ts) go only to the files named. --json prints the redacted MCP result.
  * The human summary prints counts only, never repo-controlled text (a file name could be a CI log command).
  */
-import { open, rename, unlink, realpath } from "node:fs/promises";
-import { constants as FS } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { realpath } from "node:fs/promises";
 import { resolve, dirname, basename, join } from "node:path";
+import { writeFileAtomic } from "../util/safe-write.ts";
 import { loadWatchConfig, WatchConfigError, XtarwallWatch, WATCH_VERSION, type WatchEnv } from "../mcp/watch.ts";
 import { RepoRefusal, validateRef, within, resolveRepo, git } from "../mcp/repo.ts";
 import { toSarifString } from "../report/sarif.ts";
@@ -93,24 +92,8 @@ export interface ScanIo {
 /** Test seams, passed straight to loadWatchConfig (the same seams the MCP tests use). */
 export type ScanSeams = Parameters<typeof loadWatchConfig>[1];
 
-/** Atomic, no-follow output write: a fresh temp file is created with O_EXCL|O_NOFOLLOW in the target's directory and
- *  renamed over the target, so a symlink planted at the output path is replaced, never followed, and the check and
- *  the write act on the same file (no lstat-then-write race). */
-async function writeOut(file: string, body: string): Promise<void> {
-  const tmp = join(dirname(file), `.${basename(file)}.${randomBytes(8).toString("hex")}.tmp`);
-  const fh = await open(tmp, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | FS.O_NOFOLLOW, 0o644);
-  try {
-    await fh.writeFile(body);
-  } finally {
-    await fh.close();
-  }
-  try {
-    await rename(tmp, file);
-  } catch (e) {
-    await unlink(tmp).catch(() => {});
-    throw e;
-  }
-}
+/** Outputs are atomic, no-follow writes (engine/src/util/safe-write.ts), world-readable like any report file. */
+const writeOut = (file: string, body: string) => writeFileAtomic(file, body, 0o644);
 
 /** PR runs scan an attacker-controlled checkout: code, keys, scope grants and the ledger must never come from (or be
  *  written into) it. Every path-valued DH_* variable is refused when it resolves inside the scanned repo's WORK TREE

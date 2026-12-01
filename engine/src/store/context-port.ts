@@ -110,6 +110,12 @@ const SECRET_SHAPES: RegExp[] = [
   /\bpostgres(ql)?:\/\/[^\s:@\/]+:[^\s@\/]+@/, // a URL carrying a password
 ];
 
+/** True when `text` contains a key, token or credential-URL shape. No length cap, so it can screen a whole payload
+ *  (the XWatch brain summary's second wall, engine/test/brain-canary.test.ts); assertSummaryBody adds the cap. */
+export function hasSecretShape(text: string): boolean {
+  return SECRET_SHAPES.some((re) => re.test(text));
+}
+
 export function assertEmbedding(v: unknown, what = "embedding"): asserts v is number[] {
   if (!Array.isArray(v) || v.length !== CONTEXT_EMBEDDING_DIM) {
     throw new ContextValidationError(`${what} must have exactly ${CONTEXT_EMBEDDING_DIM} values (got ${Array.isArray(v) ? v.length : typeof v})`);
