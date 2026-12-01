@@ -4,14 +4,14 @@
 [![npm](https://img.shields.io/npm/v/@xtarwall/xwatch)](https://www.npmjs.com/package/@xtarwall/xwatch)
 [![xtarwall/xwatch MCP server](https://glama.ai/mcp/servers/xtarwall/xwatch/badges/score.svg)](https://glama.ai/mcp/servers/xtarwall/xwatch)
 
-**XWatch is a free, open-source security check that runs before you push.** It reads what changed in your git repo, works out which security risks the change reaches, and returns findings your coding agent can act on, with a fix. It raises an alert only when a test actually reproduced the problem: no exploit, no alert. It runs on your laptop, in CI, or inside Claude Code, Codex and Cursor as an MCP server, with your own AI key. Nothing is hosted.
+**XWatch is a free, open-source security check for your app and every change you make to it.** Ask your coding agent to check your app, or run `xwatch check`: with no setup and no AI key, XWatch maps your app, finds the weak spots and writes the fix your coding agent can apply. It raises an alert only when a test actually reproduced the problem: no exploit, no alert. Everything else is a Suspected finding, shown with its fix. It runs on your laptop, in CI, or inside Claude Code, Codex and Cursor as an MCP server. The client is open source; its brain is a free Xtarwall service that receives a coded summary of your app, never your code ([How XWatch works](#how-xwatch-works)).
 
 ## What it does
 
 - **Change-aware.** Scans staged, unstaged and untracked changes against `HEAD` or a base branch, not the whole repo every time.
 - **Four honest states.** Every finding is **Confirmed** (a test reproduced it, with proof), **Suspected**, **No issue** or **Not assessed**. Only Confirmed is an alert.
 - **Passive by default.** Nothing is executed against anything until you give consent for one named target and a live scope grant; active tests run only against the short-lived copy you name, never production.
-- **Your key, your machine.** Anthropic, OpenAI, Google Gemini or Groq. With no key set, every model call goes to an offline mock and costs nothing; a paid call needs a run budget you set.
+- **No AI key to start.** The zero-config check and the offline checks use no AI model. The expert path uses your own key: Anthropic, OpenAI, Google Gemini or Groq. With no key set, every model call goes to an offline mock and costs nothing; a paid call needs a run budget you set.
 - **Built for the flaws that cost money.** Free credits drained, browser-only quotas, AI endpoints anyone can call on your bill, one tenant reading another's data.
 
 ### The engine behind it, measured
@@ -66,20 +66,34 @@ claude mcp add xwatch --scope user -e DH_MCP_ALLOWED_ROOTS="$HOME/code" -- npx -
 
 ### Point it at your app
 
-1. Ask your agent to scan your changes. With nothing else set, you get a change summary and passive findings.
-2. Describe what to check: `DH_CANDIDATES` (your candidate list) and `DH_TARGET` (the target your grants name).
+1. Ask your agent to check your app (the `xtarwall_check_app` tool), or run `xwatch check`. XWatch maps the app itself; the first time, it asks once before anything leaves your machine ([How XWatch works](#how-xwatch-works)).
+2. Expert path: describe exactly what to check yourself with `DH_CANDIDATES` (your candidate list) and `DH_TARGET` (the target your grants name).
 3. To allow active tests on that one target: a live scope grant in `DH_GRANTS`, and `DH_MCP_ACTIVE_CONSENT` set to exactly `DH_TARGET`, confirming written authorisation ([CONSENT.md](CONSENT.md)).
 
 Every variable is in [Environment](#environment) below.
 
-## Upgrade: XGuard and XShield
+## How XWatch works
 
-XWatch runs where you run it. The paid tiers run it for you, and go further:
+XWatch has two parts. The client in this repository is open source; its brain is a free Xtarwall service.
 
-- **XGuard**: proof on every push. Attacks a short-lived copy of your app (never production) across all your repos, writes the fix, and keeps a signed, hash-chained record of each finding that you can re-check.
-- **XShield**: everything in XGuard, plus a wall around your live app: known attacks blocked, repeat sources slowed, decoy keys that alert when touched. Starts in observe mode; alerts at any hour.
+- **The open client maps your app on your machine.** It finds your routes, what guards them and what they touch (database, payments, AI calls, files), with no setup and no AI key.
+- **The free brain picks the checks.** The client sends it a coded summary of that map and gets back Suspected weak spots, each with its severity and the steps to fix it. The brain uses no AI model, never reads or runs your code and attacks nothing.
+- **What leaves your machine.** Only the coded summary: no code, no file names, no route names. With it go a random install id and a repository tag that cannot identify the repository; each call is signed by a key that stays on your machine. `xwatch check --show-payload` prints exactly what would be sent, and sends nothing. XWatch keeps a copy of each summary it sends in `~/.xwatch/sent/`.
+- **One yes, once.** Nothing leaves your machine until you allow the brain the first time, in your coding agent or with `xwatch brain allow`. Take it back at any time with `xwatch brain off`. `xwatch brain status` shows your install id and today's use.
+- **Offline mode.** When the brain is off, unreachable, over its limits or not yet allowed, XWatch still maps your app and runs a small set of public checks in the client, and the expert path works as before. The report says so: "Offline: public checks only. The free Xtarwall brain checks more."
+- **Free limits.** 20 brain checks a day for each repository and 3 repositories a day, for each install. A day is a calendar day in UTC (the limits reset at 00:00 UTC). Over a limit, XWatch runs its offline checks.
+- **The rules.** Using the brain means you accept the [Brain API Terms](https://xtarwall.com/brain-terms/). What the brain receives and keeps, and for how long: [Privacy Policy, section 3.2A](https://xtarwall.com/privacy/).
 
-[Compare plans on xtarwall.com/pricing](https://xtarwall.com/pricing/).
+## The four Xtarwall products
+
+XWatch is one of four Xtarwall products, each with its own job:
+
+- **XWatch: Detect.** This repository, free. Maps your app, finds suspected weak spots and writes the fix.
+- **XGuard: Prove.** Runs the real attack on a short-lived copy of your app (never production), on every push, and keeps a signed, hash-chained record of each finding that you can re-check.
+- **XShield: Protect.** Guards your live app: known attacks blocked, repeat sources slowed. Starts in observe mode; alerts at any hour.
+- **XDefeat: Defeat.** Sets traps inside your own app, such as decoy keys that alert the moment someone touches them. It never contacts or attacks the attacker's machine.
+
+XGuard, XShield and XDefeat are separate hosted products, in early access: [xtarwall.com/pricing](https://xtarwall.com/pricing/).
 
 ## What it doesn't cover yet
 
@@ -174,7 +188,7 @@ XWatch calls the model provider you choose, with your key, from your machine. Su
 
 | Variable | Meaning |
 |---|---|
-| `DH_CANDIDATES` | Absolute path to a module that `export default`s your candidate list (needs `DH_TARGET`). For the shape, see [the test fixture](https://github.com/xtarwall/xwatch/blob/main/engine/test/mcp-candidates.fixture.ts). Without it a scan is a change summary only. |
+| `DH_CANDIDATES` | Absolute path to a module that `export default`s your candidate list (needs `DH_TARGET`). For the shape, see [the test fixture](https://github.com/xtarwall/xwatch/blob/main/engine/test/mcp-candidates.fixture.ts). Expert path. Without it, `xwatch check` maps the app itself (zero-config) and a change scan lists the changed files. |
 | `DH_TARGET` | The scope target your grants name. Shown only as a sha256 prefix. |
 | `DH_GRANTS` | Absolute path to a JSON array of `{orgId, target, tier, expiresAt}` scope grants. |
 | `DH_MCP_ACTIVE_CONSENT` | Set to the exact `DH_TARGET` to allow active tests on it. |
@@ -280,14 +294,14 @@ and verifies the chain before answering.
 npm test
 ```
 
-## Hosted plans
+## Other Xtarwall products
 
-XWatch is free and open source. XGuard and XShield are the hosted, paid plans: https://xtarwall.com/pricing/.
+XWatch is free and open source, and its brain is a free service. XGuard (Prove), XShield (Protect) and XDefeat (Defeat) are separate hosted products: https://xtarwall.com/pricing/.
 
 ## Security and licence
 
 Report a vulnerability in XWatch privately as described in [SECURITY.md](SECURITY.md). Use XWatch only on systems you
-own or are authorized to test ([CONSENT.md](CONSENT.md)).
+own or are authorized to test ([CONSENT.md](CONSENT.md)). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md): we ask for a one-time contributor licence agreement before your first pull request is merged.
 
 XWatch is licensed under the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`). In plain words:
 
