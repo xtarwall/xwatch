@@ -178,7 +178,7 @@ test("check: argument refusals, and the xwatch home may not sit inside the repo"
   assert.throws(() => xwatchHome({ XWATCH_HOME: "rel" }));
 });
 
-test("size cap: 500 maximal routes are trimmed to fit 64 KB, ranked by touchpoints, the rest reported Not assessed", () => {
+test("size cap: 500 maximal routes are trimmed to fit 128 KB, ranked by touchpoints, the rest reported Not assessed", () => {
   const routes: RawRoute[] = Array.from({ length: 600 }, (_, i) => ({
     method: "PATCH", path: "/" + Array(S.MAX_SHAPE + 4).fill("billing").join("/"), file: `f${i}.ts`, line: i,
     guard: "signature", ownerCheck: false, validatesInput: false, rateLimited: false, idempotency: false, clientOnlyCheck: false,
@@ -186,18 +186,31 @@ test("size cap: 500 maximal routes are trimmed to fit 64 KB, ranked by touchpoin
   }));
   const built = buildSummary({ framework: "express", routes, deps: [...S.DEPS] }, { repoTag: TAG });
   const bytes = new TextEncoder().encode(built.body).length;
+  assert.equal(S.MAX_SUMMARY_BYTES, 131_072, "the brain contract's body cap (brain/README.md: 128 KB)");
   assert.ok(bytes <= S.MAX_SUMMARY_BYTES, `body is ${bytes} bytes`);
-  assert.ok(built.summary.routes.length < S.MAX_ROUTES, "64 KB binds before 500 routes at full key names (see handoff)");
+  assert.ok(built.summary.routes.length <= S.MAX_ROUTES);
   assert.equal(built.summary.routes.length + built.notAssessed.length, 600);
-  assert.ok(built.summary.routes.every((r) => r.touches.length === S.TOUCHES.length), "most-touched routes kept first");
+  assert.ok(built.summary.routes.slice(0, 300).every((r) => r.touches.length === S.TOUCHES.length), "most-touched routes kept first");
   assert.ok(built.summary.routes.every((r) => r.shape.length === S.MAX_SHAPE));
   S.parseSummary(built.body);
-  // even minimal routes (~198 bytes each at full key names) hit 64 KB near 330, before the 500-route cap: an open
-  // question for the plan (shorter keys, or omitting "unknown" fields), recorded in the handoff.
+});
+
+test("size cap: ~500 ordinary routes now fit in one body (128 KB): the route cap binds, not the size cap", () => {
   const tiny = buildSummary({ routes: Array.from({ length: 700 }, (_, i) => ({ method: "GET", path: "/", file: "f", line: i })) }, { repoTag: TAG });
-  assert.ok(tiny.summary.routes.length > 300 && tiny.summary.routes.length < S.MAX_ROUTES, String(tiny.summary.routes.length));
+  const bytes = new TextEncoder().encode(tiny.body).length;
+  assert.equal(tiny.summary.routes.length, S.MAX_ROUTES, String(tiny.summary.routes.length));
   assert.equal(tiny.summary.routes.length + tiny.notAssessed.length, 700);
-  assert.ok(new TextEncoder().encode(tiny.body).length <= S.MAX_SUMMARY_BYTES);
+  assert.ok(bytes > 65_536 && bytes <= S.MAX_SUMMARY_BYTES, `body is ${bytes} bytes`);
+  S.parseSummary(tiny.body);
+  const typical = buildSummary({ framework: "express", routes: Array.from({ length: 500 }, (_, i) => ({
+    method: i % 2 ? "POST" : "GET", path: `/api/v1/orders/${i}`, file: `src/r${i}.ts`, line: i,
+    guard: "session", ownerCheck: false, validatesInput: true, rateLimited: false, idempotency: false, clientOnlyCheck: false,
+    touches: i % 3 === 0 ? ["money", "personal_data"] : ["personal_data"],
+  })) as RawRoute[], deps: [...S.DEPS] }, { repoTag: TAG });
+  assert.equal(typical.summary.routes.length, 500);
+  assert.equal(typical.notAssessed.length, 0);
+  assert.ok(new TextEncoder().encode(typical.body).length <= S.MAX_SUMMARY_BYTES);
+  S.parseSummary(typical.body);
 });
 
 test("sent log: exact bytes, 0600 file, 0700 dirs, unique names, last 20 kept, only its own files pruned", async () => {

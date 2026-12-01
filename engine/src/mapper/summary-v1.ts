@@ -63,5 +63,5 @@ export interface AppSummary {
   deps: Dep[];
 }
 
-export const LIMITS = { maxRoutes: 500, maxTagsPerRoute: 16, maxDeps: 40, maxBodyBytes: 64 * 1024 } as const;
+export const LIMITS = { maxRoutes: 500, maxTagsPerRoute: 16, maxDeps: 40, maxBodyBytes: 128 * 1024 } as const;
 export const HANDLE_RE = /^r[0-9]{1,4}$/;

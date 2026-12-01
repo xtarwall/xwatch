@@ -119,7 +119,7 @@ export function mapFiles(files: RepoFile[], skipped: SkippedFile[] = []): MapRes
     return { handles, summary: { app, routes, deps } as AppSummary };
   };
   let out = build(kept);
-  // 64 KB body cap: drop the lowest-ranked routes until it fits
+  // 128 KB body cap (brain contract): drop the lowest-ranked routes until it fits
   while (Buffer.byteLength(JSON.stringify(out.summary)) > LIMITS.maxBodyBytes - 1024 && kept.length > 0) {
     let worst = 0;
     for (let i = 1; i < kept.length; i++) if (kept[i].facts.touches.length <= kept[worst].facts.touches.length) worst = i;

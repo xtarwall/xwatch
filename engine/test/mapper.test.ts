@@ -155,14 +155,14 @@ test("mapper caps: over 500 routes keeps the most sensitive 500 and lists the re
   const lines = ['import express from "express";', "const app = express();"];
   for (let i = 0; i < 600; i++) lines.push(i % 3 === 0 ? `app.post("/pay/${i}", async (req, res) => { await stripe.charges.create({}); });` : `app.get("/p/${i}", (req, res) => res.end());`);
   const r = mapFiles([{ path: "package.json", text: JSON.stringify({ dependencies: { express: "4.0.0" } }) }, { path: "src/app.js", text: lines.join("\n") }]);
-  // 500 routes do not fit in 64 KB, so the size cap bites second: both drops are listed, never silent
+  // the route cap bites first; the 128 KB size cap may bite second: both drops are listed, never silent
   const kept = r.summary.routes.length;
   assert.ok(kept > 0 && kept <= 500);
   assert.equal(r.coverage.filter((c) => c.reason === "over_route_cap").length, 100);
   assert.equal(r.coverage.filter((c) => c.reason === "over_size_cap").length, 500 - kept);
   assert.equal(r.summary.routes.filter((x) => x.touches.includes("money")).length, 200);
   assert.equal(r.stats.summarised + r.stats.notUnderstood, r.stats.candidates);
-  assert.ok(Buffer.byteLength(JSON.stringify(r.summary)) <= 64 * 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify(r.summary)) <= 128 * 1024);
 });
 
 test("mapper is deterministic: the same repo maps to the same summary and handles", async () => {

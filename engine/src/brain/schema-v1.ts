@@ -67,7 +67,7 @@ export type Dep = (typeof DEPS)[number];
 export type Severity = (typeof SEVERITIES)[number];
 
 // ---- caps (plan 4.2 / 5.1) ----
-export const MAX_SUMMARY_BYTES = 65_536;
+export const MAX_SUMMARY_BYTES = 131_072;
 export const MAX_ROUTES = 500;
 /** "16 tags per route" applies to `shape` (path segments). `touches` is a unique subset of TOUCHES, so at most 8. */
 export const MAX_SHAPE = 16;

@@ -11,7 +11,7 @@ export const COVERAGE_REASONS = [
   "server_action",       // a Next.js "use server" action: a real POST endpoint, no slot in schema v1
   "mount_unresolved",    // a router whose mount prefix could not be followed
   "over_route_cap",      // past the 500-route cap (lowest-ranked routes dropped)
-  "over_size_cap",       // past the 64 KB body cap
+  "over_size_cap",       // past the 128 KB body cap
   "file_too_large",      // a source file over the size cap: not read
   "file_cap",            // past the file-count cap: not read
   "symlink",             // a symlinked source file: never followed
