@@ -73,7 +73,9 @@ export const MAX_ROUTES = 500;
 export const MAX_SHAPE = 16;
 export const MAX_DEPS = 40;
 export const MAX_FRAMEWORK_MAJOR = 99;
-export const MAX_RESPONSE_BYTES = 65_536;
+/** Derived from the field caps: 25 findings x (200 + 6 x 400) UTF-16 units x up to 3 UTF-8 bytes each, plus keys,
+ *  is about 200 KB, so a response that obeys every field rule always fits (a test builds the maximal one). */
+export const MAX_RESPONSE_BYTES = 262_144;
 export const MAX_FINDINGS = 25;
 export const MAX_AREAS = 100;
 export const MAX_TITLE = 200;
@@ -205,8 +207,9 @@ function orderedSet<T extends string>(list: readonly T[], x: unknown, path: stri
 }
 
 // Characters refused in brain text: C0/C1 controls, line/paragraph separators, zero-width and bidi controls, BOM,
-// and lone surrogates. The text is shown to a person and read by a coding agent; it must not hide anything.
-const BAD_TEXT = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+// Unicode tag characters (U+E0000-E007F) and variation selectors (invisible instructions to an agent), and lone
+// surrogates. The text is shown to a person and read by a coding agent; it must not hide anything.
+const BAD_TEXT = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff\ufff9-\ufffb]|\udb40[\udc00-\udc7f\udd00-\uddef]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 
 function text(x: unknown, path: string, max: number): string {
   if (typeof x !== "string" || x.length === 0 || x.length > max || x.trim() !== x || BAD_TEXT.test(x)) throw new SchemaError("bad_text", path);

@@ -219,8 +219,11 @@ export function buildSummary(facts: RawAppFacts, opts: BuildOptions): BuiltSumma
       },
     });
   }
-  // Rank by sensitive touchpoints (stable: ties keep discovery order).
-  const ranked = candidates.map((c, i) => ({ ...c, i })).sort((a, b) => b.route.touches.length - a.route.touches.length || a.i - b.i);
+  // Rank by sensitive touchpoints; ties by the route's own coded text (never discovery order, which mirrors the
+  // repo's file order; and the same app always yields the same sequence), then discovery order for exact twins.
+  const ranked = candidates
+    .map((c, i) => ({ ...c, i, key: serializeRoute({ h: "", ...c.route }) }))
+    .sort((a, b) => b.route.touches.length - a.route.touches.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : a.i - b.i));
 
   // Fit under both caps. Handles are at most 5 characters ("r9999"); budget with that, then assign the real ones.
   const empty: Summary = { v: SCHEMA_VERSION, client: CLIENT_VERSION, repoTag: opts.repoTag, app, routes: [], deps };

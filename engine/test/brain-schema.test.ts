@@ -172,6 +172,9 @@ test("response: refuses hidden or control text, unknown handles and anything off
     ["fix zero width", (r) => { r.findings[0].fix[0] = "sa" + ch(0x200b) + "fe"; }],
     ["fix line separator", (r) => { r.findings[0].fix[0] = "a" + ch(0x2028) + "b"; }],
     ["fix lone surrogate", (r) => { r.findings[0].fix[0] = "a" + ch(0xd800) + "b"; }],
+    ["fix unicode tag characters", (r) => { r.findings[0].fix[0] = "safe" + String.fromCodePoint(0xe0041, 0xe0042); }],
+    ["title variation selector", (r) => { r.findings[0].title = "safe" + ch(0xfe0f); }],
+    ["title supplementary variation selector", (r) => { r.findings[0].title = "safe" + String.fromCodePoint(0xe0100); }],
     ["fix padded", (r) => { r.findings[0].fix[0] = " step"; }],
     ["fix empty list", (r) => { r.findings[0].fix = []; }],
     ["fix too many", (r) => { r.findings[0].fix = Array(S.MAX_FIX_STEPS + 1).fill("step"); }],
@@ -189,6 +192,14 @@ test("response: refuses hidden or control text, unknown handles and anything off
     mutate(r);
     assert.throws(() => S.validateResponse(r, opts), S.SchemaError, name);
   }
+  // the largest response every field rule allows (3-byte characters throughout) still fits the byte cap
+  const big = response();
+  const wide = ch(0x4e2d);
+  big.findings = Array.from({ length: S.MAX_FINDINGS }, (_, i) => ({ h: "r17", sev: "critical" as const, cwe: "CWE-" + (10000 + i), title: wide.repeat(S.MAX_TITLE), fix: Array(S.MAX_FIX_STEPS).fill(wide.repeat(S.MAX_FIX_STEP)), xguardKind: false }));
+  big.coverage = { areas: S.MAX_AREAS, routesChecked: S.MAX_ROUTES };
+  const bigText = S.serializeResponse(S.validateResponse(big));
+  assert.ok(new TextEncoder().encode(bigText).length <= S.MAX_RESPONSE_BYTES);
+  assert.doesNotThrow(() => S.parseResponse(bigText));
   const ok = response();
   ok.findings[0].fix[0] = "Use `SELECT ... FOR UPDATE` <inside> the transaction & retry.";
   assert.doesNotThrow(() => S.validateResponse(ok));
