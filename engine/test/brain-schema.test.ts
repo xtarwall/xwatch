@@ -45,7 +45,7 @@ function sample(): S.Summary {
 
 function response(): S.BrainResponse {
   return {
-    v: 1, run: "fedcba9876543210fedcba9876543210", coverage: { areas: 9, routesChecked: 2 },
+    v: 1, run: "fedcba9876543210", mode: "online", iat: 1764590000, exp: 1764590300, kid: "0123456789abcdef", req: "ab".repeat(16), coverage: { areas: 9, routesChecked: 2 },
     findings: [{ h: "r17", sev: "high", cwe: "CWE-362", title: "Credits can be redeemed twice by sending two requests at once.", fix: ["Use one database transaction.", "Add a unique key on the redemption."], xguardKind: true }],
     sig: "A".repeat(86),
   };
@@ -150,9 +150,10 @@ test("response: valid passes; signing bytes are the canonical body without sig",
   assert.deepEqual(S.parseResponse(text, { sentHandles: new Set(["r17", "r3"]) }), r);
   const signed = new TextDecoder().decode(S.responseSigningBytes(r));
   assert.ok(!signed.includes('"sig"'));
-  assert.equal(text, signed.slice(0, -1) + `,"sig":"${r.sig}"}`);
+  assert.ok(signed.startsWith(S.SIG_CONTEXT));
+  assert.equal(text, signed.slice(S.SIG_CONTEXT.length, -1) + `,"sig":"${r.sig}"}`);
   // the same content in another key order signs the same bytes
-  const shuffled = { sig: r.sig, findings: r.findings, coverage: { routesChecked: 2, areas: 9 }, run: r.run, v: 1 as const };
+  const shuffled = { sig: r.sig, findings: r.findings, coverage: { routesChecked: 2, areas: 9 }, req: r.req, kid: r.kid, exp: r.exp, iat: r.iat, mode: r.mode, run: r.run, v: 1 as const };
   assert.deepEqual(S.responseSigningBytes(shuffled), S.responseSigningBytes(r));
 });
 
@@ -184,6 +185,12 @@ test("response: refuses hidden or control text, unknown handles and anything off
     ["too many findings", (r) => { r.findings = Array(S.MAX_FINDINGS + 1).fill(r.findings[0]); }],
     ["areas above cap", (r) => { r.coverage.areas = S.MAX_AREAS + 1; }],
     ["run id text", (r) => { r.run = "x"; }],
+    ["mode off list", (r) => { r.mode = "paid"; }],
+    ["iat before 2025", (r) => { r.iat = 1e9; r.exp = 1e9 + 10; }],
+    ["exp before iat", (r) => { r.exp = r.iat; }],
+    ["ttl over 300 s", (r) => { r.exp = r.iat + 301; }],
+    ["kid text", (r) => { r.kid = "brain"; }],
+    ["req short", (r) => { r.req = "ab"; }],
     ["sig missing", (r) => { delete r.sig; }],
     ["sig padded", (r) => { r.sig = "A".repeat(84) + "=="; }],
   ];

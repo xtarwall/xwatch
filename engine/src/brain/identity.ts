@@ -10,7 +10,7 @@
  * OPEN (L3/L6): whether the brain issues install keys (proof-of-work minting) instead; then this file stores the
  * issued pair and `loadOrCreateInstall` stops minting locally.
  */
-import { createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, createPrivateKey, generateKeyPairSync, randomBytes, sign as edSign } from "node:crypto";
 import { open, lstat } from "node:fs/promises";
 import { constants as FS } from "node:fs";
 import { join } from "node:path";
@@ -18,9 +18,36 @@ import { git } from "../mcp/repo.ts";
 import { ensurePrivateDir, writeFileAtomic } from "../util/safe-write.ts";
 
 export interface InstallIdentity {
+  /** = installIdFor(pub): the brain derives the same id from the public key it stores. */
   id: string;
   secret: string;
+  /** Ed25519 public key, raw 32 bytes, base64url. Registered with the brain (POST /v1/install). */
+  pub: string;
+  /** Ed25519 private key, PKCS#8 DER, base64url. Never leaves the machine. */
+  key: string;
 }
+
+/** Same derivation as the brain (brain-l3 core.ts installIdFor). */
+export function installIdFor(pub: string): string {
+  return createHash("sha256").update("xwatch-install-id\n" + pub).digest("hex").slice(0, 32);
+}
+
+/** Sign `msg` (UTF-8) with the install's private key; base64url signature (86 chars). */
+export function signWithInstall(install: InstallIdentity, msg: string): string {
+  const k = createPrivateKey({ key: Buffer.from(install.key, "base64url"), format: "der", type: "pkcs8" });
+  return edSign(null, Buffer.from(msg, "utf8"), k).toString("base64url");
+}
+
+function newKeyPair(): { pub: string; key: string } {
+  const kp = generateKeyPairSync("ed25519");
+  const jwk = kp.publicKey.export({ format: "jwk" }) as { x?: string };
+  const key = (kp.privateKey.export({ format: "der", type: "pkcs8" }) as Buffer).toString("base64url");
+  if (typeof jwk.x !== "string" || Buffer.from(jwk.x, "base64url").length !== 32) throw new IdentityError("could not make an install key");
+  return { pub: jwk.x, key };
+}
+
+const PUB_RE = /^[A-Za-z0-9_-]{43}$/;
+const KEY_RE = /^[A-Za-z0-9_-]{40,200}$/;
 
 export class IdentityError extends Error {}
 
@@ -53,7 +80,8 @@ export async function rootCommit(top: string): Promise<string> {
   return roots[0]!;
 }
 
-async function readInstall(file: string): Promise<InstallIdentity | null> {
+/** v1 files (no key pair yet) are upgraded in place: the secret is kept, so repo tags stay the same. */
+async function readInstall(file: string): Promise<(Omit<InstallIdentity, "pub" | "key"> & Partial<InstallIdentity>) | null> {
   let fh;
   try {
     fh = await open(file, FS.O_RDONLY | FS.O_NOFOLLOW);
@@ -71,10 +99,14 @@ async function readInstall(file: string): Promise<InstallIdentity | null> {
     let x: unknown;
     try { x = JSON.parse(await fh.readFile("utf8")); } catch { throw new IdentityError("install.json is malformed"); }
     const o = x as Record<string, unknown>;
-    if (!o || typeof o !== "object" || o.v !== 1 || typeof o.id !== "string" || !ID_RE.test(o.id) || typeof o.secret !== "string" || !SECRET_RE.test(o.secret)) {
+    if (!o || typeof o !== "object" || (o.v !== 1 && o.v !== 2) || typeof o.id !== "string" || !ID_RE.test(o.id) || typeof o.secret !== "string" || !SECRET_RE.test(o.secret)) {
       throw new IdentityError("install.json is malformed");
     }
-    return { id: o.id, secret: o.secret };
+    if (o.v === 1) return { id: o.id, secret: o.secret };
+    if (typeof o.pub !== "string" || !PUB_RE.test(o.pub) || typeof o.key !== "string" || !KEY_RE.test(o.key) || installIdFor(o.pub) !== o.id) {
+      throw new IdentityError("install.json is malformed");
+    }
+    return { id: o.id, secret: o.secret, pub: o.pub, key: o.key };
   } finally {
     await fh.close();
   }
@@ -85,11 +117,13 @@ export async function loadOrCreateInstall(home: string): Promise<InstallIdentity
   await ensurePrivateDir(home);
   const file = join(home, "install.json");
   const have = await readInstall(file);
-  if (have) return have;
-  const fresh = { id: randomBytes(16).toString("hex"), secret: randomBytes(32).toString("hex") };
-  await writeFileAtomic(file, JSON.stringify({ v: 1, ...fresh }) + "\n", 0o600);
+  if (have && have.pub && have.key) return have as InstallIdentity;
+  const kp = newKeyPair();
+  const fresh: InstallIdentity = { id: installIdFor(kp.pub), secret: have?.secret ?? randomBytes(32).toString("hex"), pub: kp.pub, key: kp.key };
+  await writeFileAtomic(file, JSON.stringify({ v: 2, ...fresh }) + "\n", 0o600);
   // Re-read: if two runs raced, both end with whichever file won the rename.
   const st = await lstat(file);
   if (!st.isFile()) throw new IdentityError("install.json is not a regular file");
-  return (await readInstall(file)) ?? fresh;
+  const back = await readInstall(file);
+  return back && back.pub && back.key ? (back as InstallIdentity) : fresh;
 }

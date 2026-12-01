@@ -84,7 +84,22 @@ export const MAX_FIX_STEP = 400;
 
 export const HANDLE_RE = /^r(?:0|[1-9][0-9]{0,3})$/;
 export const REPO_TAG_RE = /^[0-9a-f]{32}$/;
-export const RUN_ID_RE = /^[0-9a-f]{32}$/;
+/** The brain's run id: 8 random bytes, hex (brain-l3 core.ts randomId). */
+export const RUN_ID_RE = /^[0-9a-f]{16}$/;
+/** Key id of the brain's signing key: first 16 hex of sha256(raw Ed25519 public key). */
+export const KID_RE = /^[0-9a-f]{16}$/;
+/** First 32 hex of sha256(the exact request body): binds an answer to the one request it answers. */
+export const REQ_RE = /^[0-9a-f]{32}$/;
+/** online = the brain checked; busy = over its day cap or a store error (fail closed); offline = kill switch. */
+export const MODES = ["online", "busy", "offline"] as const;
+export type Mode = (typeof MODES)[number];
+/** Answers live at most this long (brain responseTtlSec). */
+export const MAX_ANSWER_TTL_SEC = 300;
+/** iat/exp are Unix seconds; anything before 2025-01-01 is refused. */
+export const MIN_EPOCH_SEC = 1_735_689_600;
+export const MAX_EPOCH_SEC = 4_102_444_800;
+/** Prefix of the signed message: SIG_CONTEXT + canonical response without sig (brain-l3 core.ts). */
+export const SIG_CONTEXT = "xwatch-brain-v1\n";
 export const CWE_RE = /^CWE-[1-9][0-9]{0,4}$/;
 /** Ed25519 signature (64 bytes) as unpadded base64url. */
 export const SIG_RE = /^[A-Za-z0-9_-]{86}$/;
@@ -132,6 +147,11 @@ export interface Finding {
 export interface BrainResponse {
   v: 1;
   run: string;
+  mode: Mode;
+  iat: number;
+  exp: number;
+  kid: string;
+  req: string;
   coverage: { areas: number; routesChecked: number };
   findings: Finding[];
   sig: string;
@@ -307,7 +327,7 @@ export function summaryEnumStrings(): ReadonlySet<string> {
 
 // ---- response ----
 
-const RESPONSE_KEYS = ["v", "run", "coverage", "findings", "sig"] as const;
+const RESPONSE_KEYS = ["v", "run", "mode", "iat", "exp", "kid", "req", "coverage", "findings", "sig"] as const;
 const COVERAGE_KEYS = ["areas", "routesChecked"] as const;
 const FINDING_KEYS = ["h", "sev", "cwe", "title", "fix", "xguardKind"] as const;
 
@@ -322,6 +342,13 @@ export function validateResponse(x: unknown, opts: ResponseCheckOptions = {}): B
   const r = plainObject(x, "", RESPONSE_KEYS);
   if (r.v !== SCHEMA_VERSION) throw new SchemaError("bad_value", "v");
   matches(RUN_ID_RE, r.run, "run");
+  member(MODES, r.mode, "mode");
+  const iat = int(r.iat, "iat", MAX_EPOCH_SEC);
+  const exp = int(r.exp, "exp", MAX_EPOCH_SEC);
+  if (iat < MIN_EPOCH_SEC) throw new SchemaError("bad_integer", "iat");
+  if (exp <= iat || exp - iat > MAX_ANSWER_TTL_SEC) throw new SchemaError("bad_integer", "exp");
+  matches(KID_RE, r.kid, "kid");
+  matches(REQ_RE, r.req, "req");
   const sent = opts.sentHandles === undefined ? null : new Set<string>(opts.sentHandles);
   const c = plainObject(r.coverage, "coverage", COVERAGE_KEYS);
   int(c.areas, "coverage.areas", MAX_AREAS);
@@ -345,15 +372,16 @@ export function validateResponse(x: unknown, opts: ResponseCheckOptions = {}): B
 
 function canonicalUnsigned(r: Omit<BrainResponse, "sig">) {
   return {
-    v: r.v, run: r.run,
+    v: r.v, run: r.run, mode: r.mode, iat: r.iat, exp: r.exp, kid: r.kid, req: r.req,
     coverage: { areas: r.coverage.areas, routesChecked: r.coverage.routesChecked },
     findings: r.findings.map((f) => ({ h: f.h, sev: f.sev, cwe: f.cwe, title: f.title, fix: [...f.fix], xguardKind: f.xguardKind })),
   };
 }
 
-/** The exact bytes the brain signs and the client verifies: the canonical response without `sig`, UTF-8. */
+/** The exact bytes the brain signs and the client verifies: SIG_CONTEXT + the canonical response without `sig`, UTF-8
+ *  (the brain builds its body in this key order and signs SIG_CONTEXT + JSON.stringify(body)). */
 export function responseSigningBytes(r: Omit<BrainResponse, "sig">): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify(canonicalUnsigned(r)));
+  return new TextEncoder().encode(SIG_CONTEXT + JSON.stringify(canonicalUnsigned(r)));
 }
 
 /** Canonical text of a VALIDATED response (sig last). */
