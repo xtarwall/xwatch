@@ -206,8 +206,9 @@ xwatch scan [--repo dir] [--base ref|auto] [--sarif file] [--comment file] [--js
 - `--comment`: write the pull-request comment as Markdown. The proof is always redacted there; finding text is escaped.
 - `--json`: print the redacted result as JSON.
 - Exit codes: `0` ok, `1` a Confirmed finding (with `--fail-on confirmed`, the default), `2` error or bad arguments.
-- Code under review never configures its own review: `DH_CANDIDATES` (a module XWatch imports) and `DH_GRANTS` (scope
-  grants) are refused when they sit inside the scanned repo, and output files must be written outside it. Output files
+- Code under review never configures its own review: `DH_CANDIDATES` (a module XWatch imports), `DH_GRANTS` (scope
+  grants), `DH_KEY_DIR` and `DH_MCP_LEDGER_DIR` are refused when they sit anywhere in the scanned repo's work tree, and
+  output files must be written outside it. Output files
   are written atomically and never through a symlink.
 
 As an A2A agent, for another agent or a CI job:

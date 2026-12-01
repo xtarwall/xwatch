@@ -112,27 +112,36 @@ async function writeOut(file: string, body: string): Promise<void> {
   }
 }
 
-/** PR runs scan an attacker-controlled checkout: code and scope grants must never come from inside it.
- *  DH_CANDIDATES is imported (code) and DH_GRANTS grants active scope, so both are refused when they resolve
- *  inside the scanned repo, and output files may not be written inside it either. */
-async function refuseInsideRepo(repo: string, env: WatchEnv, outputs: (string | undefined)[]): Promise<void> {
-  let root: string;
-  try { root = await realpath(repo); } catch { return; } // resolveRepo reports a missing repo
-  const inside = async (p: string, mustExist: boolean) => {
-    let r: string;
-    try { r = await realpath(p); } catch {
-      if (mustExist) return false;
-      try { r = join(await realpath(dirname(p)), basename(p)); } catch { return false; }
+/** PR runs scan an attacker-controlled checkout: code, keys, scope grants and the ledger must never come from (or be
+ *  written into) it. Every path-valued DH_* variable is refused when it resolves inside the scanned repo's WORK TREE
+ *  (repo.top, so a --repo subfolder does not open the rest of the tree), and so are the output files. A path that does
+ *  not exist yet is judged by its nearest existing parent. */
+const REPO_PATH_VARS = ["DH_CANDIDATES", "DH_GRANTS", "DH_KEY_DIR", "DH_MCP_LEDGER_DIR"] as const;
+async function refuseInsideRepo(top: string, env: WatchEnv, outputs: (string | undefined)[]): Promise<void> {
+  const resolveNearest = async (p: string): Promise<string | null> => {
+    let cur = resolve(p);
+    const tail: string[] = [];
+    for (;;) {
+      try { return join(await realpath(cur), ...tail.reverse()); } catch {
+        const parent = dirname(cur);
+        if (parent === cur) return null;
+        tail.push(basename(cur)); cur = parent;
+      }
     }
-    return within(root, r);
   };
-  for (const k of ["DH_CANDIDATES", "DH_GRANTS"] as const) {
-    const v = env[k];
-    if (typeof v === "string" && v !== "" && (await inside(v, true))) {
-      throw new WatchConfigError(`${k} is inside the scanned repo; in CI the code under review must not supply its own candidates or scope grants. Keep it outside the checkout`);
+  for (const k of REPO_PATH_VARS) {
+    const v = (env as Record<string, unknown>)[k];
+    if (typeof v !== "string" || v === "") continue;
+    const r = await resolveNearest(v);
+    if (r && within(top, r)) {
+      throw new WatchConfigError(`${k} is inside the scanned repo; in CI the code under review must not supply its own candidates, grants, keys or ledger. Keep it outside the checkout`);
     }
   }
-  for (const o of outputs) if (o && (await inside(o, false))) throw new RepoRefusal("bad_output", "output files must be written outside the scanned repo (for example under $RUNNER_TEMP)");
+  for (const o of outputs) {
+    if (!o) continue;
+    const r = await resolveNearest(o);
+    if (r && within(top, r)) throw new RepoRefusal("bad_output", "output files must be written outside the scanned repo (for example under $RUNNER_TEMP)");
+  }
 }
 
 const HINTS: Record<string, string> = {
@@ -150,14 +159,14 @@ export async function runScan(argv: readonly string[], env: WatchEnv, io: ScanIo
     return 2;
   }
   try {
-    await refuseInsideRepo(args.repo, env, [args.sarif, args.comment]);
+    const resolved = await resolveRepo(args.repo); // before loadWatchConfig: nothing from env is loaded yet
+    await refuseInsideRepo(resolved.top, env, [args.sarif, args.comment]);
     const cfg = await loadWatchConfig(env, seams);
     let baseRef = args.base;
     if (baseRef === "auto") {
       // "auto": the last commit when it exists, else uncommitted changes only. Git runs through the hardened wrapper,
       // after resolveRepo's repo-config checks.
-      const repo = await resolveRepo(args.repo);
-      baseRef = (await git(repo.top, ["rev-parse", "--verify", "--quiet", "HEAD~1^{commit}"]).then(() => true, () => false)) ? "HEAD~1" : undefined;
+      baseRef = (await git(resolved.top, ["rev-parse", "--verify", "--quiet", "HEAD~1^{commit}"]).then(() => true, () => false)) ? "HEAD~1" : undefined;
       io.stderr(`xwatch scan: note: --base auto = ${baseRef ?? "uncommitted changes only"}\n`);
     }
     for (const w of cfg.warnings) io.stderr(`xwatch scan: note: ${w}\n`);

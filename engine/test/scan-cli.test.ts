@@ -163,17 +163,25 @@ test("refuses output files inside the scanned repo", async () => {
   assert.equal(existsSync(join(repo, "out.sarif")), false);
 });
 
-test("refuses DH_CANDIDATES and DH_GRANTS that live inside the scanned repo (PR code must not supply them)", async () => {
+test("refuses DH_CANDIDATES, DH_GRANTS, DH_KEY_DIR and DH_MCP_LEDGER_DIR inside the scanned repo, existing or not", async () => {
   const mod = join(repo, "cands.mjs");
   writeFileSync(mod, "throw new Error('must never be imported');\n");
   const grants = join(repo, "grants.json");
   writeFileSync(grants, "[]\n");
-  for (const env of [{ DH_CANDIDATES: mod, DH_TARGET: "t" }, { DH_GRANTS: grants }]) {
+  for (const env of [{ DH_CANDIDATES: mod, DH_TARGET: "t" }, { DH_GRANTS: grants }, { DH_KEY_DIR: join(repo, "keys") }, { DH_MCP_LEDGER_DIR: join(repo, "not-yet", "ledger") }]) {
     const t = io();
     assert.equal(await runScan(["--base", "main"], env, t.io), 2);
     assert.match(t.err.join(""), /inside the scanned repo/);
   }
   rmSync(mod); rmSync(grants);
+});
+
+test("a --repo subfolder still guards the whole work tree", async () => {
+  const sub = join(repo, "sub");
+  mkdirSync(sub, { recursive: true });
+  const t = io();
+  assert.equal(await runScan(["--repo", sub, "--base", "main", "--sarif", join(repo, "elsewhere.sarif")], {}, t.io), 2);
+  assert.equal(existsSync(join(repo, "elsewhere.sarif")), false);
 });
 
 test("--base auto: the last commit when it exists", async () => {
