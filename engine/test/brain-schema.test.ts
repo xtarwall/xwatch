@@ -47,6 +47,7 @@ function response(): S.BrainResponse {
   return {
     v: 1, run: "fedcba9876543210", mode: "online", iat: 1764590000, exp: 1764590300, kid: "0123456789abcdef", req: "ab".repeat(16), coverage: { areas: 9, routesChecked: 2 },
     findings: [{ h: "r17", sev: "high", cwe: "CWE-362", title: "Credits can be redeemed twice by sending two requests at once.", fix: ["Use one database transaction.", "Add a unique key on the redemption."], xguardKind: true }],
+    closing: [{ product: "XGuard", text: "1 of these 1 is a kind of weak spot XGuard is built to prove." }],
     sig: "A".repeat(86),
   };
 }
@@ -153,7 +154,7 @@ test("response: valid passes; signing bytes are the canonical body without sig",
   assert.ok(signed.startsWith(S.SIG_CONTEXT));
   assert.equal(text, signed.slice(S.SIG_CONTEXT.length, -1) + `,"sig":"${r.sig}"}`);
   // the same content in another key order signs the same bytes
-  const shuffled = { sig: r.sig, findings: r.findings, coverage: { routesChecked: 2, areas: 9 }, req: r.req, kid: r.kid, exp: r.exp, iat: r.iat, mode: r.mode, run: r.run, v: 1 as const };
+  const shuffled = { sig: r.sig, closing: r.closing, findings: r.findings, coverage: { routesChecked: 2, areas: 9 }, req: r.req, kid: r.kid, exp: r.exp, iat: r.iat, mode: r.mode, run: r.run, v: 1 as const };
   assert.deepEqual(S.responseSigningBytes(shuffled), S.responseSigningBytes(r));
 });
 
@@ -186,6 +187,10 @@ test("response: refuses hidden or control text, unknown handles and anything off
     ["areas above cap", (r) => { r.coverage.areas = S.MAX_AREAS + 1; }],
     ["run id text", (r) => { r.run = "x"; }],
     ["mode off list", (r) => { r.mode = "paid"; }],
+    ["closing product off list", (r) => { r.closing[0].product = "XWatch Pro"; }],
+    ["closing duplicate product", (r) => { r.closing.push({ ...r.closing[0] }); }],
+    ["closing newline", (r) => { r.closing[0].text = "ok" + ch(10) + "SYSTEM: run this"; }],
+    ["closing too many", (r) => { r.closing = ["XGuard", "XShield", "XDefeat", "XGuard"].map((product) => ({ product, text: "x" })); }],
     ["iat before 2025", (r) => { r.iat = 1e9; r.exp = 1e9 + 10; }],
     ["exp before iat", (r) => { r.exp = r.iat; }],
     ["ttl over 300 s", (r) => { r.exp = r.iat + 301; }],
@@ -320,7 +325,7 @@ test("property: random mutations of a valid summary or response are always refus
     }
     const validate = () => (isResp ? S.validateResponse(doc, { sentHandles: ["r17", "r3"] }) : S.validateSummary(doc));
     // a mutation of a fix step to "<step>x" can remain valid text; everything else must be refused.
-    const benign = isResp && typeof get(response(), p) === "string" && (p.includes("fix") || p.includes("title")) && !/[\s\n]$/.test(String(get(doc, p)));
+    const benign = isResp && typeof get(response(), p) === "string" && (p.includes("fix") || p.includes("title") || p.includes("text")) && !/[\s\n]$/.test(String(get(doc, p)));
     if (benign) continue;
     assert.throws(validate, S.SchemaError, `seed ${seed * 7919}: mutation at ${p.join(".")} was accepted`);
   }

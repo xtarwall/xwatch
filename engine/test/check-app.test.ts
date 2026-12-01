@@ -94,6 +94,7 @@ function fakeBrain(behaviour: Behaviour = "good") {
       v: 1, run: randomBytes(8).toString("hex"), mode: state.behaviour === "busy" ? "busy" : "online", iat, exp: iat + 300, kid: kidFor(pub),
       req: (state.behaviour === "otherReq" ? sha(init.body + " ") : sha(init.body)).slice(0, 32),
       coverage: { areas: 4, routesChecked: s.routes.length }, findings,
+      closing: findings.length ? [{ product: "XGuard", text: `${findings.length} of these ${findings.length} are kinds of weak spot XGuard is built to prove <b>.` }] : [],
     };
     const key = state.behaviour === "wrongkey" ? other.privateKey : kp.privateKey;
     let sigOut = edSign(null, Buffer.from(SIG_CONTEXT + JSON.stringify(body)), key).toString("base64url");
@@ -158,7 +159,7 @@ test("with the yes and a good signed answer: online report, handles re-attached 
   assert.match(text, /\[high\]  POST \/api\/credits\/redeem   app\/api\/credits\/redeem\/route\.ts:12/);
   assert.match(text, /CWE-362/);
   assert.match(text, /What the other Xtarwall products would do for this app/);
-  assert.match(text, /XGuard \(prove, coming\): 1 of these 1 are kinds of weak spot XGuard is built to prove/);
+  assert.match(text, /XGuard: 1 of these 1 are kinds of weak spot XGuard is built to prove/);
   assert.match(text, /What was sent to the brain: .*sent\/.*\.json \(no code, no file names, no route names\)/);
   await check(h, r, { fetch: b.fetch, endpoint: b.endpoint });
   assert.deepEqual(b.state.calls, ["/v1/install", "/v1/check", "/v1/check"], "registered once");

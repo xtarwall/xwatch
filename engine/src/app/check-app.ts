@@ -91,22 +91,6 @@ export function baselineFindings(s: Summary): { h: string; sev: Severity; cwe: s
   return out;
 }
 
-/** "What the other Xtarwall products would do for this app" (plan 8): built from THIS app's facts, truth-first
- *  (no hosted XGuard runner, XShield or XDefeat on the free path yet, so each says "coming"). Online only. */
-export function closingLines(facts: RawAppFacts, findings: ReportFinding[]): string[] {
-  const lines: string[] = [];
-  const prove = findings.filter((f) => f.xguardKind).length;
-  if (prove > 0) lines.push(`XGuard (prove, coming): ${prove} of these ${findings.length} are kinds of weak spot XGuard is built to prove on a safe copy of your app.`);
-  const routes = facts.routes ?? [];
-  const exposed = routes.filter((r) => (r.touches ?? []).some((t) => t === "money" || t === "credits" || t === "ai_call") && r.rateLimited === false).length;
-  if (facts.deployHint && facts.deployHint !== "unknown" && exposed > 0) {
-    lines.push(`XShield (protect, coming): ${exposed} of your money or AI routes have no rate limit; XShield is built to guard the live app in front of them, blocking known attacks and slowing repeat sources.`);
-  }
-  const admin = routes.filter((r) => (r.touches ?? []).some((t) => t === "admin" || t === "credentials")).length;
-  if (admin > 0) lines.push(`XDefeat (defeat, coming): your ${admin} admin or key-handling routes are a good place for decoy keys that alert the moment someone touches them.`);
-  return lines.slice(0, 3);
-}
-
 function count(facts: RawAppFacts, pred: (t: readonly string[]) => boolean): number {
   return (facts.routes ?? []).filter((r) => pred(r.touches ?? [])).length;
 }
@@ -177,7 +161,7 @@ export async function runAppCheck(repoTop: string, deps: AppCheckDeps): Promise<
         const findings = res.answer.findings.map(toReport).filter((f): f is ReportFinding => f !== null).sort(sortF);
         return {
           mode: "online", offlineWhy: null, consent, picture, checked: res.answer.coverage.routesChecked, areas: res.answer.coverage.areas,
-          findings, notAssessed, closing: closingLines(facts, findings), sentLog,
+          findings, notAssessed, closing: res.answer.closing.map((l) => `${l.product}: ${l.text}`), sentLog,
         };
       }
       why = res.why;

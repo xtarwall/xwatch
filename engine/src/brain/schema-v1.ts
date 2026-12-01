@@ -100,6 +100,12 @@ export const MIN_EPOCH_SEC = 1_735_689_600;
 export const MAX_EPOCH_SEC = 4_102_444_800;
 /** Prefix of the signed message: SIG_CONTEXT + canonical response without sig (brain-l3 core.ts). */
 export const SIG_CONTEXT = "xwatch-brain-v1\n";
+/** The closing section "What the other Xtarwall products would do for this app" (plan 8): at most one line per
+ *  product, written by the brain from this app's facts and signed with the rest of the answer. */
+export const CLOSING_PRODUCTS = ["XGuard", "XShield", "XDefeat"] as const;
+export type ClosingProduct = (typeof CLOSING_PRODUCTS)[number];
+export const MAX_CLOSING = 3;
+export const MAX_CLOSING_TEXT = 300;
 export const CWE_RE = /^CWE-[1-9][0-9]{0,4}$/;
 /** Ed25519 signature (64 bytes) as unpadded base64url. */
 export const SIG_RE = /^[A-Za-z0-9_-]{86}$/;
@@ -154,6 +160,7 @@ export interface BrainResponse {
   req: string;
   coverage: { areas: number; routesChecked: number };
   findings: Finding[];
+  closing: { product: ClosingProduct; text: string }[];
   sig: string;
 }
 
@@ -327,7 +334,7 @@ export function summaryEnumStrings(): ReadonlySet<string> {
 
 // ---- response ----
 
-const RESPONSE_KEYS = ["v", "run", "mode", "iat", "exp", "kid", "req", "coverage", "findings", "sig"] as const;
+const RESPONSE_KEYS = ["v", "run", "mode", "iat", "exp", "kid", "req", "coverage", "findings", "closing", "sig"] as const;
 const COVERAGE_KEYS = ["areas", "routesChecked"] as const;
 const FINDING_KEYS = ["h", "sev", "cwe", "title", "fix", "xguardKind"] as const;
 
@@ -366,6 +373,14 @@ export function validateResponse(x: unknown, opts: ResponseCheckOptions = {}): B
     fix.forEach((step, j) => text(step, `${p}.fix[${j}]`, MAX_FIX_STEP));
     if (typeof f.xguardKind !== "boolean") throw new SchemaError("bad_value", `${p}.xguardKind`);
   });
+  const seenP = new Set<string>();
+  plainArray(r.closing, "closing", MAX_CLOSING).forEach((l0, i) => {
+    const l = plainObject(l0, `closing[${i}]`, ["product", "text"]);
+    const prod = member(CLOSING_PRODUCTS, l.product, `closing[${i}].product`);
+    if (seenP.has(prod)) throw new SchemaError("not_unique", `closing[${i}].product`);
+    seenP.add(prod);
+    text(l.text, `closing[${i}].text`, MAX_CLOSING_TEXT);
+  });
   matches(SIG_RE, r.sig, "sig");
   return x as BrainResponse;
 }
@@ -375,6 +390,7 @@ function canonicalUnsigned(r: Omit<BrainResponse, "sig">) {
     v: r.v, run: r.run, mode: r.mode, iat: r.iat, exp: r.exp, kid: r.kid, req: r.req,
     coverage: { areas: r.coverage.areas, routesChecked: r.coverage.routesChecked },
     findings: r.findings.map((f) => ({ h: f.h, sev: f.sev, cwe: f.cwe, title: f.title, fix: [...f.fix], xguardKind: f.xguardKind })),
+    closing: r.closing.map((l) => ({ product: l.product, text: l.text })),
   };
 }
 
