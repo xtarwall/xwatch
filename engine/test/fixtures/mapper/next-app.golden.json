@@ -1,0 +1,161 @@
+{
+  "summary": {
+    "app": {
+      "framework": "next-app",
+      "frameworkMajor": 15,
+      "auth": "session",
+      "authProvider": "supabase",
+      "dataStore": "supabase",
+      "deployHint": "vercel"
+    },
+    "routes": [
+      {
+        "h": "r1",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:other",
+          "param"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r2",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:ai"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [
+          "ai_call"
+        ],
+        "validatesInput": "no",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r3",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "lit:other"
+        ],
+        "guard": "session",
+        "ownerCheck": "yes",
+        "touches": [
+          "money",
+          "credits"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "no",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r4",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:other"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r5",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:webhook",
+          "lit:billing"
+        ],
+        "guard": "signature",
+        "ownerCheck": "unknown",
+        "touches": [
+          "money",
+          "webhook"
+        ],
+        "validatesInput": "no",
+        "rateLimited": "no",
+        "idempotency": "no",
+        "clientOnlyCheck": "unknown"
+      }
+    ],
+    "deps": [
+      "stripe",
+      "openai",
+      "supabase",
+      "zod"
+    ]
+  },
+  "handles": {
+    "r1": {
+      "file": "app/(marketing)/api/docs/[id]/route.ts",
+      "line": 3,
+      "method": "GET",
+      "path": "/api/docs/[id]"
+    },
+    "r2": {
+      "file": "app/api/chat/route.ts",
+      "line": 4,
+      "method": "POST",
+      "path": "/api/chat"
+    },
+    "r3": {
+      "file": "app/api/credits/redeem/route.ts",
+      "line": 6,
+      "method": "POST",
+      "path": "/api/credits/redeem"
+    },
+    "r4": {
+      "file": "app/api/health/route.ts",
+      "line": 1,
+      "method": "GET",
+      "path": "/api/health"
+    },
+    "r5": {
+      "file": "app/api/webhooks/stripe/route.ts",
+      "line": 5,
+      "method": "POST",
+      "path": "/api/webhooks/stripe"
+    }
+  },
+  "coverage": [
+    {
+      "file": "app/actions.ts",
+      "line": 2,
+      "reason": "server_action"
+    },
+    {
+      "file": "app/actions.ts",
+      "line": 5,
+      "reason": "server_action"
+    },
+    {
+      "file": "app/api/health/route.ts",
+      "line": 4,
+      "reason": "unsupported_method",
+      "method": "HEAD"
+    },
+    {
+      "file": "app/api/legacy/route.ts",
+      "line": 1,
+      "reason": "unparsed_export"
+    }
+  ]
+}

@@ -1,0 +1,104 @@
+{
+  "summary": {
+    "app": {
+      "framework": "hono",
+      "frameworkMajor": 4,
+      "auth": "unknown",
+      "authProvider": "unknown",
+      "dataStore": "unknown",
+      "deployHint": "cloudflare"
+    },
+    "routes": [
+      {
+        "h": "r1",
+        "method": "POST",
+        "shape": [
+          "lit:ai",
+          "lit:other"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [
+          "ai_call"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r2",
+        "method": "GET",
+        "shape": [],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r3",
+        "method": "POST",
+        "shape": [
+          "lit:upload"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [
+          "upload"
+        ],
+        "validatesInput": "no",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r4",
+        "method": "GET",
+        "shape": [
+          "lit:other"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      }
+    ],
+    "deps": [
+      "anthropic",
+      "zod"
+    ]
+  },
+  "handles": {
+    "r1": {
+      "file": "src/ai.ts",
+      "line": 9,
+      "method": "POST",
+      "path": "/ai/complete"
+    },
+    "r2": {
+      "file": "src/index.ts",
+      "line": 6,
+      "method": "GET",
+      "path": "/"
+    },
+    "r3": {
+      "file": "src/index.ts",
+      "line": 7,
+      "method": "POST",
+      "path": "/upload"
+    },
+    "r4": {
+      "file": "src/index.ts",
+      "line": 11,
+      "method": "GET",
+      "path": "/status"
+    }
+  },
+  "coverage": []
+}

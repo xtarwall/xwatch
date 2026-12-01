@@ -1,0 +1,100 @@
+{
+  "summary": {
+    "app": {
+      "framework": "next-pages",
+      "frameworkMajor": 14,
+      "auth": "session",
+      "authProvider": "next-auth",
+      "dataStore": "unknown",
+      "deployHint": "docker"
+    },
+    "routes": [
+      {
+        "h": "r1",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "lit:billing"
+        ],
+        "guard": "session",
+        "ownerCheck": "unknown",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "no",
+        "rateLimited": "no",
+        "idempotency": "no",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r2",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:other",
+          "param"
+        ],
+        "guard": "none",
+        "ownerCheck": "no",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "no",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r3",
+        "method": "DELETE",
+        "shape": [
+          "lit:other",
+          "lit:other",
+          "param"
+        ],
+        "guard": "none",
+        "ownerCheck": "no",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "no",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      }
+    ],
+    "deps": [
+      "stripe",
+      "next-auth",
+      "prisma"
+    ]
+  },
+  "handles": {
+    "r1": {
+      "file": "pages/api/billing/checkout.ts",
+      "line": 5,
+      "method": "POST",
+      "path": "/api/billing/checkout"
+    },
+    "r2": {
+      "file": "pages/api/users/[id].ts",
+      "line": 4,
+      "method": "GET",
+      "path": "/api/users/[id]"
+    },
+    "r3": {
+      "file": "pages/api/users/[id].ts",
+      "line": 4,
+      "method": "DELETE",
+      "path": "/api/users/[id]"
+    }
+  },
+  "coverage": [
+    {
+      "file": "pages/api/hello.ts",
+      "line": 1,
+      "reason": "any_method"
+    }
+  ]
+}

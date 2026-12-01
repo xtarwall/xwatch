@@ -1,0 +1,161 @@
+{
+  "summary": {
+    "app": {
+      "framework": "express",
+      "frameworkMajor": 4,
+      "auth": "session",
+      "authProvider": "custom",
+      "dataStore": "mongo",
+      "deployHint": "node"
+    },
+    "routes": [
+      {
+        "h": "r1",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "lit:billing"
+        ],
+        "guard": "session",
+        "ownerCheck": "unknown",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "no",
+        "rateLimited": "yes",
+        "idempotency": "no",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r2",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "lit:billing",
+          "param"
+        ],
+        "guard": "session",
+        "ownerCheck": "no",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "yes",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r3",
+        "method": "DELETE",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "lit:billing",
+          "param"
+        ],
+        "guard": "admin",
+        "ownerCheck": "unknown",
+        "touches": [
+          "money",
+          "admin"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "yes",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r4",
+        "method": "GET",
+        "shape": [
+          "lit:other"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [],
+        "validatesInput": "unknown",
+        "rateLimited": "yes",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r5",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:upload"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [
+          "upload"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "yes",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      }
+    ],
+    "deps": [
+      "stripe",
+      "express-rate-limit",
+      "multer",
+      "jsonwebtoken",
+      "mongoose"
+    ]
+  },
+  "handles": {
+    "r1": {
+      "file": "src/routes/billing.js",
+      "line": 10,
+      "method": "POST",
+      "path": "/api/billing/charge"
+    },
+    "r2": {
+      "file": "src/routes/billing.js",
+      "line": 16,
+      "method": "GET",
+      "path": "/api/billing/invoices/:id"
+    },
+    "r3": {
+      "file": "src/routes/billing.js",
+      "line": 17,
+      "method": "DELETE",
+      "path": "/api/billing/invoices/:id"
+    },
+    "r4": {
+      "file": "src/server.js",
+      "line": 13,
+      "method": "GET",
+      "path": "/health"
+    },
+    "r5": {
+      "file": "src/server.js",
+      "line": 16,
+      "method": "POST",
+      "path": "/api/upload"
+    }
+  },
+  "coverage": [
+    {
+      "file": "src/routes/orphan.js",
+      "line": 3,
+      "reason": "mount_unresolved",
+      "method": "GET"
+    },
+    {
+      "file": "src/server.js",
+      "line": 14,
+      "reason": "dynamic_path",
+      "method": "POST"
+    },
+    {
+      "file": "src/server.js",
+      "line": 15,
+      "reason": "unsupported_method",
+      "method": "ALL"
+    }
+  ]
+}

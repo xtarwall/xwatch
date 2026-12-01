@@ -30,6 +30,10 @@ export interface MapResult {
   /** LOCAL ONLY: candidates not summarised, with the reason. */
   coverage: CoverageEntry[];
   stats: { candidates: number; summarised: number; notUnderstood: number; filesRead: number; filesSkipped: number };
+  /** LOCAL ONLY: every route found, with its facts, before any cap (input for the brain payload builder). */
+  allRoutes: { method: string; path: string; file: string; line: number; facts: RouteFacts }[];
+  /** LOCAL ONLY: npm package names from package.json files (the payload builder reduces them to tags). */
+  rawDeps: string[];
 }
 
 export class MapperInvariantError extends Error {}
@@ -134,6 +138,8 @@ export function mapFiles(files: RepoFile[], skipped: SkippedFile[] = []): MapRes
     handles: out.handles,
     coverage: uncovered,
     stats: { candidates, summarised: out.summary.routes.length, notUnderstood: uncovered.length, filesRead: files.length, filesSkipped: skipped.length },
+    allRoutes: rows.map((x) => ({ method: x.r.method, path: "/" + x.r.segments.join("/"), file: x.r.file, line: x.r.line, facts: { h: "", method: x.r.method, shape: x.shape, ...x.facts } })),
+    rawDeps: [...pkg.deps.keys()].sort(),
   };
 }
 

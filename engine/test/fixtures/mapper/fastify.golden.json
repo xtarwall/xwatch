@@ -1,0 +1,110 @@
+{
+  "summary": {
+    "app": {
+      "framework": "fastify",
+      "frameworkMajor": 5,
+      "auth": "session",
+      "authProvider": "custom",
+      "dataStore": "postgres",
+      "deployHint": "docker"
+    },
+    "routes": [
+      {
+        "h": "r1",
+        "method": "GET",
+        "shape": [
+          "lit:other"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r2",
+        "method": "POST",
+        "shape": [
+          "lit:billing"
+        ],
+        "guard": "session",
+        "ownerCheck": "unknown",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "no",
+        "rateLimited": "no",
+        "idempotency": "no",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r3",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "param"
+        ],
+        "guard": "session",
+        "ownerCheck": "yes",
+        "touches": [],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r4",
+        "method": "DELETE",
+        "shape": [
+          "lit:other",
+          "param"
+        ],
+        "guard": "none",
+        "ownerCheck": "no",
+        "touches": [],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      }
+    ],
+    "deps": [
+      "pg"
+    ]
+  },
+  "handles": {
+    "r1": {
+      "file": "src/app.ts",
+      "line": 7,
+      "method": "GET",
+      "path": "/ping"
+    },
+    "r2": {
+      "file": "src/app.ts",
+      "line": 8,
+      "method": "POST",
+      "path": "/orders"
+    },
+    "r3": {
+      "file": "src/routes/users.ts",
+      "line": 4,
+      "method": "GET",
+      "path": "/users/:id"
+    },
+    "r4": {
+      "file": "src/routes/users.ts",
+      "line": 8,
+      "method": "DELETE",
+      "path": "/users/:id"
+    }
+  },
+  "coverage": [
+    {
+      "file": "src/app.ts",
+      "line": 14,
+      "reason": "dynamic_method"
+    }
+  ]
+}
