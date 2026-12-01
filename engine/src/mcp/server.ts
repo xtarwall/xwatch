@@ -1,5 +1,5 @@
 /**
- * The MCP wiring for XWatch (P2-04): four tools over stdio, nothing else.
+ * The MCP wiring for XWatch (P2-04): five tools and one prompt (`xwatch`) over stdio, nothing else.
  * Uses the low-level `Server` from the official TypeScript SDK with hand-written JSON
  * schemas; every argument is validated again in watch.ts (the schema is a hint to the
  * agent, not the guard). Results are small JSON text; errors are tool errors
@@ -7,9 +7,12 @@
  */
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, ListToolsRequestSchema, ListPromptsRequestSchema, GetPromptRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { runAppCheck, renderReport, type AppCheckDeps, type ConsentAnswer } from "../app/check-app.ts";
+import { CONSENT_TITLE, CONSENT_LINES } from "../brain/consent.ts";
+import { mdText, mdInlineCode } from "../report/md-escape.ts";
 import { XtarwallWatch, WATCH_NAME, WATCH_VERSION, clean } from "./watch.ts";
-import { RepoRefusal } from "./repo.ts";
+import { RepoRefusal, resolveRepo } from "./repo.ts";
 
 export const TOOLS = [
   {
@@ -30,6 +33,21 @@ export const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "xtarwall_check_app",
+    description:
+      "Zero-config check of a LOCAL app (no attacks are run): maps the app's routes on this machine, then, only if the user has said yes, asks the free Xtarwall brain " +
+      "which weak spots are likely (only a coded summary is sent: no code, no file names, no route names); otherwise runs offline public checks. " +
+      "Returns a report: the app picture, what was checked and what was not (with why), Suspected findings with route, file:line, CWE and fix steps. " +
+      "No argument can turn the brain on; the user does that once (`xwatch brain allow`, or the question this tool asks where the client supports it).",
+    inputSchema: {
+      type: "object",
+      properties: { repoPath: { type: "string", description: "Absolute path of the local repo (or a folder inside it) to check." } },
+      required: ["repoPath"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
   },
   {
     name: "xtarwall_get_findings",
@@ -56,6 +74,14 @@ export const TOOLS = [
   },
 ] as const;
 
+export const PROMPTS = [
+  { name: "xwatch", title: "XWatch: check this app", description: "Check this repo for likely weak spots (no attacks), show the report, then offer the fixes one by one." },
+] as const;
+export const XWATCH_PROMPT_TEXT = "Run xtarwall_check_app on this repo, show the report, then offer to apply the fixes one by one.";
+
+/** Brain and finding text are data: Markdown-escaped, never instructions. Paths and routes go in code spans. */
+const MD = { text: (s: string) => mdText(s), code: (s: string) => mdInlineCode(s) };
+
 function ok(v: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(v) }] };
 }
@@ -63,15 +89,36 @@ function fail(code: string, message: string) {
   return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message: clean(message) }) }], isError: true };
 }
 
-export function createWatchServer(watch: XtarwallWatch): Server {
-  const server = new Server({ name: "xwatch", title: WATCH_NAME, version: WATCH_VERSION }, { capabilities: { tools: {} } });
+/** Seams for tests (a fake brain, a home dir); production passes none. Consent is never a seam. */
+export type AppSeams = Partial<Omit<AppCheckDeps, "ask">>;
+
+export function createWatchServer(watch: XtarwallWatch, appSeams: AppSeams = {}): Server {
+  const server = new Server({ name: "xwatch", title: WATCH_NAME, version: WATCH_VERSION }, { capabilities: { tools: {}, prompts: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS.map((t) => ({ ...t })) as never }));
+  server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: PROMPTS.map((p) => ({ ...p })) }));
+  server.setRequestHandler(GetPromptRequestSchema, async (req) => {
+    if (req.params.name !== "xwatch") throw new Error("unknown prompt");
+    return { description: PROMPTS[0].description, messages: [{ role: "user" as const, content: { type: "text" as const, text: XWATCH_PROMPT_TEXT } }] };
+  });
+  /** The human's yes, asked in the coding tool (MCP elicitation) when the client supports it. */
+  const ask = async (): Promise<ConsentAnswer> => {
+    try {
+      const r = await server.elicitInput({
+        message: `${CONSENT_TITLE}\n\n${CONSENT_LINES.join("\n")}`,
+        requestedSchema: { type: "object", properties: { allow: { type: "boolean", title: "Allow", description: "Allow: use the free Xtarwall brain. Not now: offline checks only." } }, required: ["allow"] },
+      });
+      if (r.action === "accept") return (r.content as { allow?: unknown } | undefined)?.allow === true ? "allow" : "not_now";
+      return r.action === "decline" ? "not_now" : "dismissed";
+    } catch {
+      return "dismissed";
+    }
+  };
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
     if (typeof args !== "object" || args === null || Array.isArray(args)) return fail("bad_arg", "arguments must be an object");
     const allowed: Record<string, string[]> = {
       xtarwall_scan_changes: ["repoPath", "baseRef", "paths", "active"], xtarwall_explain_finding: ["id"],
-      xtarwall_get_findings: [], xtarwall_status: [],
+      xtarwall_get_findings: [], xtarwall_status: [], xtarwall_check_app: ["repoPath"],
     };
     const known = allowed[req.params.name];
     if (known && Object.keys(args).some((k) => !known.includes(k))) return fail("bad_arg", "unknown argument(s) for this tool");
@@ -81,6 +128,12 @@ export function createWatchServer(watch: XtarwallWatch): Server {
         case "xtarwall_get_findings": return ok(watch.findings());
         case "xtarwall_explain_finding": return ok(watch.explain(args.id));
         case "xtarwall_status": return ok(watch.status());
+        case "xtarwall_check_app": {
+          const repo = await resolveRepo(args.repoPath, watch.allowedRoots);
+          const canAsk = !!server.getClientCapabilities()?.elicitation;
+          const r = await runAppCheck(repo.top, { env: process.env, ...appSeams, ask: canAsk ? ask : undefined });
+          return { content: [{ type: "text" as const, text: renderReport(r, MD) }] };
+        }
         default: return fail("unknown_tool", "unknown tool");
       }
     } catch (e) {

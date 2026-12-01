@@ -273,6 +273,9 @@ export class XtarwallWatch {
     return c.grants.some((g) => g.tier === "active" && g.orgId === c.orgId && g.target === c.target && !g.revokedAt && g.expiresAt > now);
   }
 
+  /** DH_MCP_ALLOWED_ROOTS: the app check honours the same roots as the scan. */
+  get allowedRoots(): string[] { return this.cfg.allowedRoots; }
+
   status() {
     const c = this.cfg;
     return {

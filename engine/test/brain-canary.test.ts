@@ -164,7 +164,7 @@ test("canary: `xwatch check --show-payload` prints only the clean body, sends no
 });
 
 test("check: argument refusals, and the xwatch home may not sit inside the repo", async () => {
-  assert.throws(() => parseCheckArgs([], "/w"), CheckUsageError);
+  assert.deepEqual(parseCheckArgs([], "/w"), { repo: "/w", showPayload: false }); // `xwatch check` alone runs the app check (L5)
   assert.throws(() => parseCheckArgs(["--show-payload", "--send"], "/w"), CheckUsageError);
   assert.throws(() => parseCheckArgs(["--show-payload", "--show-payload"], "/w"), CheckUsageError);
   assert.throws(() => parseCheckArgs(["--show-payload", "--repo"], "/w"), CheckUsageError);
