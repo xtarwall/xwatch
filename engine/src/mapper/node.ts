@@ -70,7 +70,7 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
     // (fastify plugins, `module.exports = (app) => ...`); an axios `api.post(...)` in client code never does.
     const serverFile = imports.some((i) => /^(express|hono|hono\/.+|@hono\/.+|fastify|fastify-plugin)$/.test(i.spec));
     const params = new Set<string>();
-    for (const pm of s.matchAll(/\bfunction\s*\*?\s*[\w$]*\s*\(([^()]*)\)|\(([^()]*)\)\s*(?::[^=]*)?=>|\b([A-Za-z_$][\w$]*)\s*=>/g)) {
+    for (const pm of s.matchAll(/\bfunction\s*\*?\s*[\w$]*\s*\(([^()]*)\)|\(([^()]*)\)\s*(?::[^=;\n]{0,200})?=>|\b([A-Za-z_$][\w$]*)\s*=>/g)) {
       for (const part of (pm[1] ?? pm[2] ?? pm[3] ?? "").split(",")) {
         const id = /^\s*\.{0,3}([A-Za-z_$][\w$]*)/.exec(part);
         if (id) params.add(id[1]);

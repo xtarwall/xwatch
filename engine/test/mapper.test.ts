@@ -193,3 +193,14 @@ test("mapper confinement: an indexed file under a parent directory swapped for a
   assert.equal(r.summary.routes.length, 0, "a route was read through a symlinked parent directory");
   assert.deepEqual(r.coverage.map((c) => c.reason), ["symlink"]);
 });
+
+test("mapper ReDoS: a hostile 200 KB line of '():' does not stall the parameter scan", { timeout: 20_000 }, () => {
+  const hostile = "():".repeat(70_000);
+  // no '=' after the hostile run, so an unbounded `(?::[^=]*)?=>` scans to the end from every '(' (quadratic)
+  const text = ['import express from "express";', "const app = express();", 'app.get("/x", (req, res) => res.end());', `z${hostile};`].join("\n");
+  const t0 = Date.now();
+  const r = mapFiles([{ path: "package.json", text: JSON.stringify({ dependencies: { express: "4.0.0" } }) }, { path: "src/app.js", text }]);
+  const ms = Date.now() - t0;
+  assert.ok(ms < 2000, `mapping a hostile line took ${ms} ms`);
+  assert.equal(r.summary.routes.length, 1);
+});
