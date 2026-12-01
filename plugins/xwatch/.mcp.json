@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "xwatch": {
+      "command": "npx",
+      "args": ["-y", "@xtarwall/xwatch@0.1.3", "mcp"],
+      "env": { "DH_MCP_ALLOWED_ROOTS": "${user_config.allowed_roots}" }
+    }
+  }
+}

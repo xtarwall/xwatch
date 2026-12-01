@@ -1,0 +1,21 @@
+{
+  "name": "xwatch",
+  "displayName": "XWatch by Xtarwall",
+  "version": "0.1.3",
+  "description": "Free local security checks for coding agents: scans your git changes and alerts only on a finding a test reproduced. No exploit, no alert.",
+  "author": { "name": "Xtarwall", "url": "https://xtarwall.com" },
+  "homepage": "https://xtarwall.com/watch/",
+  "repository": "https://github.com/xtarwall/xwatch",
+  "license": "AGPL-3.0-only",
+  "keywords": ["security", "mcp", "appsec", "code-review", "coding-agents"],
+  "documentationUrl": "https://xtarwall.com/watch/",
+  "supportUrl": "https://github.com/xtarwall/xwatch/issues",
+  "userConfig": {
+    "allowed_roots": {
+      "type": "string",
+      "title": "Folders XWatch may scan",
+      "description": "Colon-separated absolute folders that hold your code, for example /Users/you/code. XWatch refuses to scan anywhere else.",
+      "required": true
+    }
+  }
+}

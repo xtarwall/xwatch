@@ -1,0 +1,14 @@
+{
+  "name": "xtarwall",
+  "description": "Free, open-source security tools from Xtarwall for coding agents.",
+  "owner": { "name": "Xtarwall", "url": "https://xtarwall.com" },
+  "plugins": [
+    {
+      "name": "xwatch",
+      "source": "./plugins/xwatch",
+      "description": "Free local security checks for coding agents: scans git changes and alerts only on a proven exploit.",
+      "category": "security",
+      "tags": ["security", "mcp", "appsec", "code-review"]
+    }
+  ]
+}

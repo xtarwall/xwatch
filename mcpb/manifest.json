@@ -1,0 +1,35 @@
+{
+  "manifest_version": "0.3",
+  "name": "xwatch",
+  "display_name": "XWatch by Xtarwall",
+  "version": "0.1.3",
+  "description": "Free local security checks for coding agents: scans git changes and alerts only on a proven exploit.",
+  "author": { "name": "Xtarwall", "url": "https://xtarwall.com" },
+  "homepage": "https://xtarwall.com/watch/",
+  "license": "AGPL-3.0-only",
+  "repository": { "type": "git", "url": "https://github.com/xtarwall/xwatch.git" },
+  "keywords": ["security", "mcp", "appsec", "code-review", "coding-agents"],
+  "server": {
+    "type": "node",
+    "entry_point": "dist/bin/dh.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/dist/bin/dh.js", "mcp"],
+      "env": { "DH_MCP_ALLOWED_ROOTS": "${user_config.allowed_roots}" }
+    }
+  },
+  "user_config": {
+    "allowed_roots": {
+      "type": "string",
+      "title": "Folders XWatch may scan",
+      "description": "Colon-separated absolute folders that hold your code.",
+      "required": true
+    }
+  },
+  "tools": [
+    { "name": "xtarwall_scan_changes", "description": "Scan staged, unstaged and untracked changes in a local git repo." },
+    { "name": "xtarwall_get_findings", "description": "The last scan's findings, redacted." },
+    { "name": "xtarwall_explain_finding", "description": "What one finding's state means and what to do next." },
+    { "name": "xtarwall_status", "description": "Model mode, budget, candidates, grants and ledger state." }
+  ]
+}
