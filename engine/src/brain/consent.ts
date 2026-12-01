@@ -12,7 +12,7 @@ import { assertOutsideRepos } from "./sent-log.ts";
 
 /** The Brain API Terms version the yes is for. PLACEHOLDER until the page is published: set it to the page's
  *  "Last updated" date. Any change makes every stored yes stale, so XWatch asks again before its next brain call. */
-export const BRAIN_TERMS_VERSION = "2026-12-01-draft";
+export const BRAIN_TERMS_VERSION = "2026-12-01";
 
 /** Part B of legal/BRAIN-API-TERMS.md, word for word (the `>` quote marks and `**` bold markers are layout only). */
 export const CONSENT_TITLE = "Use the free Xtarwall brain?";
