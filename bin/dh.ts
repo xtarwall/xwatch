@@ -7,6 +7,8 @@
  *                       Options: [--host h] [--port p] [--allow-remote]
  *   xwatch scan         One change scan from the command line or CI (the same logic as the MCP scan tool):
  *                       writes SARIF and the PR-comment markdown; exit 1 on a Confirmed finding.
+ *   xwatch check --show-payload [--repo dir]
+ *                       Print exactly what would be sent to the free Xtarwall brain; sends nothing.
  *
  * Config comes from the environment only; XWatch is passive by default (README.md).
  */
@@ -37,9 +39,21 @@ if (cmd === "mcp") {
     cwd: process.cwd(),
   });
   process.exitCode = code;
+} else if (cmd === "check") {
+  // stdout carries only the payload bytes: engine logs go to stderr.
+  const toErr = (...a: unknown[]) => { process.stderr.write(a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ") + "\n"); };
+  console.log = toErr;
+  console.info = toErr;
+  console.debug = toErr;
+  const { runCheck } = await import("../engine/src/cli/check.ts");
+  process.exitCode = await runCheck(process.argv.slice(3), process.env, {
+    stdout: (s) => { process.stdout.write(s); },
+    stderr: (s) => { process.stderr.write(s); },
+    cwd: process.cwd(),
+  });
 } else if (cmd === "a2a") {
   await (await import("../engine/src/a2a/entry.ts")).startA2a(process.argv.slice(3));
 } else {
-  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n       xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]\n(also installed as xtarwall-watch)");
+  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n       xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]\n       xwatch check --show-payload [--repo dir]\n(also installed as xtarwall-watch)");
   process.exit(cmd === "help" || cmd === "--help" ? 0 : 1);
 }

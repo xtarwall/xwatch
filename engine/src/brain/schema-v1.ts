@@ -206,7 +206,7 @@ function orderedSet<T extends string>(list: readonly T[], x: unknown, path: stri
 
 // Characters refused in brain text: C0/C1 controls, line/paragraph separators, zero-width and bidi controls, BOM,
 // and lone surrogates. The text is shown to a person and read by a coding agent; it must not hide anything.
-const BAD_TEXT = /[\u0000-\u001f\u007f-\u009f­؜᠎​-‏ -‮⁠-⁯﻿￹-￻]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+const BAD_TEXT = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 
 function text(x: unknown, path: string, max: number): string {
   if (typeof x !== "string" || x.length === 0 || x.length > max || x.trim() !== x || BAD_TEXT.test(x)) throw new SchemaError("bad_text", path);
