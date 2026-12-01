@@ -11,6 +11,7 @@ import { prepare, matchClose, splitArgs, importsOf, literalAt, lineAt } from "./
 import type { Source } from "./source.ts";
 import type { CoverageEntry, Discovery, FoundRoute } from "./types.ts";
 import type { Method } from "./summary-v1.ts";
+import { LIMITS } from "./summary-v1.ts";
 import { RATE_ANYWHERE, SESSION_GUARD } from "./facts.ts";
 
 void prepare;
@@ -27,6 +28,14 @@ interface PendingRoute {
   ownerKey: string;
   route: Omit<FoundRoute, "segments"> & { path: string[] };
 }
+
+/** mount-prefix expansion bounds: each key's distinct prefixes stop at LIMITS.maxRoutes; one route's extra
+ * mount combinations stop once the whole finder has MAX_EXPANDED routes; the graph walk stops at MAX_MOUNT_STEPS.
+ * Anything cut is listed as mount_unresolved, never dropped silently. */
+const MAX_EXPANDED = LIMITS.maxRoutes * 2;
+const MAX_MOUNT_STEPS = 50_000;
+
+interface PrefixResult { list: string[][] | null; overflow: boolean; cyclic: boolean }
 
 export interface NodeSignals { globalGuard: boolean; globalRateLimit: boolean }
 
@@ -228,17 +237,40 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
     const k = canon(m.targetKey);
     byTarget.set(k, [...(byTarget.get(k) ?? []), m]);
   }
-  const prefixes = (key: string, depth: number, seen: Set<string>): string[][] | null => {
+  // memoized per (key, depth); a result that touched a cycle depends on the walk's stack, so it is not memoized
+  const memo = new Map<string, PrefixResult>();
+  let steps = 0;
+  const prefixes = (key: string, depth: number, stack: Set<string>): PrefixResult => {
     const k = canon(key);
     const ms = byTarget.get(k);
-    if (!ms || ms.length === 0) return kinds.get(k) === "router" ? null : [[]];
-    if (depth > 6 || seen.has(k)) return null;
+    if (!ms || ms.length === 0) return { list: kinds.get(k) === "router" ? null : [[]], overflow: false, cyclic: false };
+    if (depth > 6) return { list: null, overflow: false, cyclic: false };
+    if (stack.has(k)) return { list: null, overflow: false, cyclic: true };
+    const mk = `${depth}|${k}`;
+    const hit = memo.get(mk);
+    if (hit) return hit;
+    if (++steps > MAX_MOUNT_STEPS) return { list: null, overflow: true, cyclic: true };
+    stack.add(k);
     const out: string[][] = [];
+    const seen = new Set<string>();
+    let overflow = false, cyclic = false;
     for (const m of ms) {
-      const up = prefixes(m.ownerKey, depth + 1, new Set([...seen, k]));
-      if (up) for (const u of up) out.push([...u, ...m.prefix]);
+      const up = prefixes(m.ownerKey, depth + 1, stack);
+      overflow ||= up.overflow; cyclic ||= up.cyclic;
+      if (!up.list) continue;
+      for (const u of up.list) {
+        const segs = [...u, ...m.prefix];
+        const id = segs.join("\0");
+        if (seen.has(id)) continue;
+        if (out.length >= LIMITS.maxRoutes) { overflow = true; break; }
+        seen.add(id);
+        out.push(segs);
+      }
     }
-    return out.length ? out : null;
+    stack.delete(k);
+    const r: PrefixResult = { list: out.length ? out : null, overflow, cyclic };
+    if (!cyclic) memo.set(mk, r);
+    return r;
   };
   // app-level .use(): a mounted router is not middleware; anything else may guard or limit every route
   const routeOwners = new Set([...pending.map((p) => canon(p.ownerKey)), ...mounts.map((m) => canon(m.ownerKey))]);
@@ -251,8 +283,14 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
   for (const p of pending) {
     const pre = prefixes(p.ownerKey, 0, new Set());
     const { path, ...rest } = p.route;
-    if (!pre) { uncovered.push({ file: rest.file, line: rest.line, reason: "mount_unresolved", method: rest.method }); continue; }
-    for (const u of pre) found.push({ ...rest, segments: [...u, ...path] });
+    if (!pre.list) { uncovered.push({ file: rest.file, line: rest.line, reason: "mount_unresolved", method: rest.method }); continue; }
+    // the first mount always counts; extra combinations only while the finder is under MAX_EXPANDED
+    let cut = pre.overflow;
+    pre.list.forEach((u, i) => {
+      if (i > 0 && found.length >= MAX_EXPANDED) { cut = true; return; }
+      found.push({ ...rest, segments: [...u, ...path] });
+    });
+    if (cut) uncovered.push({ file: rest.file, line: rest.line, reason: "mount_unresolved", method: rest.method });
   }
   return { found, uncovered, signals };
 }

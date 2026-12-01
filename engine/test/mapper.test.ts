@@ -194,6 +194,28 @@ test("mapper confinement: an indexed file under a parent directory swapped for a
   assert.deepEqual(r.coverage.map((c) => c.reason), ["symlink"]);
 });
 
+test("mapper mounts: combinatorial mount prefixes are deduped, capped and listed, never exploded", () => {
+  // 7 router levels, each mounted under 8 prefixes (twice, to force duplicates): 8^7 ≈ 2M combinations uncapped
+  const lines = ['import express from "express";', "const app = express();"];
+  for (let l = 1; l <= 7; l++) lines.push(`const r${l} = express.Router();`);
+  for (let l = 1; l <= 7; l++) {
+    const owner = l === 1 ? "app" : `r${l - 1}`;
+    for (let k = 0; k < 8; k++) { lines.push(`${owner}.use("/l${l}k${k}", r${l});`); lines.push(`${owner}.use("/l${l}k${k}", r${l});`); }
+  }
+  lines.push('r1.get("/one", (req, res) => res.end());'); // ranked first (earlier line) so the 500-cap keeps it
+  lines.push('r7.get("/leaf", (req, res) => res.end());');
+  const t0 = Date.now();
+  const r = mapFiles([{ path: "package.json", text: JSON.stringify({ dependencies: { express: "4.0.0" } }) }, { path: "src/app.js", text: lines.join("\n") }]);
+  assert.ok(Date.now() - t0 < 5000, `mount expansion took ${Date.now() - t0} ms`);
+  const paths = [...r.handles.values()].map((h) => `${h.method} ${h.path}`);
+  assert.equal(new Set(paths).size, paths.length, "duplicate mount combinations were emitted");
+  assert.ok(r.summary.routes.length <= 500);
+  // r1 sits under 8 distinct prefixes: all 8, each once
+  assert.equal(paths.filter((p) => p.endsWith("/one")).length, 8);
+  assert.ok(r.coverage.some((c) => c.reason === "mount_unresolved"), "the capped leaf route must be listed");
+  assert.equal(r.stats.summarised + r.stats.notUnderstood, r.stats.candidates);
+});
+
 test("mapper ReDoS: a hostile 200 KB line of '():' does not stall the parameter scan", { timeout: 20_000 }, () => {
   const hostile = "():".repeat(70_000);
   // no '=' after the hostile run, so an unbounded `(?::[^=]*)?=>` scans to the end from every '(' (quadratic)
