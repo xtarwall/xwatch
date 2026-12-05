@@ -45,12 +45,14 @@ import { createEngineScanner, type EngineCandidate } from "../github/engine-scan
 import type { ScopeGrant } from "../core/gate.ts";
 import type { Finding } from "../findings/state.ts";
 import { changedFiles, containPath, resolveRepo, RepoRefusal, within, type ResolvedRepo } from "./repo.ts";
+import { PACKAGE_VERSION } from "../version.ts";
 
 /** The Watch product's public name (P2-04; LATEST-BRAINSTORM §5: the product is Xtarwall). Kept in this ONE
  *  constant because the tool names are fixed as `xtarwall_*`; engine/src/brand.ts still carries the engine's
  *  working name and is renamed separately. */
 export const WATCH_NAME = "XWatch";
-export const WATCH_VERSION = "0.1.2";
+/** Read from package.json at runtime (engine/src/version.ts): never a hard-coded string. */
+export const WATCH_VERSION = PACKAGE_VERSION;
 
 /** env variables whose PRESENCE marks "the user brought their own model key" (model/factory.ts). Values are never read out. */
 export { MODEL_KEY_VARS };

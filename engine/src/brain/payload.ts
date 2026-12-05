@@ -15,11 +15,23 @@
  */
 import { randomInt } from "node:crypto";
 import {
-  AUTH_MODELS, AUTH_PROVIDERS, CLIENT_VERSION, DATA_STORES, DEPLOY_HINTS, DEPS, FRAMEWORKS, MAX_FRAMEWORK_MAJOR,
+  AUTH_MODELS, AUTH_PROVIDERS, CLIENT_VERSION, CLIENT_VERSIONS, DATA_STORES, DEPLOY_HINTS, DEPS, FRAMEWORKS, MAX_FRAMEWORK_MAJOR,
   MAX_ROUTES, MAX_SHAPE, MAX_SUMMARY_BYTES, METHODS, SCHEMA_VERSION, TOUCHES,
   serializeRoute, serializeSummary, validateSummary,
   type Dep, type Method, type RouteSummary, type SegmentTag, type Summary, type Touch, type Tristate,
 } from "./schema-v1.ts";
+import { PACKAGE_VERSION } from "../version.ts";
+
+/**
+ * The `client` value on the wire, chosen at runtime from package.json (engine/src/version.ts), never a string here.
+ * The field is a closed list in the shared schema (CLIENT_VERSIONS) and the live brain refuses any value outside its
+ * own copy of that list, which today holds only "0.2.0". So the package version is sent when the list has it, else
+ * the newest version the list accepts (CLIENT_VERSION). Adding a version to CLIENT_VERSIONS (here AND in the brain's
+ * vendored copy, brain first) makes it go out as-is with no other change. engine/test/version.test.ts checks this.
+ */
+export function wireClientVersion(pkgVersion: string = PACKAGE_VERSION, accepted: readonly string[] = CLIENT_VERSIONS): Summary["client"] {
+  return (accepted.includes(pkgVersion) ? pkgVersion : CLIENT_VERSION) as Summary["client"];
+}
 
 /** One route as the mapper found it. Local only: `path`, `file` and `line` never leave the machine. */
 export interface RawRoute {
@@ -226,7 +238,7 @@ export function buildSummary(facts: RawAppFacts, opts: BuildOptions): BuiltSumma
     .sort((a, b) => b.route.touches.length - a.route.touches.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : a.i - b.i));
 
   // Fit under both caps. Handles are at most 5 characters ("r9999"); budget with that, then assign the real ones.
-  const empty: Summary = { v: SCHEMA_VERSION, client: CLIENT_VERSION, repoTag: opts.repoTag, app, routes: [], deps };
+  const empty: Summary = { v: SCHEMA_VERSION, client: wireClientVersion(), repoTag: opts.repoTag, app, routes: [], deps };
   let bytes = new TextEncoder().encode(serializeSummary(empty)).length;
   let keep = 0;
   for (const c of ranked) {

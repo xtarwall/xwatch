@@ -18,11 +18,19 @@
  *                       Steps to add XDefend (free, open-source in-app guard) to this app in observe mode.
  *                       Local only: changes no file, makes no network call.
  *
+ *   xwatch --version | -v
+ *                       Print the installed XWatch version (read from package.json) and exit.
+ *
  * Config comes from the environment only; XWatch is passive by default (README.md).
  */
 import { runBudgetCentsFromEnv } from "../engine/src/economics/budget-args.ts";
 
 const cmd = process.argv[2];
+
+if (cmd === "--version" || cmd === "-v" || cmd === "version") {
+  console.log((await import("../engine/src/version.ts")).PACKAGE_VERSION);
+  process.exit(0);
+}
 
 // The run budget has one source (DH_RUN_BUDGET_CENTS). A bad value refuses to start, before any command runs.
 try {
@@ -93,6 +101,6 @@ if (cmd === "mcp") {
 } else if (cmd === "a2a") {
   await (await import("../engine/src/a2a/entry.ts")).startA2a(process.argv.slice(3));
 } else {
-  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n       xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]\n       xwatch check [--show-payload] [--repo dir]\n       xwatch brain allow | off | status\n       xwatch sent --last\n       xwatch defend [--repo dir]\n(also installed as xtarwall-watch)");
+  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n       xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]\n       xwatch check [--show-payload] [--repo dir]\n       xwatch brain allow | off | status\n       xwatch sent --last\n       xwatch defend [--repo dir]\n       xwatch --version\n(also installed as xtarwall-watch)");
   process.exit(cmd === "help" || cmd === "--help" ? 0 : 1);
 }

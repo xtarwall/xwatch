@@ -17,6 +17,7 @@ import type { Confirmed, Finding } from "../findings/state.ts";
 import { isAlertable } from "../findings/state.ts";
 import { generalize } from "../corpus/corpus.ts";
 import { PRODUCT_NAME, WIRE_PREFIX } from "../brand.ts";
+import { PACKAGE_VERSION } from "../version.ts";
 
 /** Where a confirmed finding lives, for the report. Physical if we can point at
  *  a file+line; otherwise a logical location keyed by the application. */
@@ -149,7 +150,7 @@ export function toSarif(findings: readonly Finding[], opts: SarifOptions = {}): 
           driver: {
             name: "XWatch",
             informationUri: opts.informationUri ?? "https://github.com/xtarwall/xwatch",
-            version: opts.toolVersion ?? "0.1.0",
+            version: opts.toolVersion ?? PACKAGE_VERSION,
             rules: buildRules(confirmed),
           },
         },
