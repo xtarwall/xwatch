@@ -113,7 +113,7 @@ export async function runReport(argv: readonly string[], env: { [k: string]: str
 
   if (isCi(env)) return refuse("refused: this runs in CI. Route names are sent only from a person's own terminal.", false);
   const agent = codingAgentVar(env);
-  if (agent) return refuse(`refused: ${agent} is set, so this looks like a coding agent's shell. The yes or no must be yours.`);
+  if (agent) return refuse("refused: this looks like a coding agent's shell. Only you may answer the yes or no, in your own terminal."); // the variable is not named: that would tell an agent what to unset
   if (!io.isTTY || !io.prompt) return refuse("refused: this needs you at an interactive terminal, to answer yes or no yourself.");
 
   const rec = await readReportRecord(home, id);
