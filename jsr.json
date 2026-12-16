@@ -1,6 +1,6 @@
 {
   "name": "@xtarwall/xwatch",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "license": "AGPL-3.0-only",
   "exports": {
     ".": "./bin/dh.ts"

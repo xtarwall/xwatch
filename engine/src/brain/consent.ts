@@ -10,14 +10,17 @@ import { join } from "node:path";
 import { ensurePrivateDir, writeFileAtomic } from "../util/safe-write.ts";
 import { assertOutsideRepos } from "./sent-log.ts";
 
-/** The Brain API Terms version the yes is for. PLACEHOLDER until the page is published: set it to the page's
- *  "Last updated" date. Any change makes every stored yes stale, so XWatch asks again before its next brain call. */
-export const BRAIN_TERMS_VERSION = "2026-12-01";
+/** The Brain API Terms version the yes is for. PLACEHOLDER for XWatch 0.3.0 (report links, legal B7/R5): REL-1 sets
+ *  it to the "Last updated" date of the Brain Terms page when that page is published. Any change makes every stored
+ *  yes stale, so XWatch asks again before its next brain call (0.2.x yeses were for "2026-12-01"). */
+export const BRAIN_TERMS_VERSION = "2026-12-16";
 
-/** Part B of legal/BRAIN-API-TERMS.md, word for word (the `>` quote marks and `**` bold markers are layout only). */
+/** Part B of legal/BRAIN-API-TERMS.md plus the 0.3.0 F6 line, word for word (the `>` quote marks and `**` bold markers are layout only). */
 export const CONSENT_TITLE = "Use the free Xtarwall brain?";
 export const CONSENT_LINES = [
   "XWatch will send a coded summary of this app: no code, no file names, no route names. It also sends a random install id and a repository tag that cannot identify the repository. We keep a fingerprint of the summary for 7 days to stop abuse. The brain uses no AI model.",
+  // legal F6 (approved 16 Dec 2026), word for word: new in 0.3.0
+  "New in this version: the brain keeps each check's results for 7 days behind a private report link, so that you can get the full report by email if you ask. Anyone with the link can open it. A normal check still sends only the coded summary. Real route names leave your machine only if you ask for the full report by email, and only for that report. Brain Terms: xtarwall.com/brain-terms/",
   "See exactly what would be sent: `xwatch check --show-payload`. Take it back at any time: `xwatch brain off`.",
   "By allowing it, you agree to the Brain API Terms (xtarwall.com/brain-terms/) and you have read section 3.2A of the Privacy Policy (xtarwall.com/privacy/).",
 ] as const;
