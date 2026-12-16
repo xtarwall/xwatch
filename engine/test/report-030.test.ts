@@ -19,7 +19,8 @@ import { CONSENT_LINES, BRAIN_TERMS_VERSION } from "../src/brain/consent.ts";
 import { kidFor, type FetchLike } from "../src/brain/client.ts";
 import { buildSummary, type RawAppFacts } from "../src/brain/payload.ts";
 import { responseSigningBytes, REPORT_ID_RE } from "../src/brain/schema-v1.ts";
-import { F7_LINE, isPlainPath, readReportRecord, reportLinkDecision, writeReportRecord } from "../src/report/link.ts";
+import { F7_LINE, isPlainPath, pruneReportRecords, readReportRecord, reportLinkDecision, writeReportRecord } from "../src/report/link.ts";
+import { codingAgentVar, isCi } from "../src/report/ci.ts";
 import { runReport, signUpload, uploadBody, uploadSigMessage, INFO_PATH, ROUTES_PATH } from "../src/report/send.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
@@ -138,6 +139,90 @@ test("K7 / R2: report 0 on public or unknown GitHub Actions, other CI without op
   assert.ok(buildSummary(FACTS, { repoTag: "0".repeat(32) }).body.endsWith(',"report":0}'), "default 0: nothing kept unless decided");
 });
 
+test("isCi fails closed: any CI vendor variable, CI=off/no count; only empty, 0 and false do not", () => {
+  assert.equal(isCi({}), false);
+  for (const v of ["", "0", "false", "FALSE", " 0 "]) assert.equal(isCi({ CI: v }), false, `CI=${JSON.stringify(v)}`);
+  for (const v of ["1", "true", "off", "no", "yes"]) assert.equal(isCi({ CI: v }), true, `CI=${v}`);
+  for (const k of ["JENKINS_URL", "TF_BUILD", "TEAMCITY_VERSION", "CODEBUILD_BUILD_ID", "BUILDKITE", "GITLAB_CI", "BUILD_ID", "VERCEL", "NETLIFY"]) assert.equal(isCi({ [k]: "True" }), true, k);
+  assert.equal(codingAgentVar({}), null);
+  assert.equal(codingAgentVar({ CLAUDECODE: "1" }), "CLAUDECODE");
+  assert.equal(codingAgentVar({ CLAUDE_CODE_ENTRYPOINT: "cli" }), "CLAUDE_CODE_ENTRYPOINT");
+  assert.equal(codingAgentVar({ CURSOR_TRACE_ID: "abc" }), "CURSOR_TRACE_ID");
+  assert.equal(codingAgentVar({ GEMINI_CLI: "1" }), "GEMINI_CLI");
+  assert.equal(codingAgentVar({ CLINE_ACTIVE: "true" }), "CLINE_ACTIVE");
+  // a person's terminal: IDE-companion and config variables do not count
+  assert.equal(codingAgentVar({ GEMINI_CLI_IDE_SERVER_PORT: "1234", CLAUDE_CODE_SSE_PORT: "1", CLAUDE_CONFIG_DIR: "/x", CODEX_HOME: "/x", TERM: "xterm-256color", VSCODE_INJECTION: "1" }), null);
+});
+
+test("K7 / R2 fix round: CI without CI=, CI=off, and the CLI terminal backstop", async () => {
+  const ev = join(tmp, `ev${++n}.json`); writeFileSync(ev, JSON.stringify({ repository: { private: false } }));
+  const priv = join(tmp, `ev${++n}.json`); writeFileSync(priv, JSON.stringify({ repository: { private: true } }));
+  assert.equal((await reportLinkDecision({ JENKINS_URL: "https://ci.example.invalid/" })).report, 0, "Jenkins sets no CI");
+  assert.equal((await reportLinkDecision({ TF_BUILD: "True" })).report, 0, "Azure Pipelines sets no CI");
+  const off = await reportLinkDecision({ CI: "off" });
+  assert.deepEqual([off.report, off.ci], [0, true], "CI=off is CI here, as in report send");
+  assert.equal((await reportLinkDecision({ TF_BUILD: "True", XWATCH_REPORT_LINK: "1" })).report, 1);
+  // the CLI backstop (stdout not a terminal): only XWATCH_REPORT_LINK=1 lifts it, and never a public GHA run's 0
+  const nt = await reportLinkDecision({}, { cliStdoutIsTTY: false });
+  assert.equal(nt.report, 0);
+  assert.match(nt.why!, /^No report link: this output is not going to a terminal/);
+  assert.equal((await reportLinkDecision({}, { cliStdoutIsTTY: true })).report, 1);
+  assert.equal((await reportLinkDecision({ XWATCH_REPORT_LINK: "1" }, { cliStdoutIsTTY: false })).report, 1);
+  assert.equal((await reportLinkDecision({ GITHUB_ACTIONS: "true", GITHUB_EVENT_PATH: ev, XWATCH_REPORT_LINK: "1" }, { cliStdoutIsTTY: false })).report, 0);
+  assert.equal((await reportLinkDecision({ GITHUB_ACTIONS: "true", GITHUB_EVENT_PATH: priv }, { cliStdoutIsTTY: false })).report, 0, "private GHA through the CLI needs =1");
+  assert.equal((await reportLinkDecision({ GITHUB_ACTIONS: "true", GITHUB_EVENT_PATH: priv, XWATCH_REPORT_LINK: "1" }, { cliStdoutIsTTY: false })).report, 1);
+  assert.equal((await reportLinkDecision({ GITHUB_ACTIONS: "true", GITHUB_EVENT_PATH: priv })).report, 1, "the MCP path has no terminal rule");
+});
+
+test("CLI xwatch check: stdout not a terminal sends report 0 with the why line; a terminal (or =1) gets the link", async () => {
+  for (const [isTTY, extra, want] of [[false, {}, 0], [undefined, {}, 0], [true, {}, 1], [false, { XWATCH_REPORT_LINK: "1" }, 1]] as const) {
+    const h = home(), r = repo();
+    await writeConsent(h, "allowed");
+    const net = fakeNet();
+    const out: string[] = [];
+    const io = { stdout: (s: string) => out.push(s), stderr: () => {}, cwd: r, ...(isTTY === undefined ? {} : { isTTY }) };
+    assert.equal(await runCheck([], { XWATCH_HOME: h, ...extra }, io, { mapper: mapper(), fetch: net.fetch, endpoint: net.endpoint, powBits: 4 }), 0);
+    assert.equal(net.state.lastSummary.report, want, `isTTY=${isTTY} ${JSON.stringify(extra)}`);
+    const text = out.join("");
+    if (want === 0) {
+      assert.ok(!text.includes("xtarwall.com/r/"));
+      assert.match(text, /No report link: this output is not going to a terminal/);
+      assert.ok(!existsSync(join(h, "reports")));
+    } else assert.ok(text.includes(`xtarwall.com/r/${net.state.reportId}`));
+    // --show-payload shows the value this same invocation would send
+    const p: string[] = [];
+    await runCheck(["--show-payload"], { XWATCH_HOME: h, ...extra }, { ...io, stdout: (s: string) => p.push(s) }, { mapper: mapper() });
+    assert.ok(p.join("").endsWith(`,"report":${want}}`));
+  }
+});
+
+test("a CI check (private GitHub Actions) prints the link but keeps no local route map", async () => {
+  const priv = join(tmp, `ev${++n}.json`); writeFileSync(priv, JSON.stringify({ repository: { private: true } }));
+  const { h, net, res, text } = await checked({ env: { GITHUB_ACTIONS: "true", CI: "true", GITHUB_EVENT_PATH: priv } });
+  assert.equal(net.state.lastSummary.report, 1);
+  assert.ok(res.report && text.includes(`xtarwall.com/r/${net.state.reportId}`));
+  assert.ok(!existsSync(join(h, "reports", `${net.state.reportId}.json`)));
+  assert.ok(!existsSync(join(h, "reports")) || readdirSync(join(h, "reports")).length === 0);
+});
+
+test("sent/ route-name copies live exactly as long as their report record", async () => {
+  const h = home();
+  const now = Date.now(), sec = Math.floor(now / 1000);
+  const liveId = "L".repeat(22), oldId = "O".repeat(22), goneId = "G".repeat(22);
+  await writeReportRecord(h, { v: 1, id: liveId, expires: sec + 3600, ci: false, routes: { r1: P1 } });
+  await writeReportRecord(h, { v: 1, id: oldId, expires: sec - 10, ci: false, routes: { r1: P1 } });
+  const sent = join(h, "sent"); mkdirSync(sent, { recursive: true, mode: 0o700 });
+  const stamp = "2026-12-16T10-00-00-000Z";
+  const names = [`${stamp}-${liveId}-routes.json`, `${stamp}-${oldId}-routes.json`, `${stamp}-${goneId}-routes.json`, `${stamp}-abcdef12.json`, "notes.txt"];
+  for (const f of names) writeFileSync(join(sent, f), "{}", { mode: 0o600 });
+  await pruneReportRecords(h, now);
+  assert.deepEqual(readdirSync(sent).sort(), [`${stamp}-${liveId}-routes.json`, `${stamp}-abcdef12.json`, "notes.txt"].sort(), "only copies whose record is gone or expired are deleted; other files are left alone");
+  assert.ok(!existsSync(join(h, "reports", `${oldId}.json`)));
+  // once the live report expires too, its copy goes with it
+  await pruneReportRecords(h, now + 2 * 3600 * 1000);
+  assert.ok(!readdirSync(sent).some((f) => f.endsWith("-routes.json")));
+});
+
 test("top-only answer: counts + the top weak spot + the F7 link (no #, no route path); the map is kept locally (0600)", async () => {
   const { h, net, res, text } = await checked();
   assert.equal(net.state.lastSummary.report, 1);
@@ -198,7 +283,7 @@ test("an expired local record is deleted on the next check", async () => {
   assert.ok(!existsSync(join(h, "reports", `${"E".repeat(22)}.json`)));
 });
 
-test("report send: N, y, CI, no TTY, no record and expired; only the one upload after y carries route paths", async () => {
+test("report send: N, y, CI, coding agent, no TTY, no record and expired; only N sends a no; only the one upload after y carries route paths", async () => {
   const { h, net } = await checked();
   const id = net.state.reportId, token = randomBytes(16).toString("base64url");
   const env = { XWATCH_HOME: h };
@@ -242,36 +327,47 @@ test("report send: N, y, CI, no TTY, no record and expired; only the one upload 
   assert.ok(await webcrypto.subtle.verify({ name: "Ed25519" }, key, Buffer.from(up[0]!.headers["x-xw-sig"]!, "base64url"), new TextEncoder().encode(line)));
   assert.ok(!("origin" in up[0]!.headers));
 
-  // the refusals never call info, never ask, and send only decision "no"
-  const refusals: [Record<string, string>, boolean, string, string | undefined][] = [
-    [{ ...env, CI: "1" }, true, id, "ci"],
-    [env, false, id, "no-tty"],
-    [env, true, "N".repeat(22), undefined],
+  // the refusals never call info, never ask and send NOTHING (the token stays usable; 16 Dec 2026 XW-1 fix round)
+  const refusals: [Record<string, string>, boolean, string, RegExp][] = [
+    [{ ...env, CI: "1" }, true, id, /runs in CI/],
+    [{ ...env, CI: "off" }, true, id, /runs in CI/],
+    [{ ...env, JENKINS_URL: "https://ci.example.invalid/" }, true, id, /runs in CI/],
+    [{ ...env, CLAUDECODE: "1" }, true, id, /CLAUDECODE is set/],
+    [{ ...env, CODEX_SANDBOX: "seatbelt" }, true, id, /CODEX_SANDBOX is set/],
+    [{ ...env, AIDER_MODEL: "x" }, true, id, /AIDER_MODEL is set/],
+    [{ ...env, TERM: "dumb" }, true, id, /TERM=dumb is set/],
+    [env, false, id, /interactive terminal/],
+    [env, true, "N".repeat(22), /no record of that report/],
   ];
-  for (const [e, isTTY, rid, reason] of refusals) {
-    const m = net.reqs.length; const asked: string[] = [];
-    const code = await runReport(["send", rid, token], e, { stdout: () => {}, stderr: () => {}, isTTY, prompt: isTTY ? async (q) => { asked.push(q); return "y"; } : undefined }, seams);
+  for (const [e, isTTY, rid, line] of refusals) {
+    const m = net.reqs.length; const asked: string[] = []; const err: string[] = [];
+    const code = await runReport(["send", rid, token], e, { stdout: () => {}, stderr: (s) => err.push(s), isTTY, prompt: isTTY ? async (q) => { asked.push(q); return "y"; } : undefined }, seams);
     assert.equal(code, 1);
-    const got = net.reqs.slice(m);
     assert.equal(asked.length, 0);
-    assert.deepEqual(got.map((q) => new URL(q.url).pathname), [ROUTES_PATH]);
-    assert.deepEqual(JSON.parse(got[0]!.body), reason ? { reportId: rid, token, decision: "no", reason } : { reportId: rid, token, decision: "no" });
+    assert.equal(net.reqs.length - m, 0, `no request at all (${line})`);
+    assert.match(err.join(""), line);
+    assert.match(err.join(""), /Nothing was sent\./);
   }
-  // expired: refused with reason "expired" and the record deleted
+  // end of input at the prompt is no answer: info was asked, but no "no" is sent
+  {
+    const m = net.reqs.length; t = tty(null);
+    assert.equal(await runReport(["send", id, token], env, t.io, seams), 1);
+    assert.deepEqual(net.reqs.slice(m).map((q) => new URL(q.url).pathname), [INFO_PATH]);
+  }
+  // expired: refused locally, nothing sent, the record deleted
   const old = "X".repeat(22);
   await writeReportRecord(h, { v: 1, id: old, expires: Math.floor(Date.now() / 1000) + 5, ci: false, routes: { r1: P1 } });
   const m = net.reqs.length; t = tty("y");
   assert.equal(await runReport(["send", old, token], env, t.io, { ...seams, now: () => Date.now() + 60_000 }), 1);
   assert.equal(t.asked.length, 0);
-  assert.deepEqual(JSON.parse(net.reqs.slice(m)[0]!.body), { reportId: old, token, decision: "no", reason: "expired" });
-  assert.equal(net.reqs.length - m, 1);
+  assert.equal(net.reqs.length - m, 0);
   assert.ok(!existsSync(join(h, "reports", `${old}.json`)));
-  // a CI-flagged record is refused too
+  // a CI-flagged record (written by an older build) is refused locally too
   const ciRec = "C".repeat(22);
   await writeReportRecord(h, { v: 1, id: ciRec, expires: Math.floor(Date.now() / 1000) + 3600, ci: true, routes: { r1: P1 } });
   const m2 = net.reqs.length; t = tty("y");
   assert.equal(await runReport(["send", ciRec, token], env, t.io, seams), 1);
-  assert.deepEqual(JSON.parse(net.reqs.slice(m2)[0]!.body).reason, "ci");
+  assert.equal(net.reqs.length - m2, 0);
   assert.equal(t.asked.length, 0);
 
   // over the whole session: no request carries a route path except the single upload after y

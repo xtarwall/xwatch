@@ -38,6 +38,8 @@ export interface AppCheckDeps {
   powBits?: number;
   /** One-line notices for the human (e.g. "setting up your free brain key…"); stderr or the MCP log, never stdout. */
   onNotice?: (line: string) => void;
+  /** CLI `xwatch check` only: whether stdout is a terminal (the report-link backstop). Absent on the MCP path. */
+  cliStdoutIsTTY?: boolean;
 }
 
 /** A route a local code check flagged (mapper `localChecks`): read from code on this machine, never sent. */
@@ -65,7 +67,7 @@ export interface AppCheckResult {
   counts?: { critical: number; high: number; medium: number; low: number } | null;
   /** The private report (K1): its link (no fragment, no route names) and when it is deleted (Unix seconds). */
   report?: { id: string; url: string; expires: number } | null;
-  /** One line saying why there is no report link (CI, XWATCH_REPORT_LINK=0), when the brain was used. */
+  /** One line saying why there is no report link (CI, no terminal, XWATCH_REPORT_LINK=0), when the brain was used. */
   reportNote?: string | null;
 }
 
@@ -181,7 +183,7 @@ export async function runAppCheck(repoTop: string, deps: AppCheckDeps): Promise<
   const tag = repoTagFor(install.secret, await rootCommit(repoTop));
   const mapper = deps.mapper ?? createAppMapper();
   const facts = await mapper.map(repoTop);
-  const link = await reportLinkDecision(deps.env); // K7 / R2
+  const link = await reportLinkDecision(deps.env, { cliStdoutIsTTY: deps.cliStdoutIsTTY }); // K7 / R2 (+ the CLI terminal backstop)
   const built = buildSummary(facts, { repoTag: tag, report: link.report });
 
   // Coverage: the mapper's not-understood list (minus its own cap entries: buildSummary applies the caps and lists
@@ -254,10 +256,13 @@ export async function runAppCheck(repoTop: string, deps: AppCheckDeps): Promise<
           for (const f of local) counts[f.sev]++;
           const ref = res.answer.report;
           if (ref && link.report === 1 && ref.expires * 1000 > (deps.now ?? Date.now)()) {
-            // the label → route map stays on this machine, for `xwatch report send` only
-            const routes: Record<string, string> = {};
-            for (const [h, t] of built.handles) routes[h] = t.path;
-            await writeReportRecord(home, { v: 1, id: ref.id, expires: ref.expires, ci: link.ci, routes }, repoTop);
+            // the label → route map stays on this machine, for `xwatch report send` only. Never in CI: `report send`
+            // refuses a CI report anyway, and a persistent runner would keep every route path for later jobs to read.
+            if (!link.ci) {
+              const routes: Record<string, string> = {};
+              for (const [h, t] of built.handles) routes[h] = t.path;
+              await writeReportRecord(home, { v: 1, id: ref.id, expires: ref.expires, ci: false, routes }, repoTop);
+            }
             report = { id: ref.id, url: reportUrl(ref.id), expires: ref.expires };
           }
         }

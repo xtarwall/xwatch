@@ -69,6 +69,7 @@ if (cmd === "mcp") {
     stdout: (s) => { process.stdout.write(s); },
     stderr: (s) => { process.stderr.write(s); },
     cwd: process.cwd(),
+    isTTY: !!process.stdout.isTTY, // no terminal (a build log, a pipe): no report link unless XWATCH_REPORT_LINK=1
   });
 } else if (cmd === "defend") {
   const toErr = (...a: unknown[]) => { process.stderr.write(a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ") + "\n"); };

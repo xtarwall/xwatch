@@ -2,16 +2,19 @@
  * `xwatch report send <id> <token>` (BUILD-PLAN K1b, legal R3, F1, B4 8A.2): the ONE way real route names leave this
  * machine, and only for one report, after the person's y/N yes on the machine that ran the check.
  *
- *   1. Refuse, with one plain line, and send only {decision:"no"} when: `CI` or `GITHUB_ACTIONS` is set, stdin or
- *      stdout is not a terminal, there is no local record for <id> (not the machine that ran the check), the record is
- *      past its 7-day expiry (the record is then deleted), or the check behind it ran in CI. These cases never call
- *      `info` and never ask.
+ *   1. Refuse, with one plain line, and contact NO server (the one-time token stays usable from the person's own
+ *      terminal; REVIEW-XW1 finding 5, "16 Dec 2026 XW-1 fix round") when: this is a CI run (ci.ts isCi, fail closed),
+ *      a coding agent's shell variable is set (ci.ts codingAgentVar; an agent can fake a terminal), stdin or stdout is
+ *      not a terminal, there is no local record for <id> (not the machine that ran the check), the record is past its
+ *      7-day expiry (the record is then deleted), or the check behind it ran in CI. These cases never call `info`,
+ *      never ask, never send. With no answer the email goes out with coded labels after 30 minutes (Q-C).
  *   2. Otherwise ask the leads Worker (`POST /api/lead/report/routes/info`) for the destination address and the coded
  *      labels with a weak spot; build the upload from the local record (those labels only, the path only, never the
  *      method, file or line); print it byte for byte; ask "Send the real route names for this report to <to>? (y/N)".
  *   3. y / yes: write the exact bytes to <xwatch home>/sent/<UTC time>-<id>-routes.json (0600), sign them with the
  *      install key that ran the check (Ed25519 over "xwatch-report-upload-v1\n" + id + "\n" + ts + "\n" +
- *      sha256hex(bytes)), and POST the same bytes. Anything else: POST {decision:"no", reason:"declined"}.
+ *      sha256hex(bytes)), and POST the same bytes. Any other answer (Enter alone is the default N): POST
+ *      {decision:"no", reason:"declined"}, the only "no" ever sent. End of input (no answer at all) sends nothing.
  *
  * Never retried, never sent on a later check, no polling. No coding-agent tool can run this: the y/N is the person's.
  */
@@ -23,6 +26,7 @@ import { readInstall, signWithInstall, type InstallIdentity } from "../brain/ide
 import { REPORT_ID_RE } from "../brain/schema-v1.ts";
 import type { FetchLike } from "../brain/client.ts";
 import { LABEL_RE, deleteReportRecord, isPlainPath, pruneReportRecords, readReportRecord } from "./link.ts";
+import { codingAgentVar, isCi } from "./ci.ts";
 
 export const REPORT_USAGE = "usage: xwatch report send <report id> <token>";
 /** The leads Worker on xtarwall.com (K1b). Fixed: no environment variable can point the upload elsewhere. */
@@ -39,7 +43,8 @@ const MAX_LABELS = 500;
 /** An address to show in the prompt: printable ASCII, one @, a dot in the domain, at most 254 characters. */
 const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 
-export type NoReason = "declined" | "ci" | "no-tty" | "expired";
+/** K1b's reasons. Since the "16 Dec 2026 XW-1 fix round" only "declined" is ever sent: every other refusal is local. */
+export type NoReason = "declined";
 
 export interface ReportIo {
   stdout: (s: string) => void;
@@ -91,34 +96,34 @@ export async function runReport(argv: readonly string[], env: { [k: string]: str
   let home: string;
   try { home = xwatchHome(env, seams.homedir); } catch (e) { say(String(e instanceof Error ? e.message : e)); return 2; }
 
-  /** decision "no": tells the leads Worker to send the email with coded labels now. Never names a route. */
-  const sendNo = async (reason: NoReason | null): Promise<void> => {
-    const body = JSON.stringify(reason ? { reportId: id, token, decision: "no", reason } : { reportId: id, token, decision: "no" });
-    const r = await post(net, ROUTES_PATH, body);
+  /** decision "no" after the person's own N: tells the leads Worker to send the email with coded labels now. */
+  const sendNo = async (reason: NoReason): Promise<void> => {
+    const r = await post(net, ROUTES_PATH, JSON.stringify({ reportId: id, token, decision: "no", reason }));
     if (!r) say("could not reach xtarwall.com; the email will still go out with coded labels.");
     else if (r.status !== 200) say("xtarwall.com did not accept this (the token may be used or expired); the email goes out with coded labels.");
   };
-  const refuse = async (line: string, reason: NoReason | null): Promise<number> => {
+  /** A refusal: nothing is sent anywhere, so the token still works from the person's own terminal. */
+  const refuse = (line: string, retry = true): number => {
     say(line);
-    await sendNo(reason);
-    say("No route names were sent. Your email shows coded labels, such as r17.");
+    say(retry
+      ? "Nothing was sent. To send the route names, run the same command yourself in your own terminal on the machine that ran the check, within 30 minutes of asking for the email; otherwise the email goes out with coded labels, such as r17."
+      : "Nothing was sent. The email goes out with coded labels, such as r17.");
     return 1;
   };
 
-  const ci = (/\S/.test(env.CI ?? "") && !/^(0|false)$/i.test((env.CI ?? "").trim())) || /\S/.test(env.GITHUB_ACTIONS ?? "");
-  if (ci) return refuse("refused: this runs in CI. Route names are sent only from a person's own terminal.", "ci");
-  if (!io.isTTY || !io.prompt) return refuse("refused: this needs you at an interactive terminal, to answer yes or no yourself.", "no-tty");
+  if (isCi(env)) return refuse("refused: this runs in CI. Route names are sent only from a person's own terminal.", false);
+  const agent = codingAgentVar(env);
+  if (agent) return refuse(`refused: ${agent} is set, so this looks like a coding agent's shell. The yes or no must be yours.`);
+  if (!io.isTTY || !io.prompt) return refuse("refused: this needs you at an interactive terminal, to answer yes or no yourself.");
 
   const rec = await readReportRecord(home, id);
   await pruneReportRecords(home, now()).catch(() => 0); // the other records past their expiry (this one is judged below)
-  if (!rec) {
-    return refuse("refused: this machine has no record of that report. Run this on the machine that ran the check, within 7 days of it.", null);
-  }
+  if (!rec) return refuse("refused: this machine has no record of that report.");
   if (rec.expires * 1000 <= now()) {
     await deleteReportRecord(home, id);
-    return refuse("refused: that report is past its 7 days and was deleted here.", "expired");
+    return refuse("refused: that report is past its 7 days and was deleted here.", false);
   }
-  if (rec.ci) return refuse("refused: the check behind that report ran in CI.", "ci");
+  if (rec.ci) return refuse("refused: the check behind that report ran in CI.", false);
 
   let install: InstallIdentity;
   try {
@@ -153,7 +158,9 @@ export async function runReport(argv: readonly string[], env: { [k: string]: str
   const body = uploadBody(id, token, routes);
   io.stdout(`This is exactly what XWatch would send to ${net.origin}${ROUTES_PATH} (${Buffer.byteLength(body, "utf8")} bytes):\n${body}\n`);
   if (left.length) io.stdout(`Left out (shown as coded labels in the email): ${left.join(", ")}\n`);
-  const a = ((await io.prompt(`Send the real route names for this report to ${info.to}? (y/N) `)) ?? "").trim().toLowerCase();
+  const raw = await io.prompt(`Send the real route names for this report to ${info.to}? (y/N) `);
+  if (raw === null) return refuse("no answer was read (end of input).");
+  const a = raw.trim().toLowerCase();
   if (a !== "y" && a !== "yes") {
     await sendNo("declined");
     say("not sent. Your email shows coded labels.");

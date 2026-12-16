@@ -60,6 +60,8 @@ export interface CheckIo {
   stdout: (s: string) => void;
   stderr: (s: string) => void;
   cwd: string;
+  /** whether stdout is a terminal; absent counts as not (no report link unless XWATCH_REPORT_LINK=1) */
+  isTTY?: boolean;
 }
 
 export interface CheckSeams {
@@ -85,7 +87,7 @@ export async function runCheck(argv: readonly string[], env: { [k: string]: stri
     if (within(repo.top, resolve(home))) throw new RepoRefusal("bad_output", "the xwatch home must be outside the scanned repo (set XWATCH_HOME)");
     await assertOutsideRepos(home, repo.top); // before anything is created there
     if (!args.showPayload) {
-      const deps: AppCheckDeps = { env, homedir: seams.homedir, mapper: seams.mapper as AppCheckDeps["mapper"], fetch: seams.fetch, endpoint: seams.endpoint, now: seams.now, powBits: seams.powBits, onNotice: (l: string) => io.stderr(`xwatch check: ${l}\n`) };
+      const deps: AppCheckDeps = { env, homedir: seams.homedir, mapper: seams.mapper as AppCheckDeps["mapper"], fetch: seams.fetch, endpoint: seams.endpoint, now: seams.now, powBits: seams.powBits, onNotice: (l: string) => io.stderr(`xwatch check: ${l}\n`), cliStdoutIsTTY: io.isTTY === true };
       const r = await runAppCheck(repo.top, deps); // the CLI cannot ask in a coding tool: the report says how to allow
       io.stdout(renderReport(r, PLAIN));
       return 0;
@@ -93,7 +95,7 @@ export async function runCheck(argv: readonly string[], env: { [k: string]: stri
     const install = await loadOrCreateInstall(home);
     const tag = repoTagFor(install.secret, await rootCommit(repo.top));
     const facts = await (seams.mapper ?? createAppMapper()).map(repo.top);
-    const link = await reportLinkDecision(env); // the same K7 value a real check would send
+    const link = await reportLinkDecision(env, { cliStdoutIsTTY: io.isTTY === true }); // the same K7 value `xwatch check` would send here
     const built = buildSummary(facts, { repoTag: tag, report: link.report });
     io.stdout(built.body);
     if (link.why) io.stderr(`\nxwatch check: ${link.why}`);
