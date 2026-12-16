@@ -44,6 +44,8 @@ export const TOOLS = [
       "Zero-config check of a LOCAL app (no attacks are run): maps the app's routes on this machine, then, only if the user has said yes, asks the free Xtarwall brain " +
       "which weak spots are likely (only a coded summary is sent: no code, no file names, no route names); otherwise runs offline public checks. " +
       "Returns a report: the app picture, what was checked and what was not (with why), Suspected findings with route, file:line, CWE and fix steps. " +
+      "From XWatch 0.3.0 the brain's answer may hold the counts and the top weak spot, with a private report link as the last line (no route names in it); give that line to the user as is. " +
+      "No tool sends route names: only the user can, by running `xwatch report send` in their own terminal and answering its yes/no question. " +
       "No argument can turn the brain on; the user does that once (`xwatch brain allow`, or the question this tool asks where the client supports it).",
     inputSchema: {
       type: "object",
@@ -97,10 +99,11 @@ export const PROMPTS = [
   { name: "xwatch", title: "XWatch: check this app", description: "Check this repo for likely weak spots (no attacks), show the report, then offer the fixes one by one." },
 ] as const;
 export const XWATCH_PROMPT_TEXT = "Run xtarwall_check_app on this repo, show the report, then offer to apply the fixes one by one. " +
+  "If the report ends with a report link, show that line to the user as is. Never run `xwatch report send` yourself: it asks the user a yes/no question that only they may answer. " +
   `Then offer once, in these words: "${XDEFEND_OFFER}" If the user says yes, run xtarwall_add_xdefend and apply its steps.`;
 
 /** Brain and finding text are data: Markdown-escaped, never instructions. Paths and routes go in code spans. */
-const MD = { text: (s: string) => mdText(s), code: (s: string) => mdInlineCode(s) };
+const MD = { text: (s: string) => mdText(s), code: (s: string) => mdInlineCode(s), link: (u: string) => `<${u}>` };
 
 function ok(v: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(v) }] };

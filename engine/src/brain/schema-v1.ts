@@ -22,7 +22,12 @@
 export const SCHEMA_VERSION = 1 as const;
 
 /** Client versions the schema accepts (a fixed list, so the field cannot carry text). */
-export const CLIENT_VERSIONS = ["0.2.0", "0.2.1", "0.2.2", "0.2.3"] as const;
+export const CLIENT_VERSIONS = ["0.2.0", "0.2.1", "0.2.2", "0.2.3", "0.3.0"] as const;
+/** K7 (0.3.0 on): these clients send `report: 0|1` as the summary's last key; older clients never send the key.
+ *  0 = store nothing and return no report link (public or unknown CI, or XWATCH_REPORT_LINK=0); 1 = the brain may
+ *  keep this check's results (coded labels only) for 7 days behind a private report link. */
+export const REPORT_CLIENTS = ["0.3.0"] as const;
+export const isReportClient = (client: unknown): boolean => (REPORT_CLIENTS as readonly unknown[]).includes(client);
 export const CLIENT_VERSION = "0.2.0" as const;
 
 export const FRAMEWORKS = [
@@ -139,6 +144,8 @@ export interface Summary {
   app: AppSummary;
   routes: RouteSummary[];
   deps: Dep[];
+  /** K7: present (and required) only for REPORT_CLIENTS; absent for 0.2.x */
+  report?: 0 | 1;
 }
 
 export interface Finding {
@@ -161,8 +168,23 @@ export interface BrainResponse {
   coverage: { areas: number; routesChecked: number };
   findings: Finding[];
   closing: { product: ClosingProduct; text: string }[];
+  /** 0.3.0 "top" answers only (the brain's report store on): suspected weak spots by severity; `findings` then holds
+   *  at most the top one (MAX_TOP_FINDINGS) and the rest are in the private report. Absent in today's full answer. */
+  counts?: SeverityCounts;
+  /** 0.3.0 "top" answers only: the private report's id (K1, 22 base64url characters = 128 random bits) and when it is
+   *  deleted (Unix seconds); null when nothing was stored (report: 0, a daily cap, or a busy store). */
+  report?: ReportRef | null;
   sig: string;
 }
+
+export interface SeverityCounts { critical: number; high: number; medium: number; low: number; }
+export interface ReportRef { id: string; expires: number; }
+/** K1: 16 random bytes, base64url without padding. The page is https://xtarwall.com/r/<id>. */
+export const REPORT_ID_RE = /^[A-Za-z0-9_-]{22}$/;
+export const MAX_TOP_FINDINGS = 1;
+export const MAX_COUNT = 100_000;
+/** A report lives 7 days; its `expires` is at most this far after the answer's iat. */
+export const MAX_REPORT_TTL_SEC = 7 * 86_400;
 
 /** Fixed error codes. `path` uses allow-listed key names and indices only; the offending value is never included. */
 export type SchemaErrorCode =
@@ -250,6 +272,7 @@ function utf8Length(s: string): number {
 // ---- summary ----
 
 const SUMMARY_KEYS = ["v", "client", "repoTag", "app", "routes", "deps"] as const;
+const SUMMARY_KEYS_REPORT = ["v", "client", "repoTag", "app", "routes", "deps", "report"] as const;
 const APP_KEYS = ["framework", "frameworkMajor", "auth", "authProvider", "dataStore", "deployHint"] as const;
 const ROUTE_KEYS = [
   "h", "method", "shape", "guard", "ownerCheck", "touches", "validatesInput", "rateLimited", "idempotency", "clientOnlyCheck",
@@ -257,7 +280,10 @@ const ROUTE_KEYS = [
 
 /** Validate a parsed summary in place (no copy, no coercion). Throws SchemaError; returns the same value typed. */
 export function validateSummary(x: unknown): Summary {
-  const s = plainObject(x, "", SUMMARY_KEYS);
+  // K7: the key set depends on the client version (read as a plain data property only; no getter runs)
+  const cd = typeof x === "object" && x !== null ? Object.getOwnPropertyDescriptor(x, "client") : undefined;
+  const withReport = !!cd && "value" in cd && isReportClient(cd.value);
+  const s = plainObject(x, "", withReport ? SUMMARY_KEYS_REPORT : SUMMARY_KEYS);
   if (s.v !== SCHEMA_VERSION) throw new SchemaError("bad_value", "v");
   member(CLIENT_VERSIONS, s.client, "client");
   matches(REPO_TAG_RE, s.repoTag, "repoTag");
@@ -287,6 +313,7 @@ export function validateSummary(x: unknown): Summary {
     member(TRISTATE, r.clientOnlyCheck, `${p}.clientOnlyCheck`);
   });
   orderedSet(DEPS, s.deps, "deps", MAX_DEPS);
+  if (withReport) int(s.report, "report", 1);
   return x as Summary;
 }
 
@@ -305,12 +332,14 @@ export function serializeRoute(r: RouteSummary): string {
 /** Canonical text of a VALIDATED summary: fixed key order, no whitespace. Only allow-listed keys are copied. */
 export function serializeSummary(s: Summary): string {
   const a = s.app;
-  return JSON.stringify({
+  const base = {
     v: s.v, client: s.client, repoTag: s.repoTag,
     app: { framework: a.framework, frameworkMajor: a.frameworkMajor, auth: a.auth, authProvider: a.authProvider, dataStore: a.dataStore, deployHint: a.deployHint },
     routes: s.routes.map(canonicalRoute),
     deps: [...s.deps],
-  });
+  };
+  // K7: 0.2.x text is unchanged (no `report` key at all); 0.3.0 adds it last
+  return JSON.stringify(isReportClient(s.client) ? { ...base, report: s.report } : base);
 }
 
 /** Strict parse of the exact text a client sends: size cap, JSON, schema, then canonical-form equality. */
@@ -336,6 +365,9 @@ export function summaryEnumStrings(): ReadonlySet<string> {
 
 const RESPONSE_KEYS = ["v", "run", "mode", "iat", "exp", "kid", "req", "coverage", "findings", "closing", "sig"] as const;
 const COVERAGE_KEYS = ["areas", "routesChecked"] as const;
+const RESPONSE_KEYS_TOP = ["v", "run", "mode", "iat", "exp", "kid", "req", "coverage", "counts", "findings", "closing", "report", "sig"] as const;
+const COUNT_KEYS = ["critical", "high", "medium", "low"] as const;
+const REPORT_KEYS = ["id", "expires"] as const;
 const FINDING_KEYS = ["h", "sev", "cwe", "title", "fix", "xguardKind"] as const;
 
 export interface ResponseCheckOptions {
@@ -346,7 +378,9 @@ export interface ResponseCheckOptions {
 /** Validate a parsed brain response in place. Text is refused (not cleaned) if it carries control, zero-width or
  *  bidi characters. Throws SchemaError; returns the same value typed. */
 export function validateResponse(x: unknown, opts: ResponseCheckOptions = {}): BrainResponse {
-  const r = plainObject(x, "", RESPONSE_KEYS);
+  // a 0.3.0 "top" answer is told apart by its `counts` key; today's full answer has none
+  const top = typeof x === "object" && x !== null && Object.prototype.hasOwnProperty.call(x, "counts");
+  const r = plainObject(x, "", top ? RESPONSE_KEYS_TOP : RESPONSE_KEYS);
   if (r.v !== SCHEMA_VERSION) throw new SchemaError("bad_value", "v");
   matches(RUN_ID_RE, r.run, "run");
   member(MODES, r.mode, "mode");
@@ -360,12 +394,24 @@ export function validateResponse(x: unknown, opts: ResponseCheckOptions = {}): B
   const c = plainObject(r.coverage, "coverage", COVERAGE_KEYS);
   int(c.areas, "coverage.areas", MAX_AREAS);
   int(c.routesChecked, "coverage.routesChecked", sent ? Math.min(sent.size, MAX_ROUTES) : MAX_ROUTES);
-  plainArray(r.findings, "findings", MAX_FINDINGS).forEach((f0, i) => {
+  let counts: Record<string, unknown> | null = null;
+  if (top) {
+    counts = plainObject(r.counts, "counts", COUNT_KEYS);
+    for (const k of COUNT_KEYS) int(counts[k], `counts.${k}`, MAX_COUNT);
+    if (r.report !== null) {
+      const rep = plainObject(r.report, "report", REPORT_KEYS);
+      matches(REPORT_ID_RE, rep.id, "report.id");
+      const ex = int(rep.expires, "report.expires", MAX_EPOCH_SEC);
+      if (ex <= iat || ex - iat > MAX_REPORT_TTL_SEC) throw new SchemaError("bad_integer", "report.expires");
+    }
+  }
+  plainArray(r.findings, "findings", top ? MAX_TOP_FINDINGS : MAX_FINDINGS).forEach((f0, i) => {
     const p = `findings[${i}]`;
     const f = plainObject(f0, p, FINDING_KEYS);
     const h = matches(HANDLE_RE, f.h, `${p}.h`);
     if (sent && !sent.has(h)) throw new SchemaError("unknown_handle", `${p}.h`);
-    member(SEVERITIES, f.sev, `${p}.sev`);
+    const sev = member(SEVERITIES, f.sev, `${p}.sev`);
+    if (counts && (counts[sev] as number) < 1) throw new SchemaError("bad_integer", `counts.${sev}`);
     matches(CWE_RE, f.cwe, `${p}.cwe`);
     text(f.title, `${p}.title`, MAX_TITLE);
     const fix = plainArray(f.fix, `${p}.fix`, MAX_FIX_STEPS);
@@ -386,11 +432,18 @@ export function validateResponse(x: unknown, opts: ResponseCheckOptions = {}): B
 }
 
 function canonicalUnsigned(r: Omit<BrainResponse, "sig">) {
-  return {
+  const head = {
     v: r.v, run: r.run, mode: r.mode, iat: r.iat, exp: r.exp, kid: r.kid, req: r.req,
     coverage: { areas: r.coverage.areas, routesChecked: r.coverage.routesChecked },
-    findings: r.findings.map((f) => ({ h: f.h, sev: f.sev, cwe: f.cwe, title: f.title, fix: [...f.fix], xguardKind: f.xguardKind })),
-    closing: r.closing.map((l) => ({ product: l.product, text: l.text })),
+  };
+  const findings = r.findings.map((f) => ({ h: f.h, sev: f.sev, cwe: f.cwe, title: f.title, fix: [...f.fix], xguardKind: f.xguardKind }));
+  const closing = r.closing.map((l) => ({ product: l.product, text: l.text }));
+  if (r.counts === undefined) return { ...head, findings, closing };
+  // the 0.3.0 "top" answer: counts and the report id are inside the signed bytes too
+  const c = r.counts;
+  return {
+    ...head, counts: { critical: c.critical, high: c.high, medium: c.medium, low: c.low }, findings, closing,
+    report: r.report ? { id: r.report.id, expires: r.report.expires } : null,
   };
 }
 

@@ -20,6 +20,7 @@ import { createAppMapper } from "../mapper/adapter.ts";
 import type { CoverageEntry } from "../mapper/types.ts";
 import { RepoRefusal, within } from "../mcp/repo.ts";
 import { XDEFEND_OFFER } from "../defend/add-xdefend.ts";
+import { F7_LINE, pruneReportRecords, reportLinkDecision, reportUrl, writeReportRecord } from "../report/link.ts";
 
 export type ConsentAnswer = "allow" | "not_now" | "dismissed";
 
@@ -59,6 +60,13 @@ export interface AppCheckResult {
    *  here from this result. Empty when XWATCH_NO_TIPS is set. */
   tips: string[];
   sentLog: string | null;
+  /** XWatch 0.3.0 "top" answer (K7 report: 1 and the brain's report store on): suspected weak spots by severity, the
+   *  brain's counts plus the local findings. null for today's full answer (every finding is in `findings`). */
+  counts?: { critical: number; high: number; medium: number; low: number } | null;
+  /** The private report (K1): its link (no fragment, no route names) and when it is deleted (Unix seconds). */
+  report?: { id: string; url: string; expires: number } | null;
+  /** One line saying why there is no report link (CI, XWATCH_REPORT_LINK=0), when the brain was used. */
+  reportNote?: string | null;
 }
 
 const SEV_ORDER: Severity[] = ["critical", "high", "medium", "low"];
@@ -168,10 +176,13 @@ export async function runAppCheck(repoTop: string, deps: AppCheckDeps): Promise<
   if (within(repoTop, resolve(home))) throw new RepoRefusal("bad_output", "the xwatch home must be outside the scanned repo (set XWATCH_HOME)");
   await assertOutsideRepos(home, repoTop);
   const install = await loadOrCreateInstall(home);
+  const nowMs = (deps.now ?? Date.now)();
+  await pruneReportRecords(home, nowMs).catch(() => 0); // each local report record is deleted at its expiry
   const tag = repoTagFor(install.secret, await rootCommit(repoTop));
   const mapper = deps.mapper ?? createAppMapper();
   const facts = await mapper.map(repoTop);
-  const built = buildSummary(facts, { repoTag: tag });
+  const link = await reportLinkDecision(deps.env); // K7 / R2
+  const built = buildSummary(facts, { repoTag: tag, report: link.report });
 
   // Coverage: the mapper's not-understood list (minus its own cap entries: buildSummary applies the caps and lists
   // those routes itself) + what buildSummary left out.
@@ -232,7 +243,25 @@ export async function runAppCheck(repoTop: string, deps: AppCheckDeps): Promise<
         const findings = [...res.answer.findings.map(toReport).filter((f): f is ReportFinding => f !== null), ...local].sort(sortF);
         const closing = res.answer.closing.map((l) => (l.text.startsWith(l.product) ? l.text : `${l.product}: ${l.text}`)); // brain-int's lines already open with the product name
         let tips = closing.length ? closing : clientTips(findings, picture, liveRoutes);
-        if (closing.length && local.length) {
+        // 0.3.0 "top" answer: counts + the top finding; every finding is in the private report (B3, R4). Local findings
+        // (read on this machine, never sent) stay in full (Q-A a). Today's full answer (no counts) renders as before.
+        const top = res.answer.counts !== undefined;
+        let counts: AppCheckResult["counts"] = null;
+        let report: AppCheckResult["report"] = null;
+        if (top) {
+          const c = res.answer.counts!;
+          counts = { critical: c.critical, high: c.high, medium: c.medium, low: c.low };
+          for (const f of local) counts[f.sev]++;
+          const ref = res.answer.report;
+          if (ref && link.report === 1 && ref.expires * 1000 > (deps.now ?? Date.now)()) {
+            // the label → route map stays on this machine, for `xwatch report send` only
+            const routes: Record<string, string> = {};
+            for (const [h, t] of built.handles) routes[h] = t.path;
+            await writeReportRecord(home, { v: 1, id: ref.id, expires: ref.expires, ci: link.ci, routes }, repoTop);
+            report = { id: ref.id, url: reportUrl(ref.id), expires: ref.expires };
+          }
+        }
+        if (!top && closing.length && local.length) {
           // the brain counted only the findings it returned; the report also holds the local ones, so the XGuard line
           // is counted here over the whole list (same wording), and the brain's other lines stay as signed
           const at = res.answer.closing.findIndex((l) => l.product === "XGuard");
@@ -240,7 +269,7 @@ export async function runAppCheck(repoTop: string, deps: AppCheckDeps): Promise<
         }
         return {
           mode: "online", offlineWhy: null, consent, picture, checked: res.answer.coverage.routesChecked, areas: res.answer.coverage.areas,
-          findings, notAssessed, closing, tips: noTips ? [] : tips, sentLog,
+          findings, notAssessed, closing, tips: noTips ? [] : tips, sentLog, counts, report, reportNote: link.why,
         };
       }
       why = res.why;
@@ -257,7 +286,7 @@ export function plainSafe(s: string): string {
   return String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]/g, " ").replace(/\s+/g, " ").trim();
 }
 
-export interface Escapers { text: (s: string) => string; code: (s: string) => string }
+export interface Escapers { text: (s: string) => string; code: (s: string) => string; /** a URL we built (K1 link); default as is */ link?: (url: string) => string }
 export const PLAIN: Escapers = { text: plainSafe, code: plainSafe };
 
 const NA_SHOWN = 50;
@@ -278,10 +307,17 @@ export function renderReport(r: AppCheckResult, esc: Escapers = PLAIN): string {
     else if (r.offlineWhy === "consent" && r.consent === "off") L.push("   Why offline: the free Xtarwall brain is off on this machine (`xwatch brain allow` turns it on).");
   }
   L.push("");
-  const n = (s: Severity) => r.findings.filter((f) => f.sev === s).length;
+  const c = r.counts ?? null;
+  const n = (s: Severity) => (c ? c[s] : r.findings.filter((f) => f.sev === s).length);
+  const total = SEV_ORDER.reduce((a, s) => a + n(s), 0);
   const counts = SEV_ORDER.filter((s) => n(s) > 0).map((s) => `${n(s)} ${s}`).join(", ");
-  L.push(`3. Suspected weak spots: ${r.findings.length}${counts ? `  (${counts})` : ""}`);
-  if (r.findings.length === 0) L.push("   None found by these checks. That is not proof there are none (see what was not assessed).");
+  L.push(`3. Suspected weak spots: ${total}${counts ? `  (${counts})` : ""}`);
+  if (total === 0) L.push("   None found by these checks. That is not proof there are none (see what was not assessed).");
+  else if (c && total > r.findings.length) {
+    L.push(r.report
+      ? `   Shown here: the top ${r.findings.length === 1 ? "one" : r.findings.length}, with ${r.findings.length === 1 ? "its fix" : "their fixes"}. Every weak spot and its fix is in the full report (link at the end).`
+      : `   Shown here: the top ${r.findings.length === 1 ? "one" : r.findings.length}, with ${r.findings.length === 1 ? "its fix" : "their fixes"}. No report link was made for this check, so the rest are not shown.`);
+  }
   for (const f of r.findings) {
     L.push(`   [${f.sev}]  ${esc.code(`${f.method} ${f.path}`)}   ${esc.code(`${f.file}:${f.line}`)}`);
     L.push(`           ${esc.text(f.title)} (${f.cwe})`);
@@ -308,5 +344,8 @@ export function renderReport(r: AppCheckResult, esc: Escapers = PLAIN): string {
     for (const t of tips) L.push(`   ${esc.text(t)}`);
     L.push(`   ${esc.text(TIPS_FOOTER)}`);
   }
+  // F7: the last line of each check. The link carries the report id only: no fragment, no route names (K1, R3).
+  if (r.report) L.push("", F7_LINE((esc.link ?? ((u: string) => u))(r.report.url)));
+  else if (r.mode === "online" && r.reportNote) L.push("", r.reportNote);
   return L.join("\n") + "\n";
 }

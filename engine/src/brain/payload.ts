@@ -17,7 +17,7 @@ import { randomInt } from "node:crypto";
 import {
   AUTH_MODELS, AUTH_PROVIDERS, CLIENT_VERSION, CLIENT_VERSIONS, DATA_STORES, DEPLOY_HINTS, DEPS, FRAMEWORKS, MAX_FRAMEWORK_MAJOR,
   MAX_ROUTES, MAX_SHAPE, MAX_SUMMARY_BYTES, METHODS, SCHEMA_VERSION, TOUCHES,
-  serializeRoute, serializeSummary, validateSummary,
+  isReportClient, serializeRoute, serializeSummary, validateSummary,
   type Dep, type Method, type RouteSummary, type SegmentTag, type Summary, type Touch, type Tristate,
 } from "./schema-v1.ts";
 import { PACKAGE_VERSION } from "../version.ts";
@@ -25,7 +25,7 @@ import { PACKAGE_VERSION } from "../version.ts";
 /**
  * The `client` value on the wire, chosen at runtime from package.json (engine/src/version.ts), never a string here.
  * The field is a closed list in the shared schema (CLIENT_VERSIONS) and the live brain refuses any value outside its
- * own copy of that list (0.2.0 to 0.2.3 since XWatch 0.2.3; the build refuses a version missing from it). So the package version is sent when the list has it, else
+ * own copy of that list (0.2.0 to 0.3.0 since XWatch 0.3.0; the build refuses a version missing from it). So the package version is sent when the list has it, else
  * the newest version the list accepts (CLIENT_VERSION). Adding a version to CLIENT_VERSIONS (here AND in the brain's
  * vendored copy, brain first) makes it go out as-is with no other change. engine/test/version.test.ts checks this.
  */
@@ -92,6 +92,9 @@ export interface BuiltSummary {
 
 export interface BuildOptions {
   repoTag: string;
+  /** K7 (0.3.0 on): 1 = the brain may keep this check's results behind a private report link; 0 = store nothing.
+   *  Sent only by report clients (the key is absent for 0.2.x). Default 0: nothing kept unless the caller decided. */
+  report?: 0 | 1;
   /** Test seam: integer in [min, max). Defaults to crypto.randomInt. */
   randomInt?: (min: number, max: number) => number;
 }
@@ -238,7 +241,9 @@ export function buildSummary(facts: RawAppFacts, opts: BuildOptions): BuiltSumma
     .sort((a, b) => b.route.touches.length - a.route.touches.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : a.i - b.i));
 
   // Fit under both caps. Handles are at most 5 characters ("r9999"); budget with that, then assign the real ones.
-  const empty: Summary = { v: SCHEMA_VERSION, client: wireClientVersion(), repoTag: opts.repoTag, app, routes: [], deps };
+  const client = wireClientVersion();
+  const empty: Summary = { v: SCHEMA_VERSION, client, repoTag: opts.repoTag, app, routes: [], deps };
+  if (isReportClient(client)) empty.report = opts.report === 1 ? 1 : 0; // K7: last key, inside the byte budget below
   let bytes = new TextEncoder().encode(serializeSummary(empty)).length;
   let keep = 0;
   for (const c of ranked) {

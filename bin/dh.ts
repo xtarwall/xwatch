@@ -14,6 +14,9 @@
  *   xwatch brain allow | off | status
  *                       Your yes for the free Xtarwall brain (asked once), take it back, or see its state.
  *   xwatch sent --last  Print exactly what was last sent to the free Xtarwall brain (byte for byte).
+ *   xwatch report send <id> <token>
+ *                       From the report page: shows exactly which route paths would be sent for that one emailed
+ *                       report and to which address, and sends them only after your y. Terminal only, never in CI.
  *   xwatch defend [--repo dir]
  *                       Steps to add XDefend (free, open-source in-app guard) to this app in observe mode.
  *                       Local only: changes no file, makes no network call.
@@ -98,9 +101,23 @@ if (cmd === "mcp") {
     stdout: (s) => { process.stdout.write(s); },
     stderr: (s) => { process.stderr.write(s); },
   });
+} else if (cmd === "report") {
+  const { runReport } = await import("../engine/src/report/send.ts");
+  const isTTY = !!process.stdin.isTTY && !!process.stdout.isTTY;
+  const prompt = async (q: string) => {
+    const { createInterface } = await import("node:readline/promises");
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    try { return await rl.question(q); } catch { return null; } finally { rl.close(); }
+  };
+  process.exitCode = await runReport(process.argv.slice(3), process.env, {
+    stdout: (s) => { process.stdout.write(s); },
+    stderr: (s) => { process.stderr.write(s); },
+    isTTY,
+    prompt: isTTY ? prompt : undefined,
+  });
 } else if (cmd === "a2a") {
   await (await import("../engine/src/a2a/entry.ts")).startA2a(process.argv.slice(3));
 } else {
-  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n       xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]\n       xwatch check [--show-payload] [--repo dir]\n       xwatch brain allow | off | status\n       xwatch sent --last\n       xwatch defend [--repo dir]\n       xwatch --version\n(also installed as xtarwall-watch)");
+  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n       xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]\n       xwatch check [--show-payload] [--repo dir]\n       xwatch brain allow | off | status\n       xwatch sent --last\n       xwatch report send <report id> <token>\n       xwatch defend [--repo dir]\n       xwatch --version\n(also installed as xtarwall-watch)");
   process.exit(cmd === "help" || cmd === "--help" ? 0 : 1);
 }

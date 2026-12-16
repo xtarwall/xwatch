@@ -23,6 +23,7 @@ import { runAppCheck, renderReport, PLAIN, type AppCheckDeps } from "../app/chec
 import type { BrainEndpoint, FetchLike } from "../brain/client.ts";
 import { loadOrCreateInstall, repoTagFor, rootCommit } from "../brain/identity.ts";
 import { xwatchHome, assertOutsideRepos } from "../brain/sent-log.ts";
+import { reportLinkDecision } from "../report/link.ts";
 
 export const CHECK_USAGE = "usage: xwatch check [--show-payload] [--repo <dir>]";
 /** The header that carries the install id (brain-l3 core.ts). */
@@ -92,8 +93,10 @@ export async function runCheck(argv: readonly string[], env: { [k: string]: stri
     const install = await loadOrCreateInstall(home);
     const tag = repoTagFor(install.secret, await rootCommit(repo.top));
     const facts = await (seams.mapper ?? createAppMapper()).map(repo.top);
-    const built = buildSummary(facts, { repoTag: tag });
+    const link = await reportLinkDecision(env); // the same K7 value a real check would send
+    const built = buildSummary(facts, { repoTag: tag, report: link.report });
     io.stdout(built.body);
+    if (link.why) io.stderr(`\nxwatch check: ${link.why}`);
     io.stderr(
       `\nxwatch check: nothing was sent. Above: the exact body (${new TextEncoder().encode(built.body).length} bytes), ` +
         `sent with header ${INSTALL_HEADER}: ${install.id}. ` +
