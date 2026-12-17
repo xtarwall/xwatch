@@ -128,8 +128,8 @@ export function pyHandlerFacts(h: PyHandler, sig: PySignals, drfView: boolean): 
   else if (APIKEY_NAMED.test(maskedScan) || apiKeyDep || inCheck(maskedScan, scan, (m, c) => /(["'])x-api-key\1/i.test(c) || /\b(x_)?api_?key\b/i.test(m))) guard = "api_key";
   else if (SESSION_NAMED.test(neutral) || sessionDep || inCheck(maskedScan, scan, (m) => SESSION_ATTR.test(m))
     || (h.method !== "GET" && /\bIsAuthenticatedOrReadOnly\b/.test(maskedScan))) guard = "session";
-  else if (ALLOW_ANY.test(h.wrapMasked) && !AUTHISH_BODY.test(h.masked) && !sig.globalGuard && !weakBlocks) guard = "none";
-  else if (h.bodyKnown && !global && !depMaybe && !AUTHISH_WRAP.test(h.wrapMasked) && !weakBlocks
+  else if (ALLOW_ANY.test(h.wrapMasked) && !AUTHISH_BODY.test(h.masked) && !ADMIN_ATTR.test(h.masked) && !sig.globalGuard && !weakBlocks) guard = "none";
+  else if (h.bodyKnown && !global && !depMaybe && !ADMIN_ATTR.test(h.masked) && !AUTHISH_WRAP.test(h.wrapMasked) && !weakBlocks
     && !AUTHISH_WRAP.test(injected(h.masked)) && !AUTHISH_BODY.test(h.masked)) guard = "none";
 
   const t = new Set<Touch>();
@@ -214,7 +214,7 @@ export function neutralOptional(masked: string, method: string): string {
     }
   }
   let out = masked;
-  for (const [a, b] of cut.sort((x, y) => y[0] - x[0])) out = out.slice(0, a) + " ".repeat(b - a) + out.slice(b);
+  if (cut.length) { const arr = masked.split(""); for (const [a, b] of cut) arr.fill(" ", a, b); out = arr.join(""); }
   out = out.replace(/(Optional\s*\[[^\]\n]{0,200}\]|\|\s*None)\s*=\s*(Depends|Security)\s*\(\s*[\w.]*/g, " ");
   out = out.replace(/\bAnnotated\s*\[\s*(Optional\s*\[[^\]\n]{0,200}\]|[\w.]+\s*\|\s*None)\s*,\s*(Depends|Security)\s*\(\s*[\w.]*/g, " ");
   out = out.replace(/\b\w*(optional|Optional|OPTIONAL|or_none|OrNone|maybe|Maybe)\w*\b/g, " ");

@@ -178,6 +178,7 @@ class Repo {
   private resolved = new Map<string, string | null>();
   private defs = new Map<string, PyDef | null>();
   private depMemo = new Map<string, DepKind>();
+  private aliasMemo = new Map<string, DepRef[]>();
   private depBudget = 2000;
   constructor(list: PyFile[]) { for (const f of list) this.files.set(f.path, f); this.paths = [...this.files.keys()]; }
   /** dotted module (relative dots allowed) -> file path (memoised: a hostile url file repeats the same include). */
@@ -289,25 +290,36 @@ class Repo {
       out.push({ kind, param, name });
     }
     // `user: CurrentUser` where CurrentUser = Annotated[User, Depends(get_current_user)]
+    let tries = 0;
     for (const m of masked.matchAll(/(?:^|[(,])\s*(\w+)\s*:\s*([A-Z]\w*)\s*(?=[,)=]|$)/g)) {
-      if (out.length >= 32 || depth > 3) break;
+      if (++tries > 32 || out.length >= 32) break;
       const alias = this.aliasDeps(pf, m[2], depth);
       for (const d of alias) out.push({ kind: d.kind, param: m[1], name: d.name });
     }
     return out;
   }
+  /** `Name = Annotated[..., Depends(x)]` -> the dependencies it carries. Memoised; a cycle, the depth limit or the
+   *  shared budget gives a "maybe" (never an empty list, which could let a "none" through). */
   private aliasDeps(pf: PyFile, typeName: string, depth: number): DepRef[] {
     const sym = this.symbol(pf, typeName);
     if (!sym || !/^\w+$/.test(sym.name)) return [];
+    const key = `${sym.file}#${sym.name}`;
+    const hit = this.aliasMemo.get(key);
+    if (hit) return hit;
+    const cut: DepRef[] = [{ kind: "maybe", param: null, name: typeName }];
+    if (depth > 3 || --this.depBudget < 0) return cut;
+    this.aliasMemo.set(key, cut); // in progress: a self-referencing alias reads as "maybe"
     const at = this.assignment(sym.file, sym.name);
     const f = this.files.get(sym.file);
-    if (at === null || !f) return [];
-    const a = /^[ \t]*Annotated[ \t]*\[/.exec(f.src.masked.slice(at, at + 200));
-    if (!a) return [];
-    const open = at + a[0].length - 1;
-    const close = pyMatchClose(f.src, open);
-    if (close < 0 || close - open > 2000) return [];
-    return this.depsIn(f, f.src.masked.slice(open, close), depth + 1).map((d) => ({ ...d, param: null }));
+    let out: DepRef[] = [];
+    const a = at !== null && f ? /^[ \t]*Annotated[ \t]*\[/.exec(f.src.masked.slice(at, at + 200)) : null;
+    if (a && f && at !== null) {
+      const open = at + a[0].length - 1;
+      const close = pyMatchClose(f.src, open);
+      out = close < 0 || close - open > 2000 ? cut : this.depsIn(f, f.src.masked.slice(open, close), depth + 1).map((d) => ({ ...d, param: null }));
+    }
+    this.aliasMemo.set(key, out);
+    return out;
   }
   private resolveDep(pf: PyFile, name: string, depth: number): DepKind {
     if (depth > 3) return "maybe";
@@ -602,7 +614,8 @@ function mapAppRouters(repo: Repo, cover: Cover, emit: Emit, defText: DefText, d
     // routes registered in ways the pack does not follow: listed, never guessed
     // (Starlette Route / Mount / WebSocketRoute / Host lists and app.mount(...) included: never silently dropped)
     for (const m of pf.src.masked.matchAll(/\b\w+\.(add_url_rule|add_api_route|add_route|add_websocket_route)\s*\(/g)) cover(pf.path, lineOf(pf.src, m.index!), "unparsed_export");
-    for (const m of pf.src.masked.matchAll(/\b(\w+)\.mount\s*\(/g)) if (holderOf(pf, m[1])) cover(pf.path, lineOf(pf.src, m.index!), "unparsed_export");
+    const apps = new Set([...pf.src.masked.matchAll(/^[ \t]*(\w+)[ \t]*(?::[ \t]*\w+[ \t]*)?=[ \t]*(?:\w+\.)?(Starlette|Router)[ \t]*\(/gm)].map((m) => m[1]));
+    for (const m of pf.src.masked.matchAll(/\b(\w+)\.mount\s*\(/g)) if (holderOf(pf, m[1]) || apps.has(m[1])) cover(pf.path, lineOf(pf.src, m.index!), "unparsed_export");
     const starlette = [...pf.imports.from.values()].filter((v) => /^starlette(\.|$)/.test(v.mod)).map((v) => v.name);
     if (starlette.length) for (const m of pf.src.masked.matchAll(/(?<![\w.])(Route|Mount|WebSocketRoute|Host)\s*\(/g)) {
       if (/^(Route|Mount|WebSocketRoute|Host)$/.test(m[1]) && starlette.includes(m[1])) cover(pf.path, lineOf(pf.src, m.index!), "unparsed_export");

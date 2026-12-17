@@ -78,6 +78,18 @@ test("H1: a url file including itself under many prefixes is bounded", () => {
   timed(5000, "3,000 self-includes", () => mapFiles([req("django"), { path: "urls.py", text: urls }]));
 });
 
+test("dependency aliases and optional-auth text stay bounded (self-referencing Annotated alias, 512 KB of optional=True)", () => {
+  const n = 280;
+  const alias = "B = Annotated[int, " + Array.from({ length: n }, () => "a: B").join(", ") + "]";
+  const r = timed(2000, "self-referencing alias", () => mapFiles([req("fastapi"), { path: "main.py", text: lines(
+    "from typing import Annotated", "from fastapi import FastAPI", "app = FastAPI()", alias,
+    "@app.get('/x')", "def x(u: B):", "    return 1",
+  ) }]));
+  assert.notEqual(factsOf(r, "GET", "/x").guard, "none");
+  const body = "    f(optional=True)\n".repeat(Math.floor((500 * 1024) / 21));
+  timed(2000, "512 KB of optional=True", () => mapFiles([req("flask"), { path: "app.py", text: "from flask import Flask\napp = Flask(__name__)\n@app.get('/o')\ndef o():\n" + body }]));
+});
+
 /* ------------------------------------------------------- false "protected" ------------------------------------------------------- */
 
 const flaskApp = (...body: string[]) => [req("flask"), { path: "app.py", text: lines("from flask import Flask, request, abort, g", "from flask_login import current_user", "app = Flask(__name__)", ...body) }];
@@ -331,9 +343,11 @@ test("M4: Starlette Route / Mount lists and app.mount(...) are listed as not ass
     "import requests",
     "s = requests.Session()",
     "s.mount('https://', adapter)",
+    "web = Starlette()",
+    "web.mount('/m', other)",
   ) }]);
   const why = r.coverage.map((c) => `${c.line}:${c.reason}`);
-  assert.deepEqual(why, ["6:unparsed_export", "6:unparsed_export", "8:unparsed_export"], "requests' Session.mount is not a route");
+  assert.deepEqual(why, ["6:unparsed_export", "6:unparsed_export", "8:unparsed_export", "13:unparsed_export"], "requests' Session.mount is not a route");
 });
 
 /* --------------------------------------------------------- files and deps --------------------------------------------------------- */
