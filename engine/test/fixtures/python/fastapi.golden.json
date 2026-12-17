@@ -230,7 +230,8 @@
     ],
     "deps": [
       "stripe",
-      "openai"
+      "openai",
+      "pg"
     ]
   },
   "handles": {

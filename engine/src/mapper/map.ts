@@ -19,7 +19,7 @@ import { findNextApp, findNextPages, findServerActions } from "./next.ts";
 import { findNode } from "./node.ts";
 import { buildsSqlFromInput, handlerFacts, shapeOf, RATE_ANYWHERE, SESSION_GUARD } from "./facts.ts";
 import { mapPython } from "./lang/python/index.ts";
-import { CODE_EXT } from "./files.ts";
+import { CODE_EXT, PY_ONLY } from "./files.ts";
 import type { RepoSignals } from "./facts.ts";
 import type { CoverageEntry, FoundRoute, HandleEntry } from "./types.ts";
 import type { AppSummary, RouteFacts } from "./summary-v1.ts";
@@ -48,8 +48,6 @@ function skippedToCoverage(s: SkippedFile): CoverageEntry {
   return { file: s.path, line: 0, reason: s.reason };
 }
 
-/** Python sources and manifests: read by the Python pack only. */
-const PY_ONLY = /\.py$|(^|\/)(pyproject\.toml|requirements[^/]*\.txt|Pipfile|setup\.cfg)$|(^|\/)requirements\/[^/]+\.txt$/;
 
 /** Pure core: map already-read files (tests call this directly with fixture files). */
 export function mapFiles(allFiles: RepoFile[], skipped: SkippedFile[] = []): MapResult {
@@ -78,7 +76,8 @@ export function mapFiles(allFiles: RepoFile[], skipped: SkippedFile[] = []): Map
     .sort((a, b) => DEPS.indexOf(a) - DEPS.indexOf(b)).slice(0, LIMITS.maxDeps);
 
   const found: FoundRoute[] = [];
-  const uncovered: CoverageEntry[] = skipped.filter((s) => CODE_EXT.test(s.path)).map(skippedToCoverage);
+  // a skipped .py file is a coverage gap only when a Python app was found (a JS repo's stray script is not a route)
+  const uncovered: CoverageEntry[] = skipped.filter((s) => CODE_EXT.test(s.path) && (!s.path.endsWith(".py") || py.detected)).map(skippedToCoverage);
   let nodeSignals = { globalGuard: false, globalRateLimit: false };
   let nextGuard = false;
   if (lay.nextApp || lay.nextPages) {

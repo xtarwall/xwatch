@@ -79,7 +79,68 @@ export function preparePy(text: string): PySource {
     literals.push({ start, end, quote: c as "'" | '"', value: parts.join(""), hasExpr: isF });
     i = end;
   }
-  return { code: code.join(""), masked: masked.join(""), literals, lineStarts, contLines };
+  const m = masked.join("");
+  return { code: code.join(""), masked: m, literals, lineStarts, contLines, closeAt: closeTable(m) };
+}
+
+/**
+ * One stack pass over masked text: closeAt[open] = index just past its matching closer, -1 when it never closes or a
+ * mismatched closer comes first. Same answers as the JS `matchClose` from every opener (a mismatched closer fails every
+ * bracket still open at that point), in linear time instead of a rescan per opener.
+ */
+export function closeTable(masked: string): BracketTable {
+  let n = 0;
+  for (let k = 0; k < masked.length; k++) { const c = masked[k]; if (c === "(" || c === "[" || c === "{") n++; }
+  const at = new Int32Array(n);
+  const close = new Int32Array(n).fill(-1);
+  const stack: number[] = [];
+  const want: string[] = [];
+  for (let k = 0, i = 0; k < masked.length; k++) {
+    const c = masked[k];
+    if (c === "(" || c === "[" || c === "{") { at[i] = k; stack.push(i++); want.push(c === "(" ? ")" : c === "[" ? "]" : "}"); }
+    else if (c === ")" || c === "]" || c === "}") {
+      if (stack.length && want[want.length - 1] === c) { close[stack.pop()!] = k + 1; want.pop(); }
+      else { stack.length = 0; want.length = 0; }
+    }
+  }
+  return { at, close };
+}
+
+/** Sparse bracket table: openers' offsets (ascending) and each one's close (index past the closer, or -1). Memory is
+ *  proportional to the number of openers, not the file size. */
+export interface BracketTable { at: Int32Array; close: Int32Array }
+
+function closeOf(t: BracketTable, open: number): number {
+  let lo = 0, hi = t.at.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const v = t.at[mid];
+    if (v === open) return t.close[mid];
+    if (v < open) lo = mid + 1; else hi = mid - 1;
+  }
+  return -1;
+}
+
+/** Index just past the bracket matching the opener at `open`, or -1 (a binary search in the table, never a scan). */
+export function pyMatchClose(src: PySource, open: number): number {
+  return closeOf(src.closeAt, open);
+}
+
+/** Split the arguments of a call whose "(" is at `open`: [start, end) ranges at depth 1. Nested brackets are jumped
+ *  over through the table, so the work is the number of top-level characters, never the nested ones again. */
+export function pySplitArgs(src: PySource, open: number): { start: number; end: number }[] | null {
+  const close = pyMatchClose(src, open);
+  if (close < 0) return null;
+  const m = src.masked;
+  const out: { start: number; end: number }[] = [];
+  let start = open + 1;
+  for (let k = open + 1; k < close - 1; k++) {
+    const c = m[k];
+    if (c === "(" || c === "{" || c === "[") { const e = closeOf(src.closeAt, k); if (e < 0) return null; k = e - 1; }
+    else if (c === ",") { out.push({ start, end: k }); start = k + 1; }
+  }
+  if (m.slice(start, close - 1).trim() !== "") out.push({ start, end: close - 1 });
+  return out;
 }
 
 /** Column of the first non-blank character of a line in masked text, or -1 for a blank line. */

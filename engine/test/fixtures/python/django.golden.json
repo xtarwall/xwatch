@@ -381,7 +381,8 @@
       }
     ],
     "deps": [
-      "stripe"
+      "stripe",
+      "pg"
     ]
   },
   "handles": {

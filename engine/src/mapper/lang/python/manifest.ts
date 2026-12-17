@@ -76,8 +76,12 @@ export function readPyManifests(files: RepoFile[]): Set<string> {
   return out;
 }
 
-/** Python package name -> an EXISTING wire dependency tag (schema-v1 DEPS). Anything not here is not sent. */
-const PY_DEP_TAGS: Readonly<Record<string, string>> = {
+/**
+ * Python package name -> a dependency TAG. Every value is a member of the brain's wire list (brain/schema-v1.ts DEPS,
+ * filtered again by payload.ts) or of the mapper's local summary list (summary-v1.ts DEPS, filtered in map.ts); a test
+ * checks it. Anything not here is never sent. (bcrypt and pg exist only in the local list: they never reach the wire.)
+ */
+export const PY_DEP_TAGS: Readonly<Record<string, string>> = {
   "stripe": "stripe",
   "paddle-python-sdk": "paddle", "paddle-billing": "paddle", "paddle-billing-client": "paddle",
   "lemonsqueezy": "lemonsqueezy", "lemonsqueezy-py": "lemonsqueezy",
@@ -88,6 +92,9 @@ const PY_DEP_TAGS: Readonly<Record<string, string>> = {
   "supabase": "supabase",
   "upstash-ratelimit": "upstash-ratelimit",
   "resend": "resend", "twilio": "twilio",
+  "pyjwt": "jsonwebtoken",
+  "bcrypt": "bcrypt",
+  "psycopg": "pg", "psycopg2": "pg", "psycopg2-binary": "pg", "psycopg-binary": "pg",
 };
 
 export function pyDepTags(names: Set<string>): string[] {

@@ -17,9 +17,19 @@ export interface PyHandler {
   /** handler signature + body. */
   code: string;
   masked: string;
-  /** decorators, class body (views), router / app dependencies, before_request hooks: everything wrapped around it. */
+  /** decorators, class body (views), router / app dependencies, unconditional hooks: everything wrapped around it that
+   *  may give a positive guard. */
   wrapCode: string;
   wrapMasked: string;
+  /** masked text that may only BLOCK a "none", never give a guard: middleware, and hooks that branch on the request path,
+   *  endpoint or method or return early (a hook guarding only /admin must not mark every route admin). */
+  weakMasked: string;
+  /** what each FastAPI `Depends(...)` / `Security(...)` in the signature resolved to, with the parameter it fills. */
+  deps: DepRef[];
+  /** the same for the wrap (router / include / decorator `dependencies=`). */
+  wrapDeps: DepKind[];
+  /** masked text of class-level helpers that scope the handler's data (`get_queryset` / `get_object`), when used. */
+  ownerExtra: string;
   /** modules the handler's file imports. */
   imports: string[];
   /** false when the body lives somewhere not read (a generic view or viewset action the framework implements). */
@@ -29,6 +39,11 @@ export interface PyHandler {
   /** names of the repo's request-model classes (pydantic BaseModel, DRF serializers, marshmallow schemas). */
   models: ReadonlySet<string>;
 }
+
+/** A resolved dependency: a security scheme (session / api_key), something that cannot be a sign-in check (clear), or
+ *  anything else (maybe: blocks a "none", never gives a guard). */
+export type DepKind = "session" | "api_key" | "maybe" | "clear";
+export interface DepRef { kind: DepKind; param: string | null; name: string }
 
 export interface PySignals {
   /** a guard that runs before every route (Django LoginRequiredMiddleware, a DRF default permission, an app-wide hook). */
@@ -40,10 +55,18 @@ export interface PySignals {
   supabaseData: boolean;
 }
 
+// Guard patterns run on MASKED text (strings and comments blanked): a docstring saying "login_required" is not a guard.
 const SIG = /\bconstruct_event\s*\(|\bcompare_digest\s*\(|\bverify_(signature|webhook\w*|header)\s*\(|\bvalidate_signature\s*\(|\bsvix\b|\bWebhookVerifier\b|\bunmarshal\s*\(/;
-const ADMIN = /\b(IsAdminUser|staff_member_required|superuser_required|admin_required|require_admin|requires_admin|admin_only|IsSuperUser|is_superuser|is_staff|is_admin|has_role|require_role|roles_required|roles_accepted|permission_required|PermissionRequiredMixin)\b|\brole\s*(==|!=)\s*["'](admin|owner|superadmin)["']/;
-const APIKEY = /\b(APIKeyHeader|APIKeyQuery|APIKeyCookie|HasAPIKey|require_api_key|verify_api_key|check_api_key|validate_api_key|api_key_auth|get_api_key)\b|["']x-api-key["']/i;
-const SESSION = /\b(login_required|jwt_required|auth_required|token_required|fresh_jwt_required|verify_jwt_in_request|get_jwt_identity|LoginRequiredMixin|IsAuthenticated|IsAuthenticatedOrReadOnly|get_current_user|get_current_active_user|current_active_user|require_user|require_login|requires_auth|HTTPBearer|OAuth2PasswordBearer|HTTPBasic|UserPassesTestMixin|user_passes_test)\b|\brequest\.user\.is_authenticated\b|\bcurrent_user\.is_authenticated\b|\bfastapi_users\.current_user\s*\(|\bDepends\s*\(\s*(get_)?current_\w*\s*\)|\bSecurity\s*\(/;
+/** named admin guards: decorators, permission classes, mixins, dependency names. They count wherever they appear. */
+const ADMIN_NAMED = /\b(IsAdminUser|staff_member_required|superuser_required|admin_required|require_admin|requires_admin|admin_only|IsSuperUser|require_role|roles_required|roles_accepted|permission_required|PermissionRequiredMixin)\b/;
+/** attribute reads: they count only as a CHECK (an if/elif/assert that denies, a decorator, a permission method). */
+const ADMIN_ATTR = /\b(is_superuser|is_staff|is_admin)\b|\bhas_role\s*\(/;
+const ADMIN_ROLE = /\brole\b["']?\s*[\])]?\s*(==|!=)\s*(["'])(admin|owner|superadmin)\2/;
+const APIKEY_NAMED = /\b(APIKeyHeader|APIKeyQuery|APIKeyCookie|HasAPIKey|require_api_key|verify_api_key|check_api_key|validate_api_key|api_key_auth|get_api_key)\b/;
+const SESSION_NAMED = /\b(login_required|jwt_required|auth_required|token_required|fresh_jwt_required|verify_jwt_in_request|LoginRequiredMixin|IsAuthenticated|get_current_user|get_current_active_user|current_active_user|require_user|require_login|requires_auth|HTTPBearer|OAuth2PasswordBearer|HTTPBasic|UserPassesTestMixin|user_passes_test)\b|\bfastapi_users\.current_user\s*\(|\bDepends\s*\(\s*(get_)?current_\w*\s*\)/;
+const SESSION_ATTR = /\b(request\.user|current_user)\.is_authenticated\b/;
+/** after an if/elif header: the branch denies (abort, raise, 401/403, redirect to sign-in). */
+const DENY = /\babort\s*\(|\braise\b|\bHttpResponseForbidden\b|\bPermissionDenied\b|\bredirect\s*\(|\bredirect_to_login\s*\(|\bHTTP_40[13]\w*|\breturn\b[^\n]*\b40[13]\b/;
 /** Anything that MAY be a sign-in check: its presence blocks a "none". Includes Depends(<name>) and decorators
  *  without a call, `request.user` / `current_user` / `g.user`, and any call whose name says auth. */
 const AUTHISH_WRAP = /\b\w*(auth|Auth|login|Login|session|Session|token|Token|verify|Verify|permission|Permission|role|Role|guard|Guard|protect|Protect|admin|Admin|jwt|JWT|user|User|staff|Staff|superuser|Security|Bearer|APIKey|api_key|secret)\w*\b/;
@@ -51,7 +74,10 @@ const AUTHISH_BODY = /\b\w*(auth|Auth|login|Login|session|Session|token|Token|ve
 /** Explicit "anyone may call this": DRF AllowAny. */
 const ALLOW_ANY = /\bpermission_classes\s*=\s*[[(]\s*AllowAny\s*,?\s*[\])]|@permission_classes\s*\(\s*[[(]\s*AllowAny\s*,?\s*[\])]\s*\)/;
 
-const OWNER = /\b(user_id|owner_id|created_by|created_by_id|author_id|account_id|tenant_id|org_id|organization_id|workspace_id)\b|\b(user|owner|author|created_by|account|tenant)\s*=\s*(request\.user|current_user|self\.request\.user|user)\b|\brequest\.user\.(id|pk)\b|\bcurrent_user\.id\b|\bself\.request\.user\b/;
+/** an owner key mentioned at all: never a "no" (the check may live where we cannot see it), but alone never a "yes". */
+const OWNER_MENTION = /\b(user_id|owner_id|created_by|created_by_id|author_id|account_id|tenant_id|org_id|organization_id|workspace_id)\b|\b(self\.request\.user|request\.user|current_user|g\.user)\b/;
+const OWNER_KEY = "(?:user|owner|author|created_by|account|tenant|org|organization|workspace)(?:_id)?";
+const SIGNED_IN = ["self\\.request\\.user", "request\\.user", "current_user", "g\\.user", "request\\.auth"];
 const DB_BY_ID = /\.objects\.(get|filter|update|delete|select_for_update)\b|\bget_object_or_404\s*\(|\.query\.(get|filter_by|filter|get_or_404)\b|\b(session|db)\.(get|query|execute|delete|scalar|scalars)\s*\(|\.(find_one|find_one_and_update|find_one_and_delete|delete_one|update_one)\s*\(|\bcursor\.execute\s*\(|\.get_or_404\s*\(|\bselect\s*\(/;
 
 const MONEY = /\bstripe\.|\bpaddle\b|\bPaymentIntent\b|\bcheckout\.Session\b|\bCharge\.create\b|\bRefund\.create\b|\bSubscription\.(create|modify|delete)\b/i;
@@ -89,13 +115,22 @@ export function pyHandlerFacts(h: PyHandler, sig: PySignals, drfView: boolean): 
   const tags = new Set(h.shape.filter((s) => s.startsWith("lit:")).map((s) => s.slice(4)));
   const global = sig.globalGuard || (drfView && sig.drfGuard);
 
+  // a middleware / conditional hook that touches the request's credentials or can refuse it MAY guard this route
+  const weakBlocks = /\S/.test(h.weakMasked) && (AUTHISH_WRAP.test(h.weakMasked) || AUTHISH_BODY.test(h.weakMasked) || DENY.test(h.weakMasked));
+  const neutral = neutralOptional(maskedScan, h.method);
+  const sessionDep = h.deps.some((d) => d.kind === "session") || h.wrapDeps.includes("session");
+  const apiKeyDep = h.deps.some((d) => d.kind === "api_key") || h.wrapDeps.includes("api_key");
+  const depMaybe = h.deps.some((d) => d.kind !== "clear") || h.wrapDeps.some((d) => d !== "clear");
+
   let guard: AuthKind = "unknown";
-  if (SIG.test(scan)) guard = "signature";
-  else if (ADMIN.test(scan)) guard = "admin";
-  else if (APIKEY.test(scan)) guard = "api_key";
-  else if (SESSION.test(scan)) guard = "session";
-  else if (ALLOW_ANY.test(h.wrapMasked) && !AUTHISH_BODY.test(h.masked)) guard = "none";
-  else if (h.bodyKnown && !global && !AUTHISH_WRAP.test(h.wrapMasked) && !AUTHISH_WRAP.test(injected(h.masked)) && !AUTHISH_BODY.test(h.masked)) guard = "none";
+  if (SIG.test(maskedScan)) guard = "signature";
+  else if (ADMIN_NAMED.test(maskedScan) || inCheck(maskedScan, scan, (m, c) => ADMIN_ATTR.test(m) || ADMIN_ROLE.test(c)) || permissionMethod(maskedScan)) guard = "admin";
+  else if (APIKEY_NAMED.test(maskedScan) || apiKeyDep || inCheck(maskedScan, scan, (m, c) => /(["'])x-api-key\1/i.test(c) || /\b(x_)?api_?key\b/i.test(m))) guard = "api_key";
+  else if (SESSION_NAMED.test(neutral) || sessionDep || inCheck(maskedScan, scan, (m) => SESSION_ATTR.test(m))
+    || (h.method !== "GET" && /\bIsAuthenticatedOrReadOnly\b/.test(maskedScan))) guard = "session";
+  else if (ALLOW_ANY.test(h.wrapMasked) && !AUTHISH_BODY.test(h.masked) && !sig.globalGuard && !weakBlocks) guard = "none";
+  else if (h.bodyKnown && !global && !depMaybe && !AUTHISH_WRAP.test(h.wrapMasked) && !weakBlocks
+    && !AUTHISH_WRAP.test(injected(h.masked)) && !AUTHISH_BODY.test(h.masked)) guard = "none";
 
   const t = new Set<Touch>();
   // the body's own calls, not the file's imports: a Python module usually imports stripe once for all its routes
@@ -113,11 +148,12 @@ export function pyHandlerFacts(h: PyHandler, sig: PySignals, drfView: boolean): 
 
   let ownerCheck: Tri = "unknown";
   const paramRead = h.params.some((p) => new RegExp(`\\b${p}\\b`).test(h.masked)) || /\bself\.kwargs\b|\bkwargs\s*\[/.test(h.masked);
-  // a path parameter named like an owner key (`/orgs/{org_id}/...`) is the id being asked for, not a check against
-  // the signed-in user: it alone says neither yes nor no
-  const scanNoParams = h.params.length ? scan.replace(new RegExp(`\\b(${h.params.join("|")})\\b`, "g"), "_") : scan;
-  if (OWNER.test(scanNoParams)) ownerCheck = "yes";
-  else if (OWNER.test(scan)) ownerCheck = "unknown";
+  // "yes" only when an owner key is compared to, or filtered by, the SIGNED-IN identity (request.user, current_user,
+  // g.user, or a parameter an auth dependency injects). A client-supplied `user_id` (path, query or body) is the id
+  // being asked for, not a check: it says "unknown", never "yes".
+  const ownerText = h.masked + "\n" + h.ownerExtra;
+  if (ownerScoped(ownerText, identities(h))) ownerCheck = "yes";
+  else if (OWNER_MENTION.test(ownerText)) ownerCheck = "unknown";
   else if (h.bodyKnown && paramRead && DB_BY_ID.test(h.masked) && !(sig.supabaseData && /\.table\s*\(/.test(h.masked))
     && guard !== "signature" && guard !== "api_key" && guard !== "admin") ownerCheck = "no";
 
@@ -136,6 +172,88 @@ export function pyHandlerFacts(h: PyHandler, sig: PySignals, drfView: boolean): 
   else if (h.bodyKnown && h.method === "POST" && (t.has("money") || t.has("credits") || t.has("webhook"))) idempotency = "no";
 
   return { guard, ownerCheck, touches, validatesInput, rateLimited, idempotency, clientOnlyCheck: "unknown" };
+}
+
+/** Signed-in identity expressions for this handler: the framework ones plus each parameter an auth dependency fills. */
+function identities(h: PyHandler): string[] {
+  const out = [...SIGNED_IN];
+  for (const d of h.deps) {
+    if (!d.param || d.kind === "clear" || !/^\w{1,64}$/.test(d.param)) continue;
+    if (d.kind === "session" || /user|principal|identity|account|member|owner|caller|subject/i.test(d.param + " " + d.name)) out.push(d.param);
+  }
+  return out;
+}
+
+/** An owner key compared to / filtered by a signed-in identity (masked text: `["id"]` reads as `["xx"]`). */
+export function ownerScoped(masked: string, ids: string[]): boolean {
+  const ID = `(?:${ids.join("|")})(?![\\w])(?:\\.(?:id|pk|uuid)\\b|\\s*\\[\\s*["']\\w*["']\\s*\\])?`;
+  const re = new RegExp([
+    `\\b${OWNER_KEY}\\s*=(?!=)\\s*${ID}(?![\\w.(\\[])`, // filter(user=request.user), user_id=current_user.id
+    `\\.${OWNER_KEY}\\s*(?:==|!=|\\bis\\b)\\s*${ID}`, // Model.owner_id == user["id"]
+    `${ID}\\s*(?:==|!=)\\s*[\\w.]*\\.${OWNER_KEY}\\b`, // current_user.id != order.user_id
+    `\\b(?:self\\.request\\.user|request\\.user|current_user|g\\.user)\\.\\w+\\.(?:objects\\.)?(?:get|filter|filter_by|all)\\s*\\(`, // request.user.orders.get(...)
+  ].join("|"));
+  return re.test(masked);
+}
+
+/** Optional sign-in reads as nothing: calls with optional=True / auto_error=False, `Optional[User] = Depends(...)`,
+ *  names saying optional / or_none / maybe, and IsAuthenticatedOrReadOnly on a read. They still block a "none" (the
+ *  AUTHISH tests run on the original text). */
+export function neutralOptional(masked: string, method: string): string {
+  const cut: [number, number][] = [];
+  for (const m of masked.matchAll(/\b(optional\s*=\s*True|auto_error\s*=\s*False)\b/g)) {
+    // the enclosing call: the nearest unmatched "(" before it (bounded look-back), and the callee name before that
+    let depth = 0;
+    for (let k = m.index! - 1; k >= 0 && k > m.index! - 400; k--) {
+      const c = masked[k];
+      if (c === ")" || c === "]" || c === "}") depth++;
+      else if (c === "(" || c === "[" || c === "{") {
+        if (depth === 0) { let b = k; while (b > 0 && /[\w.]/.test(masked[b - 1]) && k - b < 200) b--; cut.push([b, k]); break; }
+        depth--;
+      }
+    }
+  }
+  let out = masked;
+  for (const [a, b] of cut.sort((x, y) => y[0] - x[0])) out = out.slice(0, a) + " ".repeat(b - a) + out.slice(b);
+  out = out.replace(/(Optional\s*\[[^\]\n]{0,200}\]|\|\s*None)\s*=\s*(Depends|Security)\s*\(\s*[\w.]*/g, " ");
+  out = out.replace(/\bAnnotated\s*\[\s*(Optional\s*\[[^\]\n]{0,200}\]|[\w.]+\s*\|\s*None)\s*,\s*(Depends|Security)\s*\(\s*[\w.]*/g, " ");
+  out = out.replace(/\b\w*(optional|Optional|OPTIONAL|or_none|OrNone|maybe|Maybe)\w*\b/g, " ");
+  if (method === "GET") out = out.replace(/\bIsAuthenticatedOrReadOnly\b/g, " ");
+  return out;
+}
+
+/**
+ * A real check in masked text: an if / elif / assert whose condition `hit`s and whose branch denies (abort, raise, a 401 /
+ * 403 return, a redirect), or a decorator line that hits (`@user_passes_test(lambda u: u.is_staff)`). `code` is the same
+ * text with strings kept, for conditions that need a string value (`role == "admin"`).
+ */
+export function inCheck(masked: string, code: string, hit: (condMasked: string, condCode: string) => boolean): boolean {
+  for (const m of masked.matchAll(/^[ \t]*(if|elif|assert)\b/gm)) {
+    const s = m.index! + m[0].length;
+    let e = s;
+    for (let depth = 0; e < masked.length && e < s + 400; e++) {
+      const c = masked[e];
+      if (c === "(" || c === "[" || c === "{") depth++;
+      else if (c === ")" || c === "]" || c === "}") depth--;
+      else if (depth <= 0 && (c === ":" || c === "\n")) break;
+    }
+    if (!hit(masked.slice(s, e), code.slice(s, e))) continue;
+    if (m[1] === "assert") return true;
+    // the branch: the rest of the header line and the next three lines
+    let end = e;
+    for (let lines = 0; end < masked.length && end < e + 600; end++) if (masked[end] === "\n" && ++lines > 3) break;
+    if (DENY.test(masked.slice(e, end))) return true;
+  }
+  for (const m of masked.matchAll(/^[ \t]*@[^\n]{0,400}/gm)) if (hit(m[0], code.slice(m.index!, m.index! + m[0].length))) return true;
+  return false;
+}
+
+/** DRF / Django permission methods that return an admin attribute (`def has_permission(...): return request.user.is_staff`). */
+function permissionMethod(masked: string): boolean {
+  for (const m of masked.matchAll(/\bdef\s+(test_func|has_permission|has_object_permission)\b/g)) {
+    if (/\breturn\b[^\n]*(\b(is_superuser|is_staff|is_admin)\b|\bhas_role\s*\()/.test(masked.slice(m.index!, m.index! + 400))) return true;
+  }
+  return false;
 }
 
 /** What the signature injects (FastAPI `Depends(...)` / `Security(...)`): only these can hide a sign-in check, so a

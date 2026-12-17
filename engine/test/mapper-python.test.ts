@@ -178,10 +178,10 @@ test("python mapper: coverage says why (websocket, HEAD, run-time path / methods
 
 test("python mapper: dependency tags only (never package names or versions); app facts from manifests", async () => {
   const fa = await mapFixture("fastapi");
-  assert.deepEqual(fa.summary.deps, ["stripe", "openai"]);
+  assert.deepEqual(fa.summary.deps, ["stripe", "openai", "pg"]); // psycopg -> the pg tag (L1)
   assert.deepEqual(fa.summary.app, { framework: "unknown", frameworkMajor: 0, auth: "session", authProvider: "custom", dataStore: "postgres", deployHint: "unknown" });
   const built = buildSummary(toRawAppFacts(fa), { repoTag: "c".repeat(32) });
-  assert.deepEqual(built.summary.deps, ["stripe", "openai"]);
+  assert.deepEqual(built.summary.deps, ["stripe", "openai"]); // pg is a local-only tag: never on the wire
   assert.ok(!/fastapi|sqlalchemy|psycopg|passlib|uvicorn|0\.115/.test(built.body));
   const dj = await mapFixture("django");
   assert.equal(dj.summary.app.dataStore, "postgres");
