@@ -1,0 +1,28 @@
+# Unit tests on pull requests, on GitHub's free runners for public repositories (the maintainer's laptop keeps local
+# runs light). pull_request only, never pull_request_target: a fork's pull request gets a read-only token and no
+# secrets. Every test uses a temp HOME, so nothing under ~/.xwatch is read or written.
+name: Tests
+on: pull_request
+permissions:
+  contents: read
+concurrency:
+  group: xwatch-tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - name: Tests (temp HOME)
+        run: |
+          export HOME="$(mktemp -d)"
+          git config --global user.name ci
+          git config --global user.email ci@example.invalid
+          npm test

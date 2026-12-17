@@ -1,0 +1,218 @@
+{
+  "summary": {
+    "app": {
+      "framework": "unknown",
+      "frameworkMajor": 0,
+      "auth": "session",
+      "authProvider": "custom",
+      "dataStore": "unknown",
+      "deployHint": "unknown"
+    },
+    "routes": [
+      {
+        "h": "r1",
+        "method": "POST",
+        "shape": [
+          "lit:admin",
+          "lit:other",
+          "param",
+          "lit:other"
+        ],
+        "guard": "admin",
+        "ownerCheck": "unknown",
+        "touches": [
+          "admin"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "unknown",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r2",
+        "method": "GET",
+        "shape": [],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [],
+        "validatesInput": "unknown",
+        "rateLimited": "unknown",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r3",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:other"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [
+          "ai_call"
+        ],
+        "validatesInput": "no",
+        "rateLimited": "unknown",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r4",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:other"
+        ],
+        "guard": "session",
+        "ownerCheck": "unknown",
+        "touches": [
+          "ai_call"
+        ],
+        "validatesInput": "no",
+        "rateLimited": "yes",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r5",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "param",
+          "lit:billing"
+        ],
+        "guard": "session",
+        "ownerCheck": "no",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "unknown",
+        "idempotency": "no",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r6",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "param",
+          "lit:other"
+        ],
+        "guard": "session",
+        "ownerCheck": "yes",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "yes",
+        "idempotency": "yes",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r7",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:other",
+          "param"
+        ],
+        "guard": "none",
+        "ownerCheck": "no",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "unknown",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r8",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:auth"
+        ],
+        "guard": "session",
+        "ownerCheck": "unknown",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "unknown",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      }
+    ],
+    "deps": [
+      "stripe",
+      "anthropic"
+    ]
+  },
+  "handles": {
+    "r1": {
+      "file": "shop/admin.py",
+      "line": 14,
+      "method": "POST",
+      "path": "/admin/users/:uid/ban"
+    },
+    "r2": {
+      "file": "shop/app.py",
+      "line": 16,
+      "method": "GET",
+      "path": "/"
+    },
+    "r3": {
+      "file": "shop/app.py",
+      "line": 21,
+      "method": "POST",
+      "path": "/api/ask"
+    },
+    "r4": {
+      "file": "shop/app.py",
+      "line": 28,
+      "method": "POST",
+      "path": "/api/ask-member"
+    },
+    "r5": {
+      "file": "shop/app.py",
+      "line": 37,
+      "method": "POST",
+      "path": "/api/orders/:order_id/refund"
+    },
+    "r6": {
+      "file": "shop/app.py",
+      "line": 46,
+      "method": "POST",
+      "path": "/api/orders/:order_id/cancel"
+    },
+    "r7": {
+      "file": "shop/app.py",
+      "line": 55,
+      "method": "GET",
+      "path": "/api/profiles/:pid"
+    },
+    "r8": {
+      "file": "shop/app.py",
+      "line": 61,
+      "method": "GET",
+      "path": "/api/me"
+    }
+  },
+  "coverage": [
+    {
+      "file": "shop/app.py",
+      "line": 70,
+      "reason": "dynamic_method"
+    },
+    {
+      "file": "shop/app.py",
+      "line": 75,
+      "reason": "unparsed_export"
+    }
+  ]
+}

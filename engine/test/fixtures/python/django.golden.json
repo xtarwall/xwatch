@@ -1,0 +1,527 @@
+{
+  "summary": {
+    "app": {
+      "framework": "unknown",
+      "frameworkMajor": 0,
+      "auth": "session",
+      "authProvider": "custom",
+      "dataStore": "postgres",
+      "deployHint": "unknown"
+    },
+    "routes": [
+      {
+        "h": "r1",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:billing"
+        ],
+        "guard": "session",
+        "ownerCheck": "unknown",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r2",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "param"
+        ],
+        "guard": "session",
+        "ownerCheck": "no",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r3",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:billing"
+        ],
+        "guard": "session",
+        "ownerCheck": "unknown",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r4",
+        "method": "PUT",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "param"
+        ],
+        "guard": "session",
+        "ownerCheck": "no",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r5",
+        "method": "PATCH",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "param"
+        ],
+        "guard": "session",
+        "ownerCheck": "no",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r6",
+        "method": "DELETE",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "param"
+        ],
+        "guard": "session",
+        "ownerCheck": "no",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r7",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:other"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r8",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:other",
+          "param"
+        ],
+        "guard": "none",
+        "ownerCheck": "no",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r9",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:other"
+        ],
+        "guard": "session",
+        "ownerCheck": "yes",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r10",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:other",
+          "param"
+        ],
+        "guard": "session",
+        "ownerCheck": "yes",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r11",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:other"
+        ],
+        "guard": "session",
+        "ownerCheck": "yes",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r12",
+        "method": "PUT",
+        "shape": [
+          "lit:other",
+          "lit:other",
+          "param"
+        ],
+        "guard": "session",
+        "ownerCheck": "yes",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r13",
+        "method": "PATCH",
+        "shape": [
+          "lit:other",
+          "lit:other",
+          "param"
+        ],
+        "guard": "session",
+        "ownerCheck": "yes",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r14",
+        "method": "DELETE",
+        "shape": [
+          "lit:other",
+          "lit:other",
+          "param"
+        ],
+        "guard": "session",
+        "ownerCheck": "yes",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r15",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:other",
+          "lit:other"
+        ],
+        "guard": "session",
+        "ownerCheck": "yes",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r16",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "param",
+          "lit:billing"
+        ],
+        "guard": "none",
+        "ownerCheck": "no",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "no",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r17",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "param"
+        ],
+        "guard": "session",
+        "ownerCheck": "yes",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r18",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:other"
+        ],
+        "guard": "session",
+        "ownerCheck": "unknown",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r19",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:other"
+        ],
+        "guard": "session",
+        "ownerCheck": "unknown",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r20",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:webhook",
+          "lit:billing"
+        ],
+        "guard": "signature",
+        "ownerCheck": "unknown",
+        "touches": [
+          "money",
+          "webhook"
+        ],
+        "validatesInput": "no",
+        "rateLimited": "no",
+        "idempotency": "yes",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r21",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:other"
+        ],
+        "guard": "session",
+        "ownerCheck": "unknown",
+        "touches": [],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      }
+    ],
+    "deps": [
+      "stripe"
+    ]
+  },
+  "handles": {
+    "r1": {
+      "file": "proj/urls.py",
+      "line": 8,
+      "method": "GET",
+      "path": "/api/invoices"
+    },
+    "r2": {
+      "file": "proj/urls.py",
+      "line": 8,
+      "method": "GET",
+      "path": "/api/invoices/:pk"
+    },
+    "r3": {
+      "file": "proj/urls.py",
+      "line": 8,
+      "method": "POST",
+      "path": "/api/invoices"
+    },
+    "r4": {
+      "file": "proj/urls.py",
+      "line": 8,
+      "method": "PUT",
+      "path": "/api/invoices/:pk"
+    },
+    "r5": {
+      "file": "proj/urls.py",
+      "line": 8,
+      "method": "PATCH",
+      "path": "/api/invoices/:pk"
+    },
+    "r6": {
+      "file": "proj/urls.py",
+      "line": 8,
+      "method": "DELETE",
+      "path": "/api/invoices/:pk"
+    },
+    "r7": {
+      "file": "proj/urls.py",
+      "line": 9,
+      "method": "GET",
+      "path": "/api/customers"
+    },
+    "r8": {
+      "file": "proj/urls.py",
+      "line": 9,
+      "method": "GET",
+      "path": "/api/customers/:pk"
+    },
+    "r9": {
+      "file": "proj/urls.py",
+      "line": 10,
+      "method": "GET",
+      "path": "/api/profiles"
+    },
+    "r10": {
+      "file": "proj/urls.py",
+      "line": 10,
+      "method": "GET",
+      "path": "/api/profiles/:pk"
+    },
+    "r11": {
+      "file": "proj/urls.py",
+      "line": 10,
+      "method": "POST",
+      "path": "/api/profiles"
+    },
+    "r12": {
+      "file": "proj/urls.py",
+      "line": 10,
+      "method": "PUT",
+      "path": "/api/profiles/:pk"
+    },
+    "r13": {
+      "file": "proj/urls.py",
+      "line": 10,
+      "method": "PATCH",
+      "path": "/api/profiles/:pk"
+    },
+    "r14": {
+      "file": "proj/urls.py",
+      "line": 10,
+      "method": "DELETE",
+      "path": "/api/profiles/:pk"
+    },
+    "r15": {
+      "file": "shop/api.py",
+      "line": 28,
+      "method": "POST",
+      "path": "/api/profiles/export"
+    },
+    "r16": {
+      "file": "shop/urls.py",
+      "line": 5,
+      "method": "POST",
+      "path": "/shop/orders/:pk/pay"
+    },
+    "r17": {
+      "file": "shop/urls.py",
+      "line": 6,
+      "method": "GET",
+      "path": "/shop/orders/:pk"
+    },
+    "r18": {
+      "file": "shop/urls.py",
+      "line": 7,
+      "method": "GET",
+      "path": "/shop/account"
+    },
+    "r19": {
+      "file": "shop/urls.py",
+      "line": 7,
+      "method": "POST",
+      "path": "/shop/account"
+    },
+    "r20": {
+      "file": "shop/urls.py",
+      "line": 8,
+      "method": "POST",
+      "path": "/shop/webhooks/stripe"
+    },
+    "r21": {
+      "file": "shop/urls.py",
+      "line": 9,
+      "method": "GET",
+      "path": "/shop/reports"
+    }
+  },
+  "coverage": [
+    {
+      "file": "proj/urls.py",
+      "line": 13,
+      "reason": "framework_owned"
+    },
+    {
+      "file": "proj/urls.py",
+      "line": 16,
+      "reason": "any_method"
+    }
+  ]
+}

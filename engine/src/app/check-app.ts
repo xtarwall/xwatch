@@ -68,6 +68,7 @@ const REASONS: Record<string, string> = {
   unsupported_method: "this method (HEAD, OPTIONS or all) has no slot in the summary", any_method: "the handler answers every method",
   unparsed_export: "its handlers could not be read", no_handler: "no handler export was found",
   server_action: "a server action (no slot in the summary yet)", mount_unresolved: "the router's mount prefix could not be followed",
+  framework_owned: "routes the framework serves itself (such as the Django admin site)",
   over_cap: "over the summary's route or size cap", file_too_large: "the file is too large to read", file_cap: "past the file-count cap",
   symlink: "a linked file (never followed)", unreadable: "the file could not be read",
 };

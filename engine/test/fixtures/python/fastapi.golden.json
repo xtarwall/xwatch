@@ -1,0 +1,329 @@
+{
+  "summary": {
+    "app": {
+      "framework": "unknown",
+      "frameworkMajor": 0,
+      "auth": "session",
+      "authProvider": "custom",
+      "dataStore": "postgres",
+      "deployHint": "unknown"
+    },
+    "routes": [
+      {
+        "h": "r1",
+        "method": "GET",
+        "shape": [
+          "lit:other"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r2",
+        "method": "POST",
+        "shape": [
+          "lit:auth",
+          "lit:auth"
+        ],
+        "guard": "unknown",
+        "ownerCheck": "unknown",
+        "touches": [
+          "personal_data",
+          "credentials"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r3",
+        "method": "DELETE",
+        "shape": [
+          "lit:admin",
+          "lit:other",
+          "param"
+        ],
+        "guard": "none",
+        "ownerCheck": "yes",
+        "touches": [
+          "personal_data",
+          "admin"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r4",
+        "method": "DELETE",
+        "shape": [
+          "lit:admin",
+          "lit:auth",
+          "param"
+        ],
+        "guard": "admin",
+        "ownerCheck": "unknown",
+        "touches": [
+          "admin"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r5",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "lit:billing"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "no",
+        "rateLimited": "no",
+        "idempotency": "no",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r6",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "lit:billing"
+        ],
+        "guard": "session",
+        "ownerCheck": "unknown",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "yes",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r7",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "lit:webhook",
+          "lit:billing"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [
+          "money",
+          "webhook"
+        ],
+        "validatesInput": "no",
+        "rateLimited": "no",
+        "idempotency": "no",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r8",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "lit:webhook",
+          "lit:billing"
+        ],
+        "guard": "signature",
+        "ownerCheck": "unknown",
+        "touches": [
+          "money",
+          "webhook"
+        ],
+        "validatesInput": "no",
+        "rateLimited": "no",
+        "idempotency": "yes",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r9",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:billing",
+          "lit:billing"
+        ],
+        "guard": "none",
+        "ownerCheck": "unknown",
+        "touches": [
+          "money"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r10",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:other",
+          "param"
+        ],
+        "guard": "session",
+        "ownerCheck": "no",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r11",
+        "method": "GET",
+        "shape": [
+          "lit:other",
+          "lit:other",
+          "param",
+          "lit:other"
+        ],
+        "guard": "session",
+        "ownerCheck": "yes",
+        "touches": [
+          "personal_data"
+        ],
+        "validatesInput": "unknown",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      },
+      {
+        "h": "r12",
+        "method": "POST",
+        "shape": [
+          "lit:other",
+          "lit:other",
+          "lit:other"
+        ],
+        "guard": "session",
+        "ownerCheck": "unknown",
+        "touches": [
+          "ai_call"
+        ],
+        "validatesInput": "yes",
+        "rateLimited": "no",
+        "idempotency": "unknown",
+        "clientOnlyCheck": "unknown"
+      }
+    ],
+    "deps": [
+      "stripe",
+      "openai"
+    ]
+  },
+  "handles": {
+    "r1": {
+      "file": "app/main.py",
+      "line": 22,
+      "method": "GET",
+      "path": "/health"
+    },
+    "r2": {
+      "file": "app/main.py",
+      "line": 28,
+      "method": "POST",
+      "path": "/auth/login"
+    },
+    "r3": {
+      "file": "app/main.py",
+      "line": 36,
+      "method": "DELETE",
+      "path": "/admin/users/:user_id"
+    },
+    "r4": {
+      "file": "app/main.py",
+      "line": 43,
+      "method": "DELETE",
+      "path": "/admin/sessions/:sid"
+    },
+    "r5": {
+      "file": "app/routers/billing.py",
+      "line": 16,
+      "method": "POST",
+      "path": "/api/billing/charge"
+    },
+    "r6": {
+      "file": "app/routers/billing.py",
+      "line": 23,
+      "method": "POST",
+      "path": "/api/billing/topup"
+    },
+    "r7": {
+      "file": "app/routers/billing.py",
+      "line": 29,
+      "method": "POST",
+      "path": "/api/billing/webhooks/stripe-unsigned"
+    },
+    "r8": {
+      "file": "app/routers/billing.py",
+      "line": 35,
+      "method": "POST",
+      "path": "/api/billing/webhooks/stripe"
+    },
+    "r9": {
+      "file": "app/routers/billing.py",
+      "line": 44,
+      "method": "GET",
+      "path": "/api/billing/plans"
+    },
+    "r10": {
+      "file": "app/routers/customers.py",
+      "line": 18,
+      "method": "GET",
+      "path": "/api/customers/:customer_id"
+    },
+    "r11": {
+      "file": "app/routers/customers.py",
+      "line": 23,
+      "method": "GET",
+      "path": "/api/customers/:customer_id/profile"
+    },
+    "r12": {
+      "file": "app/routers/customers.py",
+      "line": 28,
+      "method": "POST",
+      "path": "/api/customers/assist"
+    }
+  },
+  "coverage": [
+    {
+      "file": "app/main.py",
+      "line": 49,
+      "reason": "unsupported_method",
+      "method": "WEBSOCKET"
+    },
+    {
+      "file": "app/routers/billing.py",
+      "line": 44,
+      "reason": "unsupported_method",
+      "method": "HEAD"
+    },
+    {
+      "file": "app/routers/customers.py",
+      "line": 34,
+      "reason": "dynamic_path"
+    }
+  ]
+}

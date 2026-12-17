@@ -1,0 +1,8 @@
+fastapi==0.115.0
+uvicorn[standard]==0.30.0
+SQLAlchemy>=2.0
+psycopg[binary]>=3.2
+stripe==10.0.0
+openai>=1.40
+passlib[bcrypt]
+python-jose[cryptography]

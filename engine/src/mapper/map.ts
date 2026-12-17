@@ -18,10 +18,13 @@ import { readPackages, layout, detectApp, detectDeps } from "./detect.ts";
 import { findNextApp, findNextPages, findServerActions } from "./next.ts";
 import { findNode } from "./node.ts";
 import { buildsSqlFromInput, handlerFacts, shapeOf, RATE_ANYWHERE, SESSION_GUARD } from "./facts.ts";
+import { mapPython } from "./lang/python/index.ts";
+import { CODE_EXT } from "./files.ts";
 import type { RepoSignals } from "./facts.ts";
 import type { CoverageEntry, FoundRoute, HandleEntry } from "./types.ts";
 import type { AppSummary, RouteFacts } from "./summary-v1.ts";
-import { LIMITS, METHODS } from "./summary-v1.ts";
+import { DEPS, LIMITS, METHODS } from "./summary-v1.ts";
+import type { Dep } from "./summary-v1.ts";
 
 export interface MapResult {
   summary: AppSummary;
@@ -32,7 +35,8 @@ export interface MapResult {
   stats: { candidates: number; summarised: number; notUnderstood: number; filesRead: number; filesSkipped: number };
   /** LOCAL ONLY: every route found, with its facts, before any cap (input for the brain payload builder). */
   allRoutes: { method: string; path: string; file: string; line: number; facts: RouteFacts }[];
-  /** LOCAL ONLY: npm package names from package.json files (the payload builder reduces them to tags). */
+  /** LOCAL ONLY: npm package names from package.json files, plus the dependency TAGS a language pack worked out
+   *  (Python); the payload builder reduces both to tags. */
   rawDeps: string[];
   /** LOCAL ONLY: routes a local code check flagged (they read code, so they never enter the summary or the payload). */
   localChecks: { kind: "sql_concat"; method: string; path: string; file: string; line: number }[];
@@ -54,11 +58,21 @@ export function mapFiles(files: RepoFile[], skipped: SkippedFile[] = []): MapRes
   };
   const pkg = readPackages(files);
   const lay = layout(files, pkg);
-  const app = detectApp(files, pkg, lay);
-  const deps = detectDeps(pkg).slice(0, LIMITS.maxDeps);
+  const jsApp = detectApp(files, pkg, lay);
+  const py = mapPython(files);
+  // a JS framework wins the app facts; a Python-only app takes the Python pack's (framework "unknown" on schema v1)
+  const app = jsApp.framework === "unknown" && py.app ? {
+    ...py.app,
+    authProvider: py.app.authProvider !== "unknown" ? py.app.authProvider : jsApp.authProvider,
+    auth: py.app.authProvider !== "unknown" ? py.app.auth : jsApp.auth,
+    dataStore: py.app.dataStore !== "unknown" ? py.app.dataStore : jsApp.dataStore,
+    deployHint: py.app.deployHint !== "unknown" ? py.app.deployHint : jsApp.deployHint,
+  } : jsApp;
+  const deps = [...new Set([...detectDeps(pkg), ...(DEPS as readonly string[]).filter((d) => py.depTags.includes(d)) as Dep[]])]
+    .sort((a, b) => DEPS.indexOf(a) - DEPS.indexOf(b)).slice(0, LIMITS.maxDeps);
 
   const found: FoundRoute[] = [];
-  const uncovered: CoverageEntry[] = skipped.filter((s) => /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/.test(s.path)).map(skippedToCoverage);
+  const uncovered: CoverageEntry[] = skipped.filter((s) => CODE_EXT.test(s.path)).map(skippedToCoverage);
   let nodeSignals = { globalGuard: false, globalRateLimit: false };
   let nextGuard = false;
   if (lay.nextApp || lay.nextPages) {
@@ -85,6 +99,8 @@ export function mapFiles(files: RepoFile[], skipped: SkippedFile[] = []): MapRes
     nodeSignals = { globalGuard: d.signals.globalGuard, globalRateLimit: nodeSignals.globalRateLimit || d.signals.globalRateLimit };
   }
 
+  found.push(...py.found); uncovered.push(...py.uncovered);
+
   const rateDep = [...pkg.deps.keys()].some((k) => /^(@upstash\/ratelimit|express-rate-limit|@fastify\/rate-limit|hono-rate-limiter|rate-limiter-flexible|express-slow-down|limiter)$/.test(k));
   const sig: RepoSignals = {
     globalGuard: nextGuard || nodeSignals.globalGuard,
@@ -96,7 +112,7 @@ export function mapFiles(files: RepoFile[], skipped: SkippedFile[] = []): MapRes
   // facts, then a stable order: (file, line, method)
   const rows = found.map((r) => {
     const shape = shapeOf(r.segments);
-    const facts = handlerFacts({ method: r.method, shape, code: r.code, masked: r.masked, wrappers: r.wrappers, imports: r.imports, bodyKnown: r.bodyKnown, segments: r.segments }, sig);
+    const facts = r.facts ?? handlerFacts({ method: r.method, shape, code: r.code, masked: r.masked, wrappers: r.wrappers, imports: r.imports, bodyKnown: r.bodyKnown, segments: r.segments }, sig);
     return { r, shape: shape.slice(0, LIMITS.maxTagsPerRoute), facts };
   });
   rows.sort((a, b) => (a.r.file < b.r.file ? -1 : a.r.file > b.r.file ? 1 : 0) || a.r.line - b.r.line
@@ -141,8 +157,8 @@ export function mapFiles(files: RepoFile[], skipped: SkippedFile[] = []): MapRes
     coverage: uncovered,
     stats: { candidates, summarised: out.summary.routes.length, notUnderstood: uncovered.length, filesRead: files.length, filesSkipped: skipped.length },
     allRoutes: rows.map((x) => ({ method: x.r.method, path: "/" + x.r.segments.join("/"), file: x.r.file, line: x.r.line, facts: { h: "", method: x.r.method, shape: x.shape, ...x.facts } })),
-    rawDeps: [...pkg.deps.keys()].sort(),
-    localChecks: rows.filter((x) => x.r.bodyKnown && buildsSqlFromInput(x.r.code, x.r.masked))
+    rawDeps: [...new Set([...pkg.deps.keys(), ...py.depTags])].sort(),
+    localChecks: rows.filter((x) => x.r.bodyKnown && !x.r.lang && buildsSqlFromInput(x.r.code, x.r.masked))
       .map((x) => ({ kind: "sql_concat" as const, method: x.r.method, path: "/" + x.r.segments.join("/"), file: x.r.file, line: x.r.line })),
   };
 }

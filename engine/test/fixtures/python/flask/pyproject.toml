@@ -1,0 +1,11 @@
+[project]
+name = "fixture-flask"
+version = "0.1.0"
+dependencies = [
+  "Flask>=3.0",
+  "Flask-Login>=0.6",
+  "Flask-Limiter>=3.5",
+  "Flask-SQLAlchemy>=3.1",
+  "anthropic>=0.34",
+  "stripe>=10",
+]

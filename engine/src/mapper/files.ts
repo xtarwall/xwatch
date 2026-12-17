@@ -18,13 +18,14 @@ export const MAX_FILES_LISTED = 20_000;
 export const MAX_FILES_READ = 4_000;
 export const MAX_FILE_BYTES = 512 * 1024;
 
-const CODE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
-const META_FILE = /(^|\/)(package\.json|wrangler\.(toml|json|jsonc)|vercel\.json|Dockerfile|netlify\.toml|fly\.toml)$/;
-/** denied at any depth: dependencies and tool caches. */
-const DENY_ANY = /(^|\/)(node_modules|\.next|\.git|\.turbo|\.output|\.wrangler|\.vercel)(\/|$)/;
+/** source files of the language packs: JavaScript / TypeScript, and Python (engine/src/mapper/lang/python). */
+export const CODE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|py)$/;
+const META_FILE = /(^|\/)(package\.json|wrangler\.(toml|json|jsonc)|vercel\.json|Dockerfile|netlify\.toml|fly\.toml|pyproject\.toml|requirements[^/]*\.txt|Pipfile|setup\.cfg)$|(^|\/)requirements\/[^/]+\.txt$/;
+/** denied at any depth: dependencies, virtual environments, tool caches and database migrations. */
+const DENY_ANY = /(^|\/)(node_modules|\.next|\.git|\.turbo|\.output|\.wrangler|\.vercel|\.venv|venv|__pycache__|site-packages|\.tox|\.nox|\.mypy_cache|\.pytest_cache|\.ruff_cache|\.eggs|[^/]+\.egg-info)(\/|$)|(^|\/)migrations\/[^/]+\.py$/;
 /** denied only at the repo top or a package root, so `app/api/test/route.ts` is still read. */
 const DENY_TOP = /^(?:(?:packages|apps)\/[^/]+\/)?(dist|build|out|coverage|vendor|test|tests|e2e|cypress|playwright)\//;
-const TEST_FILE = /(^|\/)(__tests__|__mocks__)\/|\.(test|spec|stories)\.[a-z]+$|\.d\.ts$/;
+const TEST_FILE = /(^|\/)(__tests__|__mocks__)\/|\.(test|spec|stories)\.[a-z]+$|\.d\.ts$|(^|\/)(test_[^/]*|[^/]*_test|conftest|tests)\.py$|(^|\/)tests\/[^/]+\.py$/;
 
 export interface RepoFile {
   /** root-relative path (local only; never enters the summary). */
