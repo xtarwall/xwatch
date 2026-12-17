@@ -48,8 +48,14 @@ function skippedToCoverage(s: SkippedFile): CoverageEntry {
   return { file: s.path, line: 0, reason: s.reason };
 }
 
+/** Python sources and manifests: read by the Python pack only. */
+const PY_ONLY = /\.py$|(^|\/)(pyproject\.toml|requirements[^/]*\.txt|Pipfile|setup\.cfg)$|(^|\/)requirements\/[^/]+\.txt$/;
+
 /** Pure core: map already-read files (tests call this directly with fixture files). */
-export function mapFiles(files: RepoFile[], skipped: SkippedFile[] = []): MapResult {
+export function mapFiles(allFiles: RepoFile[], skipped: SkippedFile[] = []): MapResult {
+  // the JS finders see only JS / TS and their manifests; a language pack reads its own files (a Next.js or Express app
+  // next to a Python backend keeps exactly the facts it had alone)
+  const files = allFiles.filter((f) => !PY_ONLY.test(f.path));
   const cacheMap = new Map<string, Source>();
   const cache = (f: RepoFile) => {
     let s = cacheMap.get(f.path);
@@ -59,7 +65,7 @@ export function mapFiles(files: RepoFile[], skipped: SkippedFile[] = []): MapRes
   const pkg = readPackages(files);
   const lay = layout(files, pkg);
   const jsApp = detectApp(files, pkg, lay);
-  const py = mapPython(files);
+  const py = mapPython(allFiles);
   // a JS framework wins the app facts; a Python-only app takes the Python pack's (framework "unknown" on schema v1)
   const app = jsApp.framework === "unknown" && py.app ? {
     ...py.app,
@@ -155,7 +161,7 @@ export function mapFiles(files: RepoFile[], skipped: SkippedFile[] = []): MapRes
     summary: out.summary,
     handles: out.handles,
     coverage: uncovered,
-    stats: { candidates, summarised: out.summary.routes.length, notUnderstood: uncovered.length, filesRead: files.length, filesSkipped: skipped.length },
+    stats: { candidates, summarised: out.summary.routes.length, notUnderstood: uncovered.length, filesRead: allFiles.length, filesSkipped: skipped.length },
     allRoutes: rows.map((x) => ({ method: x.r.method, path: "/" + x.r.segments.join("/"), file: x.r.file, line: x.r.line, facts: { h: "", method: x.r.method, shape: x.shape, ...x.facts } })),
     rawDeps: [...new Set([...pkg.deps.keys(), ...py.depTags])].sort(),
     localChecks: rows.filter((x) => x.r.bodyKnown && !x.r.lang && buildsSqlFromInput(x.r.code, x.r.masked))

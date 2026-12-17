@@ -113,7 +113,11 @@ export function pyHandlerFacts(h: PyHandler, sig: PySignals, drfView: boolean): 
 
   let ownerCheck: Tri = "unknown";
   const paramRead = h.params.some((p) => new RegExp(`\\b${p}\\b`).test(h.masked)) || /\bself\.kwargs\b|\bkwargs\s*\[/.test(h.masked);
-  if (OWNER.test(scan)) ownerCheck = "yes";
+  // a path parameter named like an owner key (`/orgs/{org_id}/...`) is the id being asked for, not a check against
+  // the signed-in user: it alone says neither yes nor no
+  const scanNoParams = h.params.length ? scan.replace(new RegExp(`\\b(${h.params.join("|")})\\b`, "g"), "_") : scan;
+  if (OWNER.test(scanNoParams)) ownerCheck = "yes";
+  else if (OWNER.test(scan)) ownerCheck = "unknown";
   else if (h.bodyKnown && paramRead && DB_BY_ID.test(h.masked) && !(sig.supabaseData && /\.table\s*\(/.test(h.masked))
     && guard !== "signature" && guard !== "api_key" && guard !== "admin") ownerCheck = "no";
 

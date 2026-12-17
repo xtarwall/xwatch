@@ -273,3 +273,24 @@ test("JS apps are unchanged by the Python pack (no Python files: no Python facts
   assert.deepEqual(r.rawDeps, ["express", "stripe"]);
   assert.deepEqual(r.summary.deps, ["stripe"]);
 });
+
+test("mixed repo: a JS app next to a Python backend keeps its own facts; each route is found once", () => {
+  const js = [
+    { path: "package.json", text: JSON.stringify({ dependencies: { express: "4.21.0", openai: "4.0.0" } }) },
+    { path: "server.js", text: `import express from "express";\nimport OpenAI from "openai";\nconst app = express();\nconst openai = new OpenAI();\napp.post("/api/chat", requireAuth, async (req, res) => {\n  const out = await openai.chat.completions.create({ model: "m", messages: [] });\n  res.json(out);\n});\n` },
+  ];
+  const py = [
+    { path: "requirements.txt", text: "flask\nflask-limiter\n" },
+    { path: "py/app.py", text: `from flask import Flask\napp = Flask(__name__)\nlimiter = None\n@app.post("/py/ask")\ndef ask():\n    return "x"\n` },
+  ];
+  const alone = mapFiles(js);
+  const mixed = mapFiles([...js, ...py]);
+  const jsRoute = (r: MapResult) => { const [h] = [...r.handles].find(([, t]) => t.path === "/api/chat")!; return r.summary.routes.find((x) => x.h === h)!; };
+  const { h: _a, ...a } = jsRoute(alone);
+  const { h: _b, ...b } = jsRoute(mixed);
+  assert.deepEqual(b, a);
+  assert.equal(a.rateLimited, "no");
+  assert.equal(mixed.summary.app.framework, "express");
+  assert.equal([...mixed.handles.values()].filter((t) => t.path === "/py/ask").length, 1);
+  assert.equal(mixed.stats.filesRead, 4);
+});
