@@ -71,14 +71,17 @@ async function runShare(sub: string, env: { [k: string]: string | undefined }, i
   // Fix round L7: the leave is ALWAYS attempted when the install is registered or this install ever sent the flag (the
   // g2-shared marker; unreadable = maybe), even when consent.json was reset or lost. An unreadable consent.json shares
   // nothing (no flag), so there is nothing to switch off there.
-  const rec = await readConsent(home).catch(() => undefined);
+  let unreadable = false;
+  const rec = await readConsent(home).catch(() => { unreadable = true; return undefined; });
   if (rec) await writeShare(home, false, now, rec.share?.version ?? SHARE_VERSION);
-  io.stdout("The shared threat brain is off on this machine: nothing more is added to the shared pool.\n");
+  // consent.json cannot be read (e.g. its mode): nothing could be written, and once it is fixed sharing could be on again
+  if (unreadable) io.stdout("Switching off on this machine is unconfirmed: consent.json could not be read. Fix it (`xwatch brain status` says why), then run `xwatch brain share off` again.\n");
+  else io.stdout("The shared threat brain is off on this machine: nothing more is added to the shared pool.\n");
   const marked = await everShared(home);
   const unconfirmed = (why: string) => { io.stdout(`Removal unconfirmed: this week's counts could not be removed yet: ${why}. Run \`xwatch brain share off\` again to remove them.\n${SHARE_OFF_NOTE}\n`); return 1; };
   const ep = brainEndpoint(env);
   if (typeof ep === "string") {
-    if (marked === false && !(await BrainClient.isRegistered(home))) { io.stdout(`${SHARE_OFF_NOTE}\n`); return 0; } // never sent: nothing of this install is in the pool
+    if (marked === false && !(await BrainClient.isRegistered(home))) { io.stdout(`${SHARE_OFF_NOTE}\n`); return unreadable ? 1 : 0; } // never sent: nothing of this install is in the pool
     return unconfirmed(NO_ANSWER_TEXT[ep]);
   }
   const install = await loadOrCreateInstall(home);
@@ -86,7 +89,7 @@ async function runShare(sub: string, env: { [k: string]: string | undefined }, i
   if (res.ok) io.stdout(`This week's counts from this install were removed (${res.removed}).\n${SHARE_OFF_NOTE}\n`);
   else if (res.why === "not_registered") io.stdout(`This install never reached the brain, so nothing of it is in the pool.\n${SHARE_OFF_NOTE}\n`);
   else return unconfirmed(NO_ANSWER_TEXT[res.why]);
-  return 0;
+  return unreadable ? 1 : 0;
 }
 
 

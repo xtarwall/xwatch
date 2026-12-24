@@ -7,7 +7,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, createPublicKey, verify as edVerify } from "node:crypto";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runBrain } from "../src/cli/brain.ts";
@@ -281,4 +281,16 @@ test("L8: a 401 stale_week (the brain's actual reply) is re-signed and retried o
   const b3 = fakeBrain(200, [{ status: 401, text: '{"error":"stale_week"}' }, { status: 401, text: '{"error":"stale_week"}' }]); const h3 = home();
   await writeConsent(h3, "allowed"); await writeShare(h3, true); await check(b3, h3, repo());
   assert.equal(await off(b3, h3, ioOf().io), 1); assert.equal(leaves(b3).length, 2);
+});
+
+test("share off with an unreadable consent.json (mode 0644): says switching off is unconfirmed, still sends the leave, exits 1", async () => {
+  const b = fakeBrain(); const h = home(); const r = repo(); await writeConsent(h, "allowed"); await writeShare(h, true); await check(b, h, r);
+  chmodSync(join(h, "consent.json"), 0o644);
+  const { io, out } = ioOf();
+  assert.equal(await off(b, h, io), 1);
+  assert.match(out.join(""), /Switching off on this machine is unconfirmed/);
+  assert.equal(leaves(b).length, 1, "the leave was still sent"); assert.match(out.join(""), /removed \(3\)/);
+  chmodSync(join(h, "consent.json"), 0o600);
+  assert.equal(await off(b, h, ioOf().io), 0, "fixed: off for real");
+  assert.equal(shareStatus(await readConsent(h)), "off");
 });
