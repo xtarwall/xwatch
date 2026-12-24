@@ -160,6 +160,18 @@ export async function everShared(home: string, seam?: PlatformSeam): Promise<boo
   try { return (await fh.readFile("utf8")).trim() === '{"v":1}' ? true : null; } catch { return null; } finally { await fh.close(); }
 }
 
+/** Auto #36: `share off` found consent.json present but unreadable (mode, link, malformed). It is atomically replaced
+ *  (temp file + rename; a link is replaced, never followed) with a fail-closed record: the brain yes OFF and the share
+ *  yes OFF, so a later fix of the old file can never make sharing read as "on" again. Throws when the write fails. */
+export async function writeFailClosedConsent(home: string, now = new Date()): Promise<string> {
+  await assertOutsideRepos(home);
+  await ensurePrivateDir(home);
+  const file = join(home, FILE); const at = now.toISOString();
+  const rec: ConsentRecord = { v: 1, state: "off", terms: BRAIN_TERMS_VERSION, at, share: { on: false, version: SHARE_VERSION, at } };
+  await writeFileAtomic(file, JSON.stringify(rec) + "\n", 0o600);
+  return file;
+}
+
 /** Writes the share yes (on) or takes it back (off). Needs an existing brain record; the brain yes is kept unchanged. */
 export async function writeShare(home: string, on: boolean, now = new Date(), version = SHARE_VERSION): Promise<string> {
   await assertOutsideRepos(home);

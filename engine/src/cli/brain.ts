@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { xwatchHome } from "../brain/sent-log.ts";
 import { FREE_LIMITS, todaySentCount } from "../brain/status.ts";
 import { loadOrCreateInstall } from "../brain/identity.ts";
-import { BRAIN_TERMS_VERSION, SHARE_CLEARED_NOTE, SHARE_OFF_NOTE, SHARE_VERSION, consentStatus, consentText, everShared, readConsent, shareStatus, shareText, writeConsent, writeConsentNoting, writeShare } from "../brain/consent.ts";
+import { BRAIN_TERMS_VERSION, SHARE_CLEARED_NOTE, SHARE_OFF_NOTE, SHARE_VERSION, consentStatus, consentText, everShared, readConsent, shareStatus, shareText, writeConsent, writeConsentNoting, writeFailClosedConsent, writeShare } from "../brain/consent.ts";
 import { BrainClient, NO_ANSWER_TEXT, brainEndpoint, type FetchLike } from "../brain/client.ts";
 
 export const BRAIN_USAGE = "usage: xwatch brain allow | off | status | share on | share off | share status";
@@ -71,17 +71,24 @@ async function runShare(sub: string, env: { [k: string]: string | undefined }, i
   // Fix round L7: the leave is ALWAYS attempted when the install is registered or this install ever sent the flag (the
   // g2-shared marker; unreadable = maybe), even when consent.json was reset or lost. An unreadable consent.json shares
   // nothing (no flag), so there is nothing to switch off there.
-  let unreadable = false;
+  // Auto #36: only a MISSING consent.json is "already off". Any other read failure (mode, link, malformed) = it is
+  // atomically replaced with a fail-closed record (brain off, share off), so it can never read as "on" again once fixed.
+  // If even that write fails: the leave is still sent, the person is told the local switch-off failed, exit 1.
+  let unreadable = false; let localFailed = false;
   const rec = await readConsent(home).catch(() => { unreadable = true; return undefined; });
-  if (rec) await writeShare(home, false, now, rec.share?.version ?? SHARE_VERSION);
-  // consent.json cannot be read (e.g. its mode): nothing could be written, and once it is fixed sharing could be on again
-  if (unreadable) io.stdout("Switching off on this machine is unconfirmed: consent.json could not be read. Fix it (`xwatch brain status` says why), then run `xwatch brain share off` again.\n");
+  if (rec) {
+    try { await writeShare(home, false, now, rec.share?.version ?? SHARE_VERSION); } catch { localFailed = true; }
+  } else if (unreadable) {
+    try { await writeFailClosedConsent(home, now); } catch { localFailed = true; }
+  }
+  if (localFailed) io.stdout("Switching off on this machine FAILED: consent.json could not be written. Fix it (`xwatch brain status` says why), then run `xwatch brain share off` again.\n");
+  else if (unreadable) io.stdout("consent.json could not be read, so it was replaced with a record that keeps the brain and the shared threat brain off on this machine: nothing more is added to the shared pool. `xwatch brain allow` turns the brain back on.\n");
   else io.stdout("The shared threat brain is off on this machine: nothing more is added to the shared pool.\n");
   const marked = await everShared(home);
   const unconfirmed = (why: string) => { io.stdout(`Removal unconfirmed: this week's counts could not be removed yet: ${why}. Run \`xwatch brain share off\` again to remove them.\n${SHARE_OFF_NOTE}\n`); return 1; };
   const ep = brainEndpoint(env);
   if (typeof ep === "string") {
-    if (marked === false && !(await BrainClient.isRegistered(home))) { io.stdout(`${SHARE_OFF_NOTE}\n`); return unreadable ? 1 : 0; } // never sent: nothing of this install is in the pool
+    if (marked === false && !(await BrainClient.isRegistered(home))) { io.stdout(`${SHARE_OFF_NOTE}\n`); return localFailed ? 1 : 0; } // never sent: nothing of this install is in the pool
     return unconfirmed(NO_ANSWER_TEXT[ep]);
   }
   const install = await loadOrCreateInstall(home);
@@ -89,7 +96,7 @@ async function runShare(sub: string, env: { [k: string]: string | undefined }, i
   if (res.ok) io.stdout(`This week's counts from this install were removed (${res.removed}).\n${SHARE_OFF_NOTE}\n`);
   else if (res.why === "not_registered") io.stdout(`This install never reached the brain, so nothing of it is in the pool.\n${SHARE_OFF_NOTE}\n`);
   else return unconfirmed(NO_ANSWER_TEXT[res.why]);
-  return unreadable ? 1 : 0;
+  return localFailed ? 1 : 0;
 }
 
 

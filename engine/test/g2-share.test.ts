@@ -283,14 +283,30 @@ test("L8: a 401 stale_week (the brain's actual reply) is re-signed and retried o
   assert.equal(await off(b3, h3, ioOf().io), 1); assert.equal(leaves(b3).length, 2);
 });
 
-test("share off with an unreadable consent.json (mode 0644): says switching off is unconfirmed, still sends the leave, exits 1", async () => {
+test("auto #36: share off with an unreadable consent.json (mode 0644 / malformed) atomically replaces it with a fail-closed record (brain off, share off), sends the leave, exits 0", async () => {
+  for (const spoil of [(f: string) => chmodSync(f, 0o644), (f: string) => writeFileSync(f, "{not json", { mode: 0o600 })]) {
+    const b = fakeBrain(); const h = home(); const r = repo(); await writeConsent(h, "allowed"); await writeShare(h, true); await check(b, h, r);
+    spoil(join(h, "consent.json"));
+    const { io, out } = ioOf();
+    assert.equal(await off(b, h, io), 0);
+    assert.match(out.join(""), /replaced with a record that keeps the brain and the shared threat brain off/);
+    assert.equal(leaves(b).length, 1, "the leave was sent"); assert.match(out.join(""), /removed \(3\)/);
+    assert.equal(statSync(join(h, "consent.json")).mode & 0o777, 0o600);
+    const rec = await readConsent(h); // round-trips the strict key check
+    assert.equal(shareStatus(rec), "off"); assert.equal(rec?.share?.on, false); assert.equal(rec?.state, "off");
+    assert.equal(sharing(rec), false);
+  }
+});
+
+test("auto #36: share off when the fail-closed replace itself fails: still sends the leave, says the local switch-off failed, exits 1; a missing file = already off", async () => {
   const b = fakeBrain(); const h = home(); const r = repo(); await writeConsent(h, "allowed"); await writeShare(h, true); await check(b, h, r);
-  chmodSync(join(h, "consent.json"), 0o644);
+  const f = join(h, "consent.json"); rmSync(f); mkdirSync(f); writeFileSync(join(f, "x"), "x"); // a non-empty directory: unreadable AND not replaceable
   const { io, out } = ioOf();
   assert.equal(await off(b, h, io), 1);
-  assert.match(out.join(""), /Switching off on this machine is unconfirmed/);
+  assert.match(out.join(""), /Switching off on this machine FAILED/);
   assert.equal(leaves(b).length, 1, "the leave was still sent"); assert.match(out.join(""), /removed \(3\)/);
-  chmodSync(join(h, "consent.json"), 0o600);
-  assert.equal(await off(b, h, ioOf().io), 0, "fixed: off for real");
-  assert.equal(shareStatus(await readConsent(h)), "off");
+  rmSync(f, { recursive: true });
+  const o2 = ioOf();
+  assert.equal(await off(b, h, o2.io), 0, "missing = already off");
+  assert.match(o2.out.join(""), /The shared threat brain is off on this machine/);
 });
