@@ -13,7 +13,7 @@ import { resolve } from "node:path";
 import { buildSummary, type AppMapper, type HandleTarget, type RawAppFacts } from "../brain/payload.ts";
 import { loadOrCreateInstall, repoTagFor, rootCommit } from "../brain/identity.ts";
 import { assertOutsideRepos, writeSentLog, xwatchHome } from "../brain/sent-log.ts";
-import { BRAIN_TERMS_VERSION, CONSENT_FALLBACK, consentStatus, consentText, readConsent, writeConsent, type ConsentStatus } from "../brain/consent.ts";
+import { BRAIN_TERMS_VERSION, CONSENT_FALLBACK, consentStatus, consentText, readConsent, sharing, writeConsent, type ConsentStatus } from "../brain/consent.ts";
 import { BrainClient, NO_ANSWER_TEXT, brainEndpoint, type BrainEndpoint, type FetchLike, type NoAnswer } from "../brain/client.ts";
 import { METHODS, type Severity, type Summary } from "../brain/schema-v1.ts";
 import { createAppMapper } from "../mapper/adapter.ts";
@@ -209,7 +209,9 @@ export async function runAppCheck(repoTop: string, deps: AppCheckDeps): Promise<
   const tag = repoTagFor(install.secret, await rootCommit(repoTop));
   const mapper = deps.mapper ?? createAppMapper();
   const facts = await mapper.map(repoTop);
-  const built = buildSummary(facts, { repoTag: tag });
+  // shared threat brain: the flag rides in the summary only while its own yes is in force (read before the check runs,
+  // so only checks that end after the yes contribute)
+  const built = buildSummary(facts, { repoTag: tag, share: sharing(await readConsent(home).catch(() => null)) });
   // infrastructure as code: read locally after the summary is built, from its own module; it never touches `built`
   const infra = deps.iac === false ? null : await (deps.iac ?? (async (top: string) => scanIac(await resolveRepo(top))))(repoTop).catch(() => null);
 

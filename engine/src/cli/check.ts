@@ -23,6 +23,7 @@ import { runAppCheck, renderReport, shownFindings, PLAIN, type AppCheckDeps } fr
 import type { BrainEndpoint, FetchLike } from "../brain/client.ts";
 import { loadOrCreateInstall, repoTagFor, rootCommit } from "../brain/identity.ts";
 import { xwatchHome, assertOutsideRepos } from "../brain/sent-log.ts";
+import { readConsent, sharing } from "../brain/consent.ts";
 import { refuseOutputsInside } from "../util/outside-repo.ts";
 import { exportArgsFrom, ExportArgsError, EXPORT_USAGE, EXPORT_VALUE_FLAGS, EXPORT_BOOL_FLAGS, fromCheck, writeExports, exportRepoId, type ExportArgs } from "../export/index.ts";
 import { PACKAGE_VERSION } from "../version.ts";
@@ -121,7 +122,7 @@ export async function runCheck(argv: readonly string[], env: { [k: string]: stri
     const install = await loadOrCreateInstall(home);
     const tag = repoTagFor(install.secret, await rootCommit(repo.top));
     const facts = await (seams.mapper ?? createAppMapper()).map(repo.top);
-    const built = buildSummary(facts, { repoTag: tag });
+    const built = buildSummary(facts, { repoTag: tag, share: sharing(await readConsent(home).catch(() => null)) });
     io.stdout(built.body);
     io.stderr(
       `\nxwatch check: nothing was sent. Above: the exact body (${new TextEncoder().encode(built.body).length} bytes), ` +

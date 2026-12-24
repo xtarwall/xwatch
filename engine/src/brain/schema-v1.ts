@@ -139,6 +139,9 @@ export interface Summary {
   app: AppSummary;
   routes: RouteSummary[];
   deps: Dep[];
+  /** Shared threat brain (G2): present, and exactly 1, only while the person said a separate yes to sharing
+   *  (`xwatch brain share on`); absent otherwise. Never 0: "off" has one encoding, the missing key. */
+  share?: 1;
 }
 
 export interface Finding {
@@ -250,6 +253,8 @@ function utf8Length(s: string): number {
 // ---- summary ----
 
 const SUMMARY_KEYS = ["v", "client", "repoTag", "app", "routes", "deps"] as const;
+/** G2: the optional `share` key always comes last */
+const SHARE_KEY = "share" as const;
 const APP_KEYS = ["framework", "frameworkMajor", "auth", "authProvider", "dataStore", "deployHint"] as const;
 const ROUTE_KEYS = [
   "h", "method", "shape", "guard", "ownerCheck", "touches", "validatesInput", "rateLimited", "idempotency", "clientOnlyCheck",
@@ -257,7 +262,10 @@ const ROUTE_KEYS = [
 
 /** Validate a parsed summary in place (no copy, no coercion). Throws SchemaError; returns the same value typed. */
 export function validateSummary(x: unknown): Summary {
-  const s = plainObject(x, "", SUMMARY_KEYS);
+  // G2: the key set gains `share` only when it is present (read as a plain data property only; no getter runs)
+  const withShare = typeof x === "object" && x !== null && Object.prototype.hasOwnProperty.call(x, SHARE_KEY);
+  const s = plainObject(x, "", withShare ? [...SUMMARY_KEYS, SHARE_KEY] : SUMMARY_KEYS);
+  if (withShare && s.share !== 1) throw new SchemaError("bad_value", "share");
   if (s.v !== SCHEMA_VERSION) throw new SchemaError("bad_value", "v");
   member(CLIENT_VERSIONS, s.client, "client");
   matches(REPO_TAG_RE, s.repoTag, "repoTag");
@@ -305,12 +313,14 @@ export function serializeRoute(r: RouteSummary): string {
 /** Canonical text of a VALIDATED summary: fixed key order, no whitespace. Only allow-listed keys are copied. */
 export function serializeSummary(s: Summary): string {
   const a = s.app;
-  return JSON.stringify({
+  const base = {
     v: s.v, client: s.client, repoTag: s.repoTag,
     app: { framework: a.framework, frameworkMajor: a.frameworkMajor, auth: a.auth, authProvider: a.authProvider, dataStore: a.dataStore, deployHint: a.deployHint },
     routes: s.routes.map(canonicalRoute),
     deps: [...s.deps],
-  });
+  };
+  // G2: `share` is written last, and only as 1 (a summary without it has exactly the text it always had)
+  return JSON.stringify(s.share === 1 ? { ...base, share: 1 } : base);
 }
 
 /** Strict parse of the exact text a client sends: size cap, JSON, schema, then canonical-form equality. */

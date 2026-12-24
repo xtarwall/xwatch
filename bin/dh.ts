@@ -14,7 +14,7 @@
  *                       Zero-config app check: maps the app, uses the free Xtarwall brain after your yes, else offline checks.
  *   xwatch check --show-payload [--repo dir]
  *                       Print exactly what would be sent to the free Xtarwall brain; sends nothing.
- *   xwatch brain allow | off | status
+ *   xwatch brain allow | off | status | share on|off|status
  *                       Your yes for the free Xtarwall brain (asked once), take it back, or see its state.
  *   xwatch sent --last  Print exactly what was last sent to the free Xtarwall brain (byte for byte).
  *   xwatch defend [--repo dir]
@@ -104,6 +104,6 @@ if (cmd === "mcp") {
 } else if (cmd === "a2a") {
   await (await import("../engine/src/a2a/entry.ts")).startA2a(process.argv.slice(3));
 } else {
-  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n       xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]\n                   [--format sarif|asff|ocsf|scc|sentinel[,…] --out dir [--only-proven]]\n       xwatch check [--repo dir] [--format sarif|asff|ocsf|scc|sentinel[,…] --out dir [--only-proven]]\n       xwatch check --show-payload [--repo dir]\n       xwatch brain allow | off | status\n       xwatch sent --last\n       xwatch defend [--repo dir]\n       xwatch --version\n(also installed as xtarwall-watch)");
+  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n       xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]\n                   [--format sarif|asff|ocsf|scc|sentinel[,…] --out dir [--only-proven]]\n       xwatch check [--repo dir] [--format sarif|asff|ocsf|scc|sentinel[,…] --out dir [--only-proven]]\n       xwatch check --show-payload [--repo dir]\n       xwatch brain allow | off | status | share on|off|status\n       xwatch sent --last\n       xwatch defend [--repo dir]\n       xwatch --version\n(also installed as xtarwall-watch)");
   process.exit(cmd === "help" || cmd === "--help" ? 0 : 1);
 }

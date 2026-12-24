@@ -31,7 +31,29 @@ export function consentText(): string {
 }
 
 export type ConsentState = "allowed" | "off" | "not_now";
-export interface ConsentRecord { v: 1; state: ConsentState; terms: string; at: string }
+/** The shared threat brain (G2): its OWN yes, separate from the brain yes above (Brain API Terms section 8A). */
+export interface ShareRecord { on: boolean; version: string; at: string }
+export interface ConsentRecord { v: 1; state: ConsentState; terms: string; at: string; share?: ShareRecord }
+
+/** The shared threat brain wording version the share yes is for. Any change makes every stored share yes stale: XWatch
+ *  then adds nothing to the pool until the person says yes again (Brain API Terms section 12.2). */
+export const SHARE_VERSION = "g2-2026-12-24";
+/** Brain API Terms section 8A, word for word (shown before the share yes). */
+export const SHARE_TITLE = "Switch on the shared threat brain?";
+export const SHARE_LINES = [
+  "8A.1 The shared threat brain is off unless you switch it on with `xwatch brain share on`, or by answering yes when XWatch asks. Your yes to the brain (section 1.3) does not switch it on. Your coding agent cannot switch it on for you.",
+  "8A.2 When it is on, the brain adds counts of the attack types it found to a pool shared with other users, as section 3.9 of our Privacy Policy describes. The counts never include your code, routes, identifiers or addresses.",
+  "8A.3 In return, the brain's advice to you takes account of attack types that are rising across the pool. Rising signals are suspected trends, not proof, and section 10 applies to them.",
+  "8A.4 You may switch it off at any time with `xwatch brain share off`.",
+  "8A.5 Section 4 applies to the pool: you must not send made-up or repeated summaries to steer it, and you must not try to identify any contributor from the shared counts.",
+  "Brain API Terms: xtarwall.com/brain-terms/ (section 8A). Privacy Policy: xtarwall.com/privacy/ (section 3.9).",
+] as const;
+/** Said on `share off`. Fixed text (never the server's words): closed weeks cannot be removed. */
+export const SHARE_OFF_NOTE = "Counts from weeks already closed cannot be removed: that week's key was destroyed, so nobody, including Xtarwall, can tell which counts were yours.";
+
+export function shareText(): string {
+  return [SHARE_TITLE, ...SHARE_LINES].join("\n");
+}
 /** What the stored record means today. `stale` = a yes (or not-now) given for older Brain Terms: ask again. */
 export type ConsentStatus = "allowed" | "off" | "not_now" | "not_asked" | "stale";
 
@@ -59,6 +81,15 @@ export async function readConsent(home: string, seam?: PlatformSeam): Promise<Co
     if (!o || o.v !== 1 || !["allowed", "off", "not_now"].includes(o.state as string) || typeof o.terms !== "string" || typeof o.at !== "string") {
       throw new ConsentError("consent.json is malformed");
     }
+    const keys = Object.keys(o).sort().join(",");
+    if (keys !== "at,state,terms,v" && keys !== "at,share,state,terms,v") throw new ConsentError("consent.json is malformed");
+    if ("share" in o) {
+      const sh = o.share as Record<string, unknown> | null;
+      if (!sh || typeof sh !== "object" || Array.isArray(sh) || Object.keys(sh).sort().join(",") !== "at,on,version"
+        || typeof sh.on !== "boolean" || typeof sh.version !== "string" || typeof sh.at !== "string") {
+        throw new ConsentError("consent.json is malformed");
+      }
+    }
     return o as unknown as ConsentRecord;
   } finally {
     await fh.close();
@@ -72,11 +103,42 @@ export function consentStatus(rec: ConsentRecord | null, terms = BRAIN_TERMS_VER
   return rec.state;
 }
 
+/** Shared threat brain status. `on` only when the brain yes is in force AND the share yes is on AND for today's wording;
+ *  `stale` = a share yes given for older wording (adds nothing until asked again); `off` otherwise (the default). */
+export type ShareStatus = "on" | "off" | "stale" | "needs_brain";
+export function shareStatus(rec: ConsentRecord | null, terms = BRAIN_TERMS_VERSION, version = SHARE_VERSION): ShareStatus {
+  if (!rec?.share?.on) return "off";
+  if (rec.share.version !== version) return "stale";
+  if (consentStatus(rec, terms) !== "allowed") return "needs_brain";
+  return "on";
+}
+/** The ONE place that decides whether a summary carries the share flag (the check, --show-payload and the sent log). */
+export const sharing = (rec: ConsentRecord | null): boolean => shareStatus(rec) === "on";
+
+/** Writes the brain yes. Read-modify-write: the separate share yes is KEPT as it is (`brain allow` never sets it), except
+ *  that `off` (taking the brain yes back) also switches sharing off, so a later `brain allow` never resumes it silently. */
 export async function writeConsent(home: string, state: ConsentState, now = new Date(), terms = BRAIN_TERMS_VERSION): Promise<string> {
   await assertOutsideRepos(home);
   await ensurePrivateDir(home);
   const file = join(home, FILE);
+  const prev = await readConsent(home).catch(() => null);
   const rec: ConsentRecord = { v: 1, state, terms, at: now.toISOString() };
+  if (prev?.share) rec.share = state === "off" && prev.share.on ? { on: false, version: prev.share.version, at: now.toISOString() } : prev.share;
+  await writeFileAtomic(file, JSON.stringify(rec) + "\n", 0o600);
+  return file;
+}
+
+/** Writes the share yes (on) or takes it back (off). Needs an existing brain record; the brain yes is kept unchanged. */
+export async function writeShare(home: string, on: boolean, now = new Date(), version = SHARE_VERSION): Promise<string> {
+  await assertOutsideRepos(home);
+  await ensurePrivateDir(home);
+  const file = join(home, FILE);
+  const prev = await readConsent(home);
+  if (!prev) {
+    if (on) throw new ConsentError("say yes to the free Xtarwall brain first: `xwatch brain allow`");
+    return file; // nothing stored, nothing shared: off already
+  }
+  const rec: ConsentRecord = { v: 1, state: prev.state, terms: prev.terms, at: prev.at, share: { on, version, at: now.toISOString() } };
   await writeFileAtomic(file, JSON.stringify(rec) + "\n", 0o600);
   return file;
 }

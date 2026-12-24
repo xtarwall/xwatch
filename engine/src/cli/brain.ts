@@ -6,6 +6,10 @@
  *           flag and no environment variable that grants the yes.
  *   off     takes the yes back (offline checks only from the next run).
  *   status  install id, the yes and the Brain Terms version it is for, today's brain checks from this machine, limits.
+ *   share on | off | status
+ *           The shared threat brain (Brain API Terms section 8A): its OWN yes, separate from `allow` (which never sets
+ *           it). `on` shows section 8A and asks on an interactive terminal only, like `allow`; it needs the brain yes
+ *           first. `off` switches it off on this machine first, then asks the brain to remove this week's counts.
  *
  * Exit codes: 0 done · 1 not allowed (declined / not a terminal) · 2 error or bad arguments.
  */
@@ -13,10 +17,10 @@ import { join } from "node:path";
 import { xwatchHome } from "../brain/sent-log.ts";
 import { FREE_LIMITS, todaySentCount } from "../brain/status.ts";
 import { loadOrCreateInstall } from "../brain/identity.ts";
-import { BRAIN_TERMS_VERSION, consentStatus, consentText, readConsent, writeConsent } from "../brain/consent.ts";
-import { brainEndpoint } from "../brain/client.ts";
+import { BRAIN_TERMS_VERSION, SHARE_OFF_NOTE, SHARE_VERSION, consentStatus, consentText, readConsent, shareStatus, shareText, writeConsent, writeShare } from "../brain/consent.ts";
+import { BrainClient, NO_ANSWER_TEXT, brainEndpoint, type FetchLike } from "../brain/client.ts";
 
-export const BRAIN_USAGE = "usage: xwatch brain allow | off | status";
+export const BRAIN_USAGE = "usage: xwatch brain allow | off | status | share on | share off | share status";
 
 export interface BrainIo {
   stdout: (s: string) => void;
@@ -32,16 +36,72 @@ const STATUS_WORDS = {
   stale: "asked again: the Brain Terms changed since your yes (offline checks only until you allow again)",
 } as const;
 
+const SHARE_WORDS = {
+  on: "on (counts of the attack types the brain finds are added to the shared pool)",
+  off: "off (nothing is added to the shared pool)",
+  stale: "off until you say yes again: the shared threat brain wording changed since your yes (`xwatch brain share on`)",
+  needs_brain: "off while the brain itself is not allowed (`xwatch brain allow`, then `xwatch brain share on` again if asked)",
+} as const;
 
-export async function runBrain(argv: readonly string[], env: { [k: string]: string | undefined }, io: BrainIo, seams: { homedir?: () => string; now?: () => Date } = {}): Promise<number> {
+type Seams = { homedir?: () => string; now?: () => Date; fetch?: FetchLike };
+
+async function runShare(sub: string, env: { [k: string]: string | undefined }, io: BrainIo, home: string, now: Date, seams: Seams): Promise<number> {
+  if (sub === "status") {
+    const rec = await readConsent(home);
+    io.stdout(`Shared threat brain: ${SHARE_WORDS[shareStatus(rec)]}${rec?.share ? ` (last changed ${rec.share.at.slice(0, 10)}, wording ${rec.share.version})` : ""}\n`);
+    return 0;
+  }
+  if (sub === "on") {
+    if (consentStatus(await readConsent(home)) !== "allowed") {
+      io.stderr("xwatch brain share on: the shared threat brain needs your yes to the free Xtarwall brain first: run `xwatch brain allow`. Nothing was stored.\n");
+      return 1;
+    }
+    io.stdout(shareText() + "\n");
+    if (!io.isTTY || !io.prompt) {
+      io.stderr("xwatch brain share on: this needs you at an interactive terminal; nothing was stored. Run it yourself in a terminal.\n");
+      return 1;
+    }
+    const a = ((await io.prompt("Switch on the shared threat brain? Type y for yes, anything else for no: ")) ?? "").trim().toLowerCase();
+    if (a !== "y" && a !== "yes") { io.stdout("Not switched on. Nothing is added to the shared pool.\n"); return 1; }
+    await writeShare(home, true, now, SHARE_VERSION);
+    io.stdout("The shared threat brain is on from your next `xwatch check`. Checks run before now add nothing. `xwatch brain share off` switches it off.\n");
+    return 0;
+  }
+  // off: stop first (nothing more is added from the next check), then ask the brain to remove this week's counts
+  const rec = await readConsent(home);
+  await writeShare(home, false, now, rec?.share?.version ?? SHARE_VERSION);
+  io.stdout("The shared threat brain is off on this machine: nothing more is added to the shared pool.\n");
+  if (!rec?.share) { io.stdout(`${SHARE_OFF_NOTE}\n`); return 0; } // it was never on: nothing of this install is in the pool
+  const ep = brainEndpoint(env);
+  if (typeof ep === "string") {
+    io.stdout(`This week's counts could not be removed: ${NO_ANSWER_TEXT[ep]}. Run \`xwatch brain share off\` again later to remove them.\n${SHARE_OFF_NOTE}\n`);
+    return 1;
+  }
+  const install = await loadOrCreateInstall(home);
+  const res = await new BrainClient({ home, endpoint: ep, install, fetch: seams.fetch, now: seams.now ? () => seams.now!().getTime() : undefined }).leave();
+  if (res.ok) io.stdout(`This week's counts from this install were removed (${res.removed}).\n${SHARE_OFF_NOTE}\n`);
+  else if (res.why === "not_registered") io.stdout(`This install never reached the brain, so nothing of it is in the pool.\n${SHARE_OFF_NOTE}\n`);
+  else {
+    io.stdout(`This week's counts could not be removed yet: ${NO_ANSWER_TEXT[res.why]}. Run \`xwatch brain share off\` again to remove them.\n${SHARE_OFF_NOTE}\n`);
+    return 1;
+  }
+  return 0;
+}
+
+
+export async function runBrain(argv: readonly string[], env: { [k: string]: string | undefined }, io: BrainIo, seams: Seams = {}): Promise<number> {
   const sub = argv[0];
-  if (argv.length !== 1 || !["allow", "off", "status"].includes(sub ?? "")) { io.stderr(`${BRAIN_USAGE}\n`); return 2; }
+  const isShare = sub === "share" && argv.length === 2 && ["on", "off", "status"].includes(argv[1] ?? "");
+  if (!isShare && (argv.length !== 1 || !["allow", "off", "status"].includes(sub ?? ""))) { io.stderr(`${BRAIN_USAGE}\n`); return 2; }
   try {
     const home = xwatchHome(env, seams.homedir);
     const now = seams.now?.() ?? new Date();
+    if (isShare) return await runShare(argv[1]!, env, io, home, now, seams);
     if (sub === "off") {
+      const wasSharing = (await readConsent(home).catch(() => null))?.share?.on === true;
       await writeConsent(home, "off", now);
       io.stdout("The free Xtarwall brain is off. XWatch runs its offline checks only. `xwatch brain allow` turns it back on.\n");
+      if (wasSharing) io.stdout("The shared threat brain is off too (`xwatch brain allow` never switches it back on). To remove this week's counts as well, run `xwatch brain share off`.\n");
       return 0;
     }
     if (sub === "allow") {
@@ -68,6 +128,7 @@ export async function runBrain(argv: readonly string[], env: { [k: string]: stri
       `  install id:      ${install.id}`,
       `  your yes:        ${STATUS_WORDS[consentStatus(rec)]}${rec ? ` (given ${rec.at.slice(0, 10)} for Brain Terms ${rec.terms})` : ""}`,
       `  Brain Terms:     ${BRAIN_TERMS_VERSION} (xtarwall.com/brain-terms/)`,
+      `  shared threat brain: ${SHARE_WORDS[shareStatus(rec)]}`,
       `  brain:           ${typeof ep === "string" ? (ep === "unavailable" ? "not available yet (offline checks only)" : "XWATCH_BRAIN_URL is not a valid https address") : ep.url}`,
       `  today (UTC):     ${await todaySentCount(home, now)} brain check(s) sent from this machine`,
       `  free limits:     ${FREE_LIMITS.checksPerRepoPerDay} brain checks a day for each repository; ${FREE_LIMITS.reposPerInstallPerDay} repositories a day (per install key)`,

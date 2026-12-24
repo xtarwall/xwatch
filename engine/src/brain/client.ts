@@ -77,6 +77,11 @@ export const kidFor = (pub: string) => createHash("sha256").update(Buffer.from(p
 export const sha256Hex = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 export const checkSigMessage = (id: string, ts: string, bodySha: string) => `xwatch-check-v1\n${id}\n${ts}\n${bodySha}`;
 export const installSigMessage = (pub: string, ts: number, nonce: string) => `xwatch-install-v2\n${pub}\n${ts}\n${nonce}`;
+/** Shared threat brain: leaving (`xwatch brain share off`) = POST /v1/g2/leave, body exactly {"v":1}, signed over this line. */
+export const g2LeaveSigMessage = (id: string, ts: string, bodySha: string) => `xwatch-g2-leave-v1\n${id}\n${ts}\n${bodySha}`;
+export const G2_LEAVE_BODY = '{"v":1}';
+/** What a leave came to: removed = the brain answered and removed this week's counts (0 or more); else why not. */
+export type LeaveResult = { ok: true; removed: number } | { ok: false; why: NoAnswer | "not_registered" };
 
 /** Proof-of-work bits the brain asks for on every install (brain contract; ~1 s on a laptop, geometric). */
 export const POW_BITS = 20;
@@ -214,6 +219,32 @@ export class BrainClient {
     st.registered = inst.id;
     await writeState(this.o.home, st);
     return null;
+  }
+
+  /** Shared threat brain: ask the brain to remove this install's counts of the weeks still open (Brain API Terms 8A.4).
+   *  Never registers a key: an install the brain has never seen has nothing in the pool. The brain's text is not used. */
+  async leave(): Promise<LeaveResult> {
+    const st = await readState(this.o.home);
+    const inst = this.o.install;
+    if (st.registered !== inst.id) return { ok: false, why: "not_registered" };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const ts = String(await this.nextTs(st));
+      const sig = signWithInstall(inst, g2LeaveSigMessage(inst.id, ts, sha256Hex(G2_LEAVE_BODY)));
+      const res = await this.post("/v1/g2/leave", { "x-xw-install": inst.id, "x-xw-ts": ts, "x-xw-sig": sig }, G2_LEAVE_BODY);
+      if (!res) return { ok: false, why: "network" };
+      // a line signed just before the weekly rollover is refused as stale: sign again with a fresh ts, once
+      if (res.status === 401 && attempt === 0 && res.text !== null && /"stale_week"/.test(res.text)) continue;
+      if (res.status === 401) return { ok: false, why: "unauthorized" };
+      if (res.status === 429) return { ok: false, why: "quota" };
+      if (res.status === 503) return { ok: false, why: "busy" };
+      if (res.status === 404) return { ok: false, why: "unavailable" };
+      if (res.status !== 200 || res.text === null) return { ok: false, why: "bad_answer" };
+      let o: Record<string, unknown>;
+      try { o = JSON.parse(res.text); } catch { return { ok: false, why: "bad_answer" }; }
+      if (!o || o.v !== 1 || !Number.isSafeInteger(o.removed) || (o.removed as number) < 0) return { ok: false, why: "bad_answer" };
+      return { ok: true, removed: o.removed as number };
+    }
+    return { ok: false, why: "unauthorized" };
   }
 
   /** Send one summary body (already written to the sent log by the caller). */

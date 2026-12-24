@@ -92,6 +92,8 @@ export interface BuiltSummary {
 
 export interface BuildOptions {
   repoTag: string;
+  /** Shared threat brain: true only when consent.ts `sharing()` says so; adds `share: 1` to the summary. */
+  share?: boolean;
   /** Test seam: integer in [min, max). Defaults to crypto.randomInt. */
   randomInt?: (min: number, max: number) => number;
 }
@@ -238,7 +240,7 @@ export function buildSummary(facts: RawAppFacts, opts: BuildOptions): BuiltSumma
     .sort((a, b) => b.route.touches.length - a.route.touches.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : a.i - b.i));
 
   // Fit under both caps. Handles are at most 5 characters ("r9999"); budget with that, then assign the real ones.
-  const empty: Summary = { v: SCHEMA_VERSION, client: wireClientVersion(), repoTag: opts.repoTag, app, routes: [], deps };
+  const empty: Summary = { v: SCHEMA_VERSION, client: wireClientVersion(), repoTag: opts.repoTag, app, routes: [], deps, ...(opts.share === true ? { share: 1 as const } : {}) };
   let bytes = new TextEncoder().encode(serializeSummary(empty)).length;
   let keep = 0;
   for (const c of ranked) {
