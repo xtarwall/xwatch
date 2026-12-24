@@ -717,7 +717,11 @@ function sinksOnce(code: string, masked: string, lang: SinkLang, seed?: readonly
   for (const t of templates(code, masked, lang)) {
     if (t.unsure || tplDepth >= MAX_TPL_DEPTH) { if (carries(t.code, t.masked, taint, R, lang)) tplUnread = true; continue; }
     // seeded with only the names the interpolation uses: each one costs its own length, never the whole taint set
-    const r = sinksOnce(t.code, t.masked, lang, usedTaint(t.code, t.masked, taint, lang), tplDepth + 1);
+    // seed: names the interpolation uses, plus every identifier in its RAW text that is tainted (a nested template's
+    // names are blanked in the masked text); over-approximates, so it fails closed.
+    const seed = new Set(usedTaint(t.code, t.masked, taint, lang));
+    for (const m of t.code.matchAll(TOKEN)) if (taint.has(m[0])) seed.add(m[0]);
+    const r = sinksOnce(t.code, t.masked, lang, [...seed], tplDepth + 1);
     tplHits.push(...r.res.hits);
     if (r.res.skipped) tplUnread = true;
   }

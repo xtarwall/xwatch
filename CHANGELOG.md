@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Mapper: a sink inside a NESTED string template whose input name is not the first identifier is now found (the template seed also takes every tainted identifier in the raw interpolation text).
+
 - **Last round on string templates, Ruby calls and defaults (never silent when unsure):** a sink written inside a
   string template (`"${Runtime.getRuntime().exec(cmd)}"`, Ruby `"#{system(..)}"`, Python `f"{os.system(..)}"`) is
   checked like any other code, with or without helpers; Kotlin raw `"""` and Python `f"""` templates are read across
