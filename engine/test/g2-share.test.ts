@@ -79,7 +79,7 @@ test("schema: `share` is optional, exactly 1, written last; a summary without it
 });
 
 test("the literal wire fixture both sides pin: share:1 parses and re-serializes byte for byte", () => {
-  const W = '{"v":1,"client":"0.2.6","repoTag":"0123456789abcdef0123456789abcdef","app":{"framework":"next-app","frameworkMajor":15,"auth":"session","authProvider":"supabase","dataStore":"supabase","deployHint":"vercel"},"routes":[{"h":"r7","method":"POST","shape":["lit:other","param"],"guard":"none","ownerCheck":"unknown","touches":["credits"],"validatesInput":"unknown","rateLimited":"no","idempotency":"unknown","clientOnlyCheck":"unknown"}],"deps":["stripe"],"share":1}';
+  const W = '{"v":1,"client":"0.2.5","repoTag":"0123456789abcdef0123456789abcdef","app":{"framework":"next-app","frameworkMajor":15,"auth":"session","authProvider":"supabase","dataStore":"supabase","deployHint":"vercel"},"routes":[{"h":"r7","method":"POST","shape":["lit:other","param"],"guard":"none","ownerCheck":"unknown","touches":["credits"],"validatesInput":"unknown","rateLimited":"no","idempotency":"unknown","clientOnlyCheck":"unknown"}],"deps":["stripe"],"share":1}';
   assert.equal(serializeSummary(parseSummary(W)), W);
 });
 
