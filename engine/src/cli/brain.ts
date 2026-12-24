@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { xwatchHome } from "../brain/sent-log.ts";
 import { FREE_LIMITS, todaySentCount } from "../brain/status.ts";
 import { loadOrCreateInstall } from "../brain/identity.ts";
-import { BRAIN_TERMS_VERSION, SHARE_OFF_NOTE, SHARE_VERSION, consentStatus, consentText, readConsent, shareStatus, shareText, writeConsent, writeShare } from "../brain/consent.ts";
+import { BRAIN_TERMS_VERSION, SHARE_CLEARED_NOTE, SHARE_OFF_NOTE, SHARE_VERSION, consentStatus, consentText, everShared, readConsent, shareStatus, shareText, writeConsent, writeConsentNoting, writeShare } from "../brain/consent.ts";
 import { BrainClient, NO_ANSWER_TEXT, brainEndpoint, type FetchLike } from "../brain/client.ts";
 
 export const BRAIN_USAGE = "usage: xwatch brain allow | off | status | share on | share off | share status";
@@ -40,7 +40,7 @@ const SHARE_WORDS = {
   on: "on (counts of the attack types the brain finds are added to the shared pool)",
   off: "off (nothing is added to the shared pool)",
   stale: "off until you say yes again: the shared threat brain wording changed since your yes (`xwatch brain share on`)",
-  needs_brain: "off while the brain itself is not allowed (`xwatch brain allow`, then `xwatch brain share on` again if asked)",
+  needs_brain: "off while the brain itself is not allowed. It stays off after `xwatch brain allow` too: sharing resumes only after a fresh yes with `xwatch brain share on`",
 } as const;
 
 type Seams = { homedir?: () => string; now?: () => Date; fetch?: FetchLike };
@@ -67,24 +67,25 @@ async function runShare(sub: string, env: { [k: string]: string | undefined }, i
     io.stdout("The shared threat brain is on from your next `xwatch check`. Checks run before now add nothing. `xwatch brain share off` switches it off.\n");
     return 0;
   }
-  // off: stop first (nothing more is added from the next check), then ask the brain to remove this week's counts
-  const rec = await readConsent(home);
-  await writeShare(home, false, now, rec?.share?.version ?? SHARE_VERSION);
+  // off: stop first (nothing more is added from the next check), then ask the brain to remove this week's counts.
+  // Fix round L7: the leave is ALWAYS attempted when the install is registered or this install ever sent the flag (the
+  // g2-shared marker; unreadable = maybe), even when consent.json was reset or lost. An unreadable consent.json shares
+  // nothing (no flag), so there is nothing to switch off there.
+  const rec = await readConsent(home).catch(() => undefined);
+  if (rec) await writeShare(home, false, now, rec.share?.version ?? SHARE_VERSION);
   io.stdout("The shared threat brain is off on this machine: nothing more is added to the shared pool.\n");
-  if (!rec?.share) { io.stdout(`${SHARE_OFF_NOTE}\n`); return 0; } // it was never on: nothing of this install is in the pool
+  const marked = await everShared(home);
+  const unconfirmed = (why: string) => { io.stdout(`Removal unconfirmed: this week's counts could not be removed yet: ${why}. Run \`xwatch brain share off\` again to remove them.\n${SHARE_OFF_NOTE}\n`); return 1; };
   const ep = brainEndpoint(env);
   if (typeof ep === "string") {
-    io.stdout(`This week's counts could not be removed: ${NO_ANSWER_TEXT[ep]}. Run \`xwatch brain share off\` again later to remove them.\n${SHARE_OFF_NOTE}\n`);
-    return 1;
+    if (marked === false && !(await BrainClient.isRegistered(home))) { io.stdout(`${SHARE_OFF_NOTE}\n`); return 0; } // never sent: nothing of this install is in the pool
+    return unconfirmed(NO_ANSWER_TEXT[ep]);
   }
   const install = await loadOrCreateInstall(home);
-  const res = await new BrainClient({ home, endpoint: ep, install, fetch: seams.fetch, now: seams.now ? () => seams.now!().getTime() : undefined }).leave();
+  const res = await new BrainClient({ home, endpoint: ep, install, fetch: seams.fetch, now: seams.now ? () => seams.now!().getTime() : undefined }).leave({ force: marked !== false });
   if (res.ok) io.stdout(`This week's counts from this install were removed (${res.removed}).\n${SHARE_OFF_NOTE}\n`);
   else if (res.why === "not_registered") io.stdout(`This install never reached the brain, so nothing of it is in the pool.\n${SHARE_OFF_NOTE}\n`);
-  else {
-    io.stdout(`This week's counts could not be removed yet: ${NO_ANSWER_TEXT[res.why]}. Run \`xwatch brain share off\` again to remove them.\n${SHARE_OFF_NOTE}\n`);
-    return 1;
-  }
+  else return unconfirmed(NO_ANSWER_TEXT[res.why]);
   return 0;
 }
 
@@ -98,10 +99,9 @@ export async function runBrain(argv: readonly string[], env: { [k: string]: stri
     const now = seams.now?.() ?? new Date();
     if (isShare) return await runShare(argv[1]!, env, io, home, now, seams);
     if (sub === "off") {
-      const wasSharing = (await readConsent(home).catch(() => null))?.share?.on === true;
-      await writeConsent(home, "off", now);
+      const { shareCleared } = await writeConsentNoting(home, "off", now);
       io.stdout("The free Xtarwall brain is off. XWatch runs its offline checks only. `xwatch brain allow` turns it back on.\n");
-      if (wasSharing) io.stdout("The shared threat brain is off too (`xwatch brain allow` never switches it back on). To remove this week's counts as well, run `xwatch brain share off`.\n");
+      if (shareCleared) io.stdout("The shared threat brain is off too (`xwatch brain allow` never switches it back on). To remove this week's counts as well, run `xwatch brain share off`.\n");
       return 0;
     }
     if (sub === "allow") {
@@ -112,12 +112,14 @@ export async function runBrain(argv: readonly string[], env: { [k: string]: stri
       }
       const a = ((await io.prompt("Allow? Type y for [Allow], anything else for [Not now]: ")) ?? "").trim().toLowerCase();
       if (a === "y" || a === "yes") {
-        await writeConsent(home, "allowed", now);
+        const { shareCleared } = await writeConsentNoting(home, "allowed", now);
         io.stdout("Allowed. XWatch will use the free Xtarwall brain from the next `xwatch check`. `xwatch brain off` takes it back.\n");
+        if (shareCleared) io.stdout(SHARE_CLEARED_NOTE + "\n");
         return 0;
       }
-      await writeConsent(home, "not_now", now);
+      const { shareCleared } = await writeConsentNoting(home, "not_now", now);
       io.stdout("Not now: offline checks only.\n");
+      if (shareCleared) io.stdout(SHARE_CLEARED_NOTE + "\n");
       return 1;
     }
     const install = await loadOrCreateInstall(home);

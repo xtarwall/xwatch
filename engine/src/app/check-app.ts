@@ -13,7 +13,7 @@ import { resolve } from "node:path";
 import { buildSummary, type AppMapper, type HandleTarget, type RawAppFacts } from "../brain/payload.ts";
 import { loadOrCreateInstall, repoTagFor, rootCommit } from "../brain/identity.ts";
 import { assertOutsideRepos, writeSentLog, xwatchHome } from "../brain/sent-log.ts";
-import { BRAIN_TERMS_VERSION, CONSENT_FALLBACK, consentStatus, consentText, readConsent, sharing, writeConsent, type ConsentStatus } from "../brain/consent.ts";
+import { BRAIN_TERMS_VERSION, CONSENT_FALLBACK, SHARE_CLEARED_NOTE, consentStatus, consentText, markEverShared, readConsent, sharing, writeConsentNoting, type ConsentStatus } from "../brain/consent.ts";
 import { BrainClient, NO_ANSWER_TEXT, brainEndpoint, type BrainEndpoint, type FetchLike, type NoAnswer } from "../brain/client.ts";
 import { METHODS, type Severity, type Summary } from "../brain/schema-v1.ts";
 import { createAppMapper } from "../mapper/adapter.ts";
@@ -211,7 +211,7 @@ export async function runAppCheck(repoTop: string, deps: AppCheckDeps): Promise<
   const facts = await mapper.map(repoTop);
   // shared threat brain: the flag rides in the summary only while its own yes is in force (read before the check runs,
   // so only checks that end after the yes contribute)
-  const built = buildSummary(facts, { repoTag: tag, share: sharing(await readConsent(home).catch(() => null)) });
+  let built = buildSummary(facts, { repoTag: tag, share: sharing(await readConsent(home).catch(() => null)) });
   // infrastructure as code: read locally after the summary is built, from its own module; it never touches `built`
   const infra = deps.iac === false ? null : await (deps.iac ?? (async (top: string) => scanIac(await resolveRepo(top))))(repoTop).catch(() => null);
 
@@ -267,14 +267,26 @@ export async function runAppCheck(repoTop: string, deps: AppCheckDeps): Promise<
   } else {
     if ((consent === "not_asked" || consent === "stale") && deps.ask) {
       const a = await deps.ask(consentText());
-      if (a === "allow") { await writeConsent(home, "allowed", new Date(), BRAIN_TERMS_VERSION); consent = "allowed"; }
-      else if (a === "not_now") { await writeConsent(home, "not_now", new Date(), BRAIN_TERMS_VERSION); consent = "not_now"; }
+      if (a === "allow" || a === "not_now") {
+        const w = await writeConsentNoting(home, a === "allow" ? "allowed" : "not_now", new Date(), BRAIN_TERMS_VERSION);
+        consent = a === "allow" ? "allowed" : "not_now";
+        if (w.shareCleared) deps.onNotice?.(SHARE_CLEARED_NOTE);
+      }
     }
     if (consent !== "allowed") {
       why = "consent";
     } else if (built.summary.routes.length === 0) {
       why = null; // nothing to send: offline public checks cover an app with no summarised routes
     } else {
+      // fix round M3 (R10 "off stops contributions immediately"): the share yes is read again right before anything is
+      // written or sent. Switched off (or the brain yes changed) while this check was mapping = the flag is dropped, never
+      // added; the sent log and the bytes on the wire stay the same. L7: the g2-shared marker is written BEFORE the first
+      // flagged send; if it cannot be written, the flag is dropped too.
+      if (built.summary.share === 1) {
+        let keep = sharing(await readConsent(home).catch(() => null));
+        if (keep) keep = await markEverShared(home).then(() => true, () => false);
+        if (!keep) built = buildSummary(facts, { repoTag: tag, share: false });
+      }
       sentLog = await writeSentLog(built.body, { home, repoTop });
       const client = new BrainClient({ home, endpoint, install, fetch: deps.fetch, now: deps.now, powBits: deps.powBits, onNotice: deps.onNotice });
       const res = await client.check(built.body, new Set(built.handles.keys()));

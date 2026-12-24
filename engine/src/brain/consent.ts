@@ -115,17 +115,49 @@ export function shareStatus(rec: ConsentRecord | null, terms = BRAIN_TERMS_VERSI
 /** The ONE place that decides whether a summary carries the share flag (the check, --show-payload and the sent log). */
 export const sharing = (rec: ConsentRecord | null): boolean => shareStatus(rec) === "on";
 
-/** Writes the brain yes. Read-modify-write: the separate share yes is KEPT as it is (`brain allow` never sets it), except
- *  that `off` (taking the brain yes back) also switches sharing off, so a later `brain allow` never resumes it silently. */
-export async function writeConsent(home: string, state: ConsentState, now = new Date(), terms = BRAIN_TERMS_VERSION): Promise<string> {
+/** Said when a change to the brain yes also switched the shared threat brain off (fixed client text). */
+export const SHARE_CLEARED_NOTE = "The shared threat brain is off too. It stays off until you switch it on again yourself with `xwatch brain share on`.";
+/** Writes the brain yes. Read-modify-write: the separate share yes is KEPT only when the brain yes was already in force
+ *  for today's Brain Terms and stays "allowed" (e.g. the MCP re-ask of an unchanged yes); `brain allow` never sets it.
+ *  Every other change switches sharing off (fix round, auto 26 + L6): `off`, `not_now`, and a fresh `allow` after the
+ *  brain yes was off, not now or stale (a Brain Terms change). Sharing never resumes without a fresh `share on`.
+ *  `shareCleared` = it was on and this write switched it off (the caller tells the person). */
+export async function writeConsentNoting(home: string, state: ConsentState, now = new Date(), terms = BRAIN_TERMS_VERSION): Promise<{ file: string; shareCleared: boolean }> {
   await assertOutsideRepos(home);
   await ensurePrivateDir(home);
   const file = join(home, FILE);
   const prev = await readConsent(home).catch(() => null);
   const rec: ConsentRecord = { v: 1, state, terms, at: now.toISOString() };
-  if (prev?.share) rec.share = state === "off" && prev.share.on ? { on: false, version: prev.share.version, at: now.toISOString() } : prev.share;
+  const keep = state === "allowed" && consentStatus(prev, terms) === "allowed";
+  let shareCleared = false;
+  if (prev?.share) {
+    if (keep || !prev.share.on) rec.share = prev.share;
+    else { rec.share = { on: false, version: prev.share.version, at: now.toISOString() }; shareCleared = true; }
+  }
   await writeFileAtomic(file, JSON.stringify(rec) + "\n", 0o600);
-  return file;
+  return { file, shareCleared };
+}
+export async function writeConsent(home: string, state: ConsentState, now = new Date(), terms = BRAIN_TERMS_VERSION): Promise<string> {
+  return (await writeConsentNoting(home, state, now, terms)).file;
+}
+/** fix round L7: a marker that this install has EVER sent a summary with the share flag. Its own file (consent.json can be
+ *  reset or lost, which is exactly when `share off` must still ask the brain to remove counts). Written BEFORE the first
+ *  share:1 send (no marker = no flag); never cleared. */
+const SHARED_FILE = "g2-shared";
+export async function markEverShared(home: string): Promise<void> {
+  await assertOutsideRepos(home);
+  await ensurePrivateDir(home);
+  if ((await everShared(home)) === true) return;
+  await writeFileAtomic(join(home, SHARED_FILE), '{"v":1}\n', 0o600);
+}
+/** true = marked; false = no marker; null = it cannot be read (treated as "maybe": `share off` still sends the leave) */
+export async function everShared(home: string, seam?: PlatformSeam): Promise<boolean | null> {
+  let fh;
+  try { fh = await openNoFollow(join(home, SHARED_FILE), seam); } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? false : null;
+  }
+  try { return (await fh.readFile("utf8")).trim() === '{"v":1}' ? true : null; } catch { return null; } finally { await fh.close(); }
 }
 
 /** Writes the share yes (on) or takes it back (off). Needs an existing brain record; the brain yes is kept unchanged. */

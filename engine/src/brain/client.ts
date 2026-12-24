@@ -223,10 +223,12 @@ export class BrainClient {
 
   /** Shared threat brain: ask the brain to remove this install's counts of the weeks still open (Brain API Terms 8A.4).
    *  Never registers a key: an install the brain has never seen has nothing in the pool. The brain's text is not used. */
-  async leave(): Promise<LeaveResult> {
+  async leave(o: { force?: boolean } = {}): Promise<LeaveResult> {
     const st = await readState(this.o.home);
     const inst = this.o.install;
-    if (st.registered !== inst.id) return { ok: false, why: "not_registered" };
+    // fix round L7: `force` (this install ever sent the share flag) sends the leave even when the local state says it is
+    // not registered (e.g. cleared after a 401): only the brain can say whether anything of it is held
+    if (st.registered !== inst.id && !o.force) return { ok: false, why: "not_registered" };
     for (let attempt = 0; attempt < 2; attempt++) {
       const ts = String(await this.nextTs(st));
       const sig = signWithInstall(inst, g2LeaveSigMessage(inst.id, ts, sha256Hex(G2_LEAVE_BODY)));
@@ -246,6 +248,9 @@ export class BrainClient {
     }
     return { ok: false, why: "unauthorized" };
   }
+
+  /** whether the brain has registered this home's install key (local state only) */
+  static async isRegistered(home: string): Promise<boolean> { return (await readState(home)).registered !== null; }
 
   /** Send one summary body (already written to the sent log by the caller). */
   async check(body: string, sentHandles: ReadonlySet<string>): Promise<BrainResult> {
