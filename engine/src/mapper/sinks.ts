@@ -184,7 +184,8 @@ function callArgs(code: string, masked: string, open: number, table?: Int32Array
 const IDENT = /^[A-Za-z_$][\w$]*$/;
 const NOT_INPUT = new Set(["self", "cls", "request", "req", "res", "response", "db", "session", "w", "r", "c", "ctx", "context", "next", "app", "this", "background_tasks", "state", "conn", "pool", "client", "_"]);
 
-/** A parameter whose declared type alone rules out a path in it: the framework refuses the request when the value is not
+/** A parameter whose declared type alone rules out a path in it. In Python only FastAPI reads the annotation (`typed`);
+ *  Flask and Django convert by the route's own `<int:id>` (`scalars`) and ignore it. The framework refuses the request when the value is not
  *  a number, a UUID or a yes / no. A union with str, or a type we do not know, is not one of them. */
 const SCALAR_PARAM: Partial<Record<SinkLang, RegExp>> = {
   python: /^\w+\s*:\s*(?:int|float|bool|(?:uuid\.)?UUID[1-8]?|(?:Optional\s*\[\s*)(?:int|float|bool|(?:uuid\.)?UUID[1-8]?)\s*\]|(?:int|float|bool|(?:uuid\.)?UUID[1-8]?)\s*\|\s*None)\s*(?:=|$)/,
@@ -210,7 +211,7 @@ function inputParams(code: string, masked: string, lang: SinkLang, confirm?: Cut
   for (const a of args) {
     const m = a.masked.trim();
     if (/\b(Depends|Security|Inject|Autowired|FromServices)\b|:\s*(Session|AsyncSession|Request|HttpRequest|WebSocket|BackgroundTasks|Response)\b/.test(m)) continue;
-    if (confirm && (SCALAR_PARAM[lang]?.test(m) || (lang === "python" && enumParam(m, confirm.file)))) continue;
+    if (confirm && ((SCALAR_PARAM[lang]?.test(m) && (lang !== "python" || confirm.typed || new RegExp(`(?:^|,)${/^\w*/.exec(m)![0]}(?:,|$)`).test(confirm.scalars ?? ""))) || (lang === "python" && confirm.typed && enumParam(m, confirm.file)))) continue;
     let name: string | undefined;
     if (lang === "python") name = /^\*{0,2}([A-Za-z_]\w*)/.exec(m)?.[1];
     else if (lang === "rust") name = /^(?:mut\s+)?(?:Query|Path|Json|Form)\s*\(\s*(?:mut\s+)?([A-Za-z_]\w*)\s*\)/.exec(m)?.[1] ?? (/^(?:mut\s+)?([A-Za-z_]\w*)\s*:\s*(?:web::)?(?:Query|Path|Json|Form)\b/.exec(m)?.[1]);
@@ -521,7 +522,7 @@ function assignsOf(code: string, masked: string, lang: SinkLang, table: Int32Arr
 /** 0.2.9 item 2: one handler check, shared by every text it reads (templates, helper bodies). sawCut = a compound write
  *  was cut at a bound and the name it writes is not otherwise input (in a text that has input at all); cutIsInput = the
  *  second, shadow reading that takes such names as input, to see whether they reach a sink (handlerSinks). */
-interface CutMode { cutIsInput: boolean; sawCut: boolean; confirmPath?: { file?: HelperFile; unread?: boolean } }
+interface CutMode { cutIsInput: boolean; sawCut: boolean; confirmPath?: { file?: HelperFile; unread?: boolean; typed?: boolean; scalars?: string } }
 
 function taintedNames(code: string, masked: string, assigns: Assign[], R: Rules, lang: SinkLang, seed?: readonly string[], mode?: CutMode): Set<string> {
   // a helper body (XW8) starts from the parameters its caller fed request input to, never from its own signature
@@ -1023,7 +1024,7 @@ function sqlAcrossStatements(ctx: HandlerCtx, sqlVars: ReadonlySet<string>): Sql
  * The injection-class sinks one handler reaches with request input. `lang` is the language pack ("js" for JavaScript /
  * TypeScript). Returns each kind at most once; a handler it could not read comes back with `skipped`, never silent.
  */
-export function handlerSinks(code: string, masked: string, lang: SinkLang, file?: HelperFile): SinkResult {
+export function handlerSinks(code: string, masked: string, lang: SinkLang, file?: HelperFile, hint: { typed?: boolean; scalars?: string } = {}): SinkResult {
   if (!code) return { hits: [] };
   if (code.length !== masked.length) return { hits: [], skipped: "unreadable" };
   if (code.length > MAX_HANDLER_BYTES) return { hits: [], skipped: "too_large" };
@@ -1034,7 +1035,7 @@ export function handlerSinks(code: string, masked: string, lang: SinkLang, file?
   // that reading is complete and quiet
   const pathAt = res.hits.findIndex((h) => h.kind === "path_traversal");
   if (pathAt >= 0 && (lang === "python" || lang === "dotnet" || lang === "jvm")) {
-    const m2: CutMode = { cutIsInput: false, sawCut: false, confirmPath: { file } };
+    const m2: CutMode = { cutIsInput: false, sawCut: false, confirmPath: { file, ...hint } };
     const again = sinksOnce(code, masked, lang, undefined, 0, m2);
     const r2 = file ? followHelpers(again, code, masked, lang, file) : again.res;
     if (!m2.sawCut && (!r2.skipped || r2.skipped === res.skipped) && !r2.hits.some((h) => h.kind === "path_traversal")) {

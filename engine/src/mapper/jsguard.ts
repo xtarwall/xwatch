@@ -1,62 +1,183 @@
 /**
- * Sign-in a JavaScript / TypeScript handler gets from a helper of the repo: `const { auth, error } = await
- * readRequest(request); if (error) return error();`. One hop through the handler file's own imports, by what the helper
- * does, never by its name alone:
+ * What a JavaScript / TypeScript helper or middleware of the repo really does about sign-in, read from its code and never
+ * taken from its name alone. One hop, through the file's own imports.
  *
- *   • "session": the helper checks who is calling and answers 401 (or throws it), and the handler stops on that answer;
- *   • "maybe":   the helper has to do with sign-in, but its answer is not used, or the call switches the check off
- *                (`{ skipAuth: true }`): it blocks a "none" and never gives a guard;
- *   • null:      nothing of the kind.
+ *   • a helper the handler calls (`await readRequest(request)`): it either refuses by itself (throws a 401 for every
+ *     stranger), or hands back an answer the handler has to look at, or only has to do with sign-in ("weak"). Whether the
+ *     handler looks at it, in the right direction and before the work, is judged by flow.ts;
+ *   • a middleware in front of a route or router: `trusted` keeps the pieces that turn a stranger away for certain. That is
+ *     a bare name or a simple call of a known check, and when the repo holds its code, that code must hold too.
  *
- * Reads text only; bounded (12 calls per handler, 32 KB per helper).
+ * Text only. Bounded: 12 helpers per handler, 32 KB per helper, every file and name read once.
  */
 import type { RepoFile } from "./files.ts";
-import { importsOf, matchClose } from "./source.ts";
+import { importsOf, matchClose, splitArgs } from "./source.ts";
 import type { Source } from "./source.ts";
 import { resolveSpec } from "./node.ts";
+import { holds } from "./flow.ts";
+import type { FlowOptions } from "./flow.ts";
 
 const SAYS_401 = /\b401\b|\b[\w$]*[uU]nauthori[sz]ed[\w$]*\s*\(|\bUnauthori[sz]edError\b/;
+const THROWS_401 = /\bthrow\b[^;\n]{0,200}(?:401|[uU]nauthori[sz]ed)|(?:^|[;{}\n)])\s*(?:unauthorized|redirect)\s*\(/;
 const WHO = /\b[\w$]*(?:[cC]heckAuth|[vV]erify(?:Auth|Session|Token|User|Jwt|JWT)|[gG]et(?:Server)?Session|[gG]etAuth|[cC]urrentUser|[gG]etUser|[aA]uthenticate|[vV]alidate(?:Session|Token)|jwtVerify)[\w$]*\s*\(/;
+const WHO_NAMES = /\b([\w$]*(?:[cC]heckAuth|[vV]erify(?:Auth|Session|Token|User|Jwt|JWT)|[gG]et(?:Server)?Session|[gG]etAuth|[cC]urrentUser|[gG]etUser|[aA]uthenticate|[vV]alidate(?:Session|Token)|jwtVerify)[\w$]*)\s*\(/g;
 /** an option that turns the check off or makes it optional, in the call's own arguments. */
-const OFF = /\b(?:skip|no|without|optional|allow|public|anon)[\w$]*\s*:\s*(?!false\b)|\b[\w$]*(?:[oO]ptional|[aA]nonymous|[pP]ublic)[\w$]*\s*:\s*(?!false\b)|\b(?:auth|requireAuth|authRequired|required)\s*:\s*false\b/;
+const OFF = /\b(?:skip|no|without|optional|allow|public|anon)[\w$]*\s*:\s*(?!false\b)|\b[\w$]*(?:[oO]ptional|[aA]nonymous|[pP]ublic)[\w$]*\s*:\s*(?!false\b)|\b(?:auth|requireAuth|authRequired|required|credentialsRequired)\s*:\s*false\b/;
+/** a middleware that turns strangers away, by the name libraries and teams give it. Never cors, helmet, a body parser, or
+ *  one that only reads who is calling (`clerkMiddleware`). */
+const CHECK_NAME = /^(?:require(?:Auth|User|Session|Login|Admin|Role|ApiKey|Authentication)|is(?:Authenticated|Admin)|adminOnly|assertAdmin|ensure(?:Admin|Authenticated|Auth|LoggedIn)|checkA(?:dmin|uth)|hasRole|(?:verify|check|validate)ApiKey|apiKey(?:Auth|Guard)|authenticate|withAuth|protect|protectedRoute|verify(?:Token|JWT|Jwt)|auth(?:Middleware|Guard)|requiresAuth|verifySignature|validateSignature|verifyWebhook\w*)$/;
 const MAX_CALLS = 12;
 const MAX_BODY = 32 * 1024;
 
-export function helperGuard(route: { file: string; masked: string }, byPath: ReadonlyMap<string, RepoFile>, paths: Set<string>, cache: (f: RepoFile) => Source): "session" | "maybe" | null {
-  const f = byPath.get(route.file);
-  if (!f) return null;
-  const m = route.masked;
-  let imports: ReturnType<typeof importsOf> | null = null;
-  let out: "maybe" | null = null, n = 0;
-  for (const c of m.matchAll(/(?:\b(?:const|let|var)\s+(\{[^{}]{0,400}\}|[A-Za-z_$][\w$]*)\s*=\s*|(?:^|[;{}\n])\s*)await\s+([A-Za-z_$][\w$]*)\s*\(/g)) {
-    if (++n > MAX_CALLS) break;
-    const open = c.index! + c[0].length - 1, close = matchClose(m, open);
-    if (close < 0) continue;
-    const args = m.slice(open + 1, close - 1);
-    if (!/^\s*(?:req|request|r|c|ctx|context|event)\b/.test(args)) continue;
-    imports ??= importsOf(cache(f));
-    const im = imports.find((i) => i.names.includes(c[2]) || i.def === c[2]);
-    const file = im ? resolveSpec(route.file, im.spec, paths) : route.file;
-    const g = file ? byPath.get(file) : undefined;
-    if (!g) continue;
-    const src = cache(g);
-    const name = c[2].replace(/\$/g, "\\$");
-    const d = new RegExp(`\\bfunction\\s+${name}\\s*[(<]|\\b(?:const|let)\\s+${name}\\s*(?::[^=;\\n]{0,200})?=\\s*async\\b`).exec(src.masked);
-    if (!d) continue;
-    const po = src.masked.indexOf("(", d.index), pc = po < 0 ? -1 : matchClose(src.masked, po);
-    // the body's "{" stands after the parameters and any return type (`: Promise<{ auth: A }>` is jumped)
-    let b = pc;
-    for (let ang = 0; b > 0 && b < src.masked.length && b < pc + 1000; b++) { const ch = src.masked[b]; if (ch === "<") ang++; else if (ch === ">" && src.masked[b - 1] !== "=") ang--; else if (ch === "{" && ang <= 0) break; }
-    const end = b > 0 && src.masked[b] === "{" ? matchClose(src.masked, b) : -1;
-    if (end < 0 || end - b > MAX_BODY) continue;
-    const body = src.masked.slice(b, end);
-    if (!WHO.test(body)) continue;
-    out = "maybe";
-    if (OFF.test(args) || !SAYS_401.test(body)) continue;
-    if (new RegExp(`\\bthrow\\b[^;\\n]{0,200}(?:401|[uU]nauthori[sz]ed)`).test(body)) return "session";
-    const vars = !c[1] ? [] : c[1].startsWith("{") ? c[1].slice(1, -1).split(",").map((x) => x.split("=")[0].split(":").pop()!.trim()).filter((x) => /^[A-Za-z_$][\w$]*$/.test(x)) : [c[1]];
-    const after = m.slice(close);
-    if (vars.some((v) => new RegExp(`^[\\s;)]*(?:(?:const|let)[^;\\n]*;\\s*)?if\\s*\\(\\s*!?\\s*${v.replace(/\$/g, "\\$")}(?:\\s*(?:instanceof\\s+Response|[!=]==?\\s*null))?\\s*\\)\\s*\\{?\\s*(?:return|throw)\\b`).test(after))) return "session";
+interface Def { code: string; masked: string; fn: boolean }
+type Helper = "enforce" | "read" | "weak" | "none" | null;
+
+export class JsGuards {
+  private readonly byPath: ReadonlyMap<string, RepoFile>;
+  private readonly paths: Set<string>;
+  private readonly cache: (f: RepoFile) => Source;
+  private imports = new Map<string, Map<string, string>>();
+  private defs = new Map<string, Map<string, number>>();
+  private helpers = new Map<string, Helper>();
+  private gates = new Map<string, boolean | null>();
+  constructor(byPath: ReadonlyMap<string, RepoFile>, paths: Set<string>, cache: (f: RepoFile) => Source) { this.byPath = byPath; this.paths = paths; this.cache = cache; }
+
+  /** the file a name used in `file` is written in: the one it is imported from, else the file itself; null = a package. */
+  private home(file: string, name: string): string | null {
+    let m = this.imports.get(file);
+    if (!m) {
+      m = new Map();
+      const f = this.byPath.get(file);
+      if (f) for (const i of importsOf(this.cache(f))) for (const n of [...i.names, ...(i.def ? [i.def] : [])]) if (!m.has(n)) m.set(n, i.spec);
+      this.imports.set(file, m);
+    }
+    const spec = m.get(name);
+    return spec === undefined ? file : resolveSpec(file, spec, this.paths);
   }
-  return out;
+  /** where every function-like name of a file is written, read in one pass. */
+  private def(file: string, name: string): Def | null {
+    const f = this.byPath.get(file);
+    if (!f) return null;
+    const src = this.cache(f), s = src.masked;
+    let all = this.defs.get(file);
+    if (!all) {
+      all = new Map();
+      for (const d of s.matchAll(/\bfunction[ \t]*\*?[ \t]*([A-Za-z_$][\w$]*)[ \t]*[(<]|\b(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*(?::[^=;\n]{0,200})?=(?![=>])|\bexports\.([A-Za-z_$][\w$]*)[ \t]*=(?![=>])|(?:^|[\n;{},])[ \t]*(?:async[ \t]+|static[ \t]+){0,2}([A-Za-z_$][\w$]*)[ \t]*(?:\([^()\n]{0,200}\)[ \t]*(?::[^{};\n]{0,120})?\{|:[ \t]*(?:async\b|function\b|\([^()\n]{0,200}\)[ \t]*=>))/g)) {
+        const n = d[1] ?? d[2] ?? d[3] ?? d[4]!;
+        if (/^(?:if|for|while|switch|catch|return|function)$/.test(n)) continue;
+        const at = d.index! + d[0].indexOf(n);
+        all.set(n, all.has(n) ? -1 : at); // written twice: neither is taken
+      }
+      this.defs.set(file, all);
+    }
+    const at = all.get(name);
+    if (at === undefined || at < 0) return null;
+    let end = at, d = 0;
+    for (const stop = Math.min(s.length, at + MAX_BODY); end < stop; end++) {
+      const c = s[end]!;
+      if (c === "(" || c === "[" || c === "{") d++;
+      else if (c === ")" || c === "]") { if (d === 0) break; d--; }
+      else if (c === "}") { if (d === 0) break; if (--d === 0 && !/^\s*(?:>|\||&|\{|=>)/.test(s.slice(end + 1, end + 40))) { end++; break; } }
+      else if (d === 0 && (c === ";" || c === ",")) break;
+    }
+    if (end - at >= MAX_BODY) return null;
+    const masked = s.slice(at, end);
+    return { code: src.code.slice(at, end), masked, fn: /\bfunction\b|=>|\)\s*(?::[^{};]{0,200})?\{/.test(masked) };
+  }
+
+  private helper(file: string, name: string): Helper {
+    const home = this.home(file, name);
+    if (!home) return null;
+    const key = `${home}#${name}`;
+    const hit = this.helpers.get(key);
+    if (hit !== undefined) return hit;
+    this.helpers.set(key, null);
+    const d = this.def(home, name);
+    let out: Helper = null;
+    if (d?.fn) {
+      const read = new Set([...d.masked.matchAll(WHO_NAMES)].slice(0, 40).map((x) => x[1]!));
+      const who = WHO.test(d.masked.slice(name.length)), says = SAYS_401.test(d.masked);
+      out = THROWS_401.test(d.masked) && !/\breturn\b[^;\n]{0,200}(?:\b401\b|[uU]nauthori[sz]ed)/.test(d.masked) && holds(d.code, d.masked, "js", "filter", { read }) ? "enforce"
+        : who && says ? (/\breturn\b/.test(d.masked) && !THROWS_401.test(d.masked) ? "read" : "weak") : who || says ? "weak" : "none";
+    }
+    this.helpers.set(key, out);
+    return out;
+  }
+
+  /** the helpers of the repo a handler calls, for flow.ts. `weak` = one of them has to do with sign-in. */
+  flowOf(route: { file: string; masked: string }): { flow: FlowOptions; weak: boolean; found: boolean } {
+    const m = route.masked.slice(0, 64 * 1024);
+    const enforce = new Set<string>(), read = new Set<string>(), distrust = new Set<string>(), seen = new Set<string>();
+    let weak = false;
+    for (const c of m.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)) {
+      const name = c[1]!;
+      if (/^(?:if|for|while|switch|catch|function|return|async|await)$/.test(name)) continue;
+      const check = CHECK_NAME.test(name);
+      if (!check && !/\bawait\s+$/.test(m.slice(Math.max(0, c.index! - 12), c.index!))) continue;
+      const open = c.index! + c[0].length - 1, close = OFF.test(m.slice(open, open + 600)) ? matchClose(m, open) : -1;
+      if (close > 0 && OFF.test(m.slice(open + 1, close - 1))) { distrust.add(name); weak = true; continue; }
+      if (seen.has(name)) continue;
+      seen.add(name);
+      if (seen.size > MAX_CALLS) break;
+      const h = this.helper(route.file, name);
+      if (h === null) continue;
+      if (h === "enforce") enforce.add(name);
+      else if (h === "read") { read.add(name); weak = true; }
+      else { if (h === "weak") weak = true; if (check) distrust.add(name); }
+    }
+    for (const n of distrust) { enforce.delete(n); read.delete(n); }
+    return { flow: { enforce, read, distrust }, weak, found: enforce.size + read.size > 0 };
+  }
+
+  /** does the middleware `name` of the repo let only known callers on? null = its code is not in the repo. */
+  private gate(file: string, name: string, member: string | null, depth: number): boolean | null {
+    const home = this.home(file, name);
+    if (!home) return null;
+    if (home === file && !this.byPath.has(file)) return null;
+    const want = member ?? name, key = `${home}#${want}`;
+    const hit = this.gates.get(key);
+    if (hit !== undefined) return hit;
+    this.gates.set(key, false);
+    const d = this.def(home, want);
+    let out: boolean | null = false;
+    if (!d) out = home === file ? null : false;
+    else if (d.fn) out = holds(d.code, d.masked, "js", "gate");
+    else { const eq = d.masked.indexOf("="); out = eq > 0 && depth < 3 && this.piece(home, d.code.slice(eq + 1), d.masked.slice(eq + 1), depth + 1); }
+    this.gates.set(key, out);
+    return out;
+  }
+  private piece(file: string, code: string, masked: string, depth = 0): boolean {
+    const lead = /^\s*/.exec(masked)![0].length;
+    const m = masked.trim(), c = code.slice(lead, lead + m.length);
+    const r = /^((?:[A-Za-z_$][\w$]*\.)*)([A-Za-z_$][\w$]*)\s*(\(|$)/.exec(m);
+    if (!r || !CHECK_NAME.test(r[2]!)) return false;
+    if (r[3] === "(") {
+      const close = matchClose(m, r[0].length - 1);
+      if (close < 0 || m.slice(close).trim() !== "") return false; // `.unless(...)`, `|| pass`, `? a : b`
+      const args = m.slice(r[0].length, close - 1);
+      if (/=>|\bfunction\b/.test(args) || OFF.test(args) || /anonymous|optional/i.test(c)) return false;
+    }
+    if (r[1] === "passport.") return r[2] === "authenticate" && r[3] === "(" && !/=>|\bfunction\b/.test(m);
+    const parts = r[1]!.split(".").filter(Boolean);
+    const known = this.gate(file, parts[0] ?? r[2]!, parts.length ? r[2]! : null, depth);
+    return known !== false;
+  }
+  /** the pieces of a middleware argument that are a check for certain, as text; "" when none is. */
+  trusted(file: string, code: string, masked: string, depth = 0): string {
+    const m = masked.trim(), at = masked.indexOf(m);
+    if (!m || masked.length > 16_384 || depth > 3) return "";
+    if (m[0] === "[") {
+      const args = splitArgs(masked, at);
+      return args && matchClose(masked, at) === at + m.length ? args.slice(0, 32).map((a) => this.trusted(file, code.slice(a.start, a.end), masked.slice(a.start, a.end), depth + 1)).filter(Boolean).join("\n") : "";
+    }
+    if (m[0] === "{") { // Fastify: `{ preHandler: [app.authenticate] }`
+      const h = /\b(?:preHandler|onRequest|preValidation)\s*:\s*/.exec(masked);
+      if (!h) return "";
+      const s = h.index + h[0].length;
+      let e = s, d = 0;
+      for (; e < masked.length; e++) { const c = masked[e]!; if (c === "(" || c === "[" || c === "{") d++; else if (c === ")" || c === "]" || c === "}") { if (d === 0) break; d--; } else if (c === "," && d === 0) break; }
+      return this.trusted(file, code.slice(s, e), masked.slice(s, e), depth + 1);
+    }
+    return this.piece(file, code, masked) ? code.trim() : "";
+  }
 }

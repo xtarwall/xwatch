@@ -7,6 +7,7 @@
  * listed as not understood" holds. Schema v1 has no Python framework names, so the app facts say framework "unknown";
  * the brain's rules fire on route facts, not on the framework.
  */
+import { holds } from "../../flow.ts";
 import type { RepoFile } from "../../files.ts";
 import type { CoverageEntry, CoverageReason, FoundRoute } from "../../types.ts";
 import type { AppFacts, Method } from "../../summary-v1.ts";
@@ -237,15 +238,28 @@ class Repo {
     this.passMemo.set(key, out);
     return out;
   }
+  private constants = new Map<string, { times: Map<string, number>; value: Map<string, string | null> }>();
   /** a module-level name set once to a plain string (`prefix = ""`): its value; null when it is anything else. */
   constant(pf: PyFile, name: string): string | null {
     const sym = this.symbol(pf, name);
     const f = sym ? this.files.get(sym.file) : undefined;
     const at = sym && f ? this.assignment(sym.file, sym.name) : null;
     if (!sym || !f || at === null) return null;
-    if ([...f.src.masked.matchAll(/^(\w+)[ \t]*(?::[^=\n]{0,200})?=(?!=)/gm)].filter((m) => m[1] === sym.name).length !== 1) return null;
-    const nl = f.src.masked.indexOf("\n", at);
-    return argLiteral(f, { start: at, end: nl < 0 ? f.src.masked.length : nl });
+    let all = this.constants.get(sym.file);
+    if (!all) { // how often each name is set, counted once per file
+      all = { times: new Map(), value: new Map() };
+      for (const m of f.src.masked.matchAll(/^(\w+)[ \t]*(?::[^=\n]{0,200})?=(?!=)/gm)) all.times.set(m[1]!, (all.times.get(m[1]!) ?? 0) + 1);
+      this.constants.set(sym.file, all);
+    }
+    if (all.times.get(sym.name) !== 1) return null;
+    let v = all.value.get(sym.name);
+    if (v === undefined) {
+      const nl = f.src.masked.indexOf("\n", at);
+      const end = nl < 0 ? f.src.masked.length : nl;
+      v = end - at > 1_000 ? null : argLiteral(f, { start: at, end });
+      all.value.set(sym.name, v);
+    }
+    return v;
   }
   /** a module-level `name = [ ... ]` of this file. */
   listAt(pf: PyFile, name: string): boolean {
@@ -397,6 +411,16 @@ class Repo {
     this.aliasMemo.set(key, out);
     return out;
   }
+  /** the dependency's code is in the repo and does not do what its name says (`get_current_user` that may return None, a
+   *  `require_admin` that asks for no role). */
+  hollow(pf: PyFile, d: DepRef): boolean {
+    const sym = this.symbol(pf, d.name);
+    const f = sym ? this.files.get(sym.file) : undefined;
+    const def = sym && f ? this.def(sym.file, sym.name, "def") : null;
+    if (!def || !f) return false;
+    if (d.kind === "maybe" || d.kind === "clear") return true;
+    return /admin|superuser|role/i.test(d.name) && !/role|admin|superuser|staff|scope|perm/i.test(f.src.masked.slice((def.paren?.end ?? def.at), def.body.end));
+  }
   private resolveDep(pf: PyFile, name: string, depth: number): DepKind {
     if (depth > 3) return "maybe";
     const sym = this.symbol(pf, name);
@@ -415,6 +439,8 @@ class Repo {
   private refuses(f: PyFile, d: PyDef, sig: string, body: string): boolean {
     if (!/\b(token|credentials?|authorization|jwt)\b|\brequest\.(cookies|headers|session)\b/i.test(sig + "\n" + body)) return false;
     if (/^[ \t]*return[ \t]*(None|False|""|'')?[ \t]*$/m.test(body) || /\byield\b/.test(body)) return false;
+    // every way out passes the refusal of a missing credential (`if token and bad(token): raise` lets a missing one through)
+    if (!holds(f.src.code.slice(d.at, d.body.end), f.src.masked.slice(d.at, d.body.end), "python", "filter", { presence: true })) return false;
     const code = f.src.code.slice(d.body.start, d.body.end);
     const is401 = (x: string) => /\b(401|HTTP_401_UNAUTHORIZED|UNAUTHORIZED)\b/.test(x);
     for (const m of body.matchAll(/^[ \t]*raise[ \t]+([\w.]+)/gm)) {
@@ -535,14 +561,15 @@ export function mapPython(files: RepoFile[]): PyMapResult {
   const emit = (pf: PyFile, at: { file: string; line: number }, method: Method, path: string, handler: Wrap, wrap: Wrap, bodyKnown: boolean, drfView: boolean, adjust?: (f: ReturnType<typeof pyHandlerFacts>) => void, ownerExtra = "", anyMethod = false) => {
     const segments = segmentsOf(path);
     const shape = shapeOf(segments);
+    const deps = handler.masked ? repo.depsIn(pf, signatureOf(handler.masked)) : [];
     const facts = pyHandlerFacts({
       method, shape, segments, code: handler.code, masked: handler.masked, wrapCode: wrap.code, wrapMasked: wrap.masked,
-      weakMasked: wrap.weak, deps: handler.masked ? repo.depsIn(pf, signatureOf(handler.masked)) : [], wrapDeps: wrap.deps, ownerExtra,
+      weakMasked: wrap.weak, deps, hollow: deps.filter((x) => x.name && repo.hollow(pf, x)).map((x) => x.name), wrapDeps: wrap.deps, ownerExtra,
       imports: pf.imports.all, bodyKnown, params: paramNames(segments), models,
     }, sig, drfView);
     adjust?.(facts);
     // the view lives in another file than its url rule (Django): a Possible finding's check line is looked up there
-    found.push({ file: at.file, line: at.line, method, segments, code: handler.code, masked: handler.masked, wrappers: "", imports: pf.imports.all, bodyKnown, facts, lang: "python", ...(anyMethod ? { anyMethod } : {}), ...(pf.path !== at.file ? { sinkFile: pf.path } : {}) });
+    found.push({ file: at.file, line: at.line, method, segments, code: handler.code, masked: handler.masked, wrappers: "", imports: pf.imports.all, bodyKnown, facts, lang: "python", ...(pf.imports.all.some((x) => /^fastapi\b/.test(x)) ? { typed: true } : {}), ...(/<(?:int|float|uuid):/.test(path) ? { scalars: [...path.matchAll(/<(?:int|float|uuid):(\w+)>/g)].map((x) => x[1]).join(",") } : {}), ...(anyMethod ? { anyMethod } : {}), ...(pf.path !== at.file ? { sinkFile: pf.path } : {}) });
   };
   const defText = (pf: PyFile, d: PyDef): Wrap => plainWrap(text(pf, { start: d.at, end: d.body.end }));
   const decText = (pf: PyFile, d: PyDef): Wrap => d.decorators.reduce((w, s) => addWrap(w, depWrap(repo, pf, s)), EMPTY);
@@ -773,7 +800,9 @@ function mapAppRouters(repo: Repo, cover: Cover, emit: Emit, defText: DefText, d
         const path = pathArg ? routeText(repo, pf, pathArg) : null;
         if (path === null) { cover(pf.path, line, "dynamic_path"); continue; }
         const handler = defText(pf, d);
-        const wrap0 = addWrap(decText(pf, d), classWrap(repo, pf, d, (e) => !!holderOf(pf, e)));
+        // the route is what stands BELOW its decorator: a check written above it wraps a name nobody serves
+        const below = { ...d, decorators: d.decorators.filter((x) => x.start > dec.start) }, over = d.decorators.some((x) => x.start < dec.start && !/^@\s*\w+\.(?:get|post|put|patch|delete|route|api_route)\b/.test(pf.src.masked.slice(x.start, x.end)));
+        const wrap0 = addWrap(addWrap(decText(pf, below), over ? { ...EMPTY, weak: "auth" } : EMPTY), classWrap(repo, pf, d, (e) => !!holderOf(pf, e)));
         for (const mnt of mounts(holder.key)) {
           if (mnt.prefix === null) { cover(pf.path, line, "mount_unresolved"); continue; }
           for (const meth of new Set(methods)) {
@@ -861,8 +890,10 @@ function classFamily(repo: Repo, vf: PyFile, cls: PyDef): { kids: Kid[]; wrap: W
     const own = childrenOf(c.pf, c.d);
     let w = classLevel(c.pf, c.d, own);
     const blank = (from: number, to: number) => { const x = (t: string) => t.slice(0, from) + t.slice(from, to).replace(/[^\n]/g, " ") + t.slice(to); w = { ...w, code: x(w.code), masked: x(w.masked) }; };
+    // `permission_classes: list = [...]` is the same setting: the annotation is blanked
+    w = { ...w, masked: w.masked.replace(ANNOTATED, (_x, a: string, b: string) => a + " ".repeat(b.length)), code: w.code.replace(ANNOTATED, (_x, a: string, b: string) => a + " ".repeat(b.length)) };
     const here: string[] = [];
-    for (const a of w.masked.matchAll(/^[ \t]+(permission_classes|authentication_classes|permission_required|raise_exception|queryset|lookup_field)[ \t]*=(?!=)[ \t]*/gm)) {
+    for (const a of w.masked.matchAll(/^[ \t]+(permission_classes|authentication_classes|permission_required|raise_exception|queryset|lookup_field)[ \t]*(?::[^=\n]{0,200})?=(?!=)[ \t]*/gm)) {
       const s0 = a.index!, v = s0 + a[0].length;
       here.push(a[1]);
       if (!set.has(a[1])) continue;
@@ -878,7 +909,41 @@ function classFamily(repo: Repo, vf: PyFile, cls: PyDef): { kids: Kid[]; wrap: W
     }
     wrap = addWrap(wrap, w);
   }
-  return { kids, wrap, bases: lin.bases };
+  return { kids, wrap: sure(lin, kids, wrap), bases: lin.bases };
+}
+const ANNOTATED = /^([ \t]+(?:permission_classes|authentication_classes)[ \t]*)(:[^=\n]{0,200})(?==(?!=))/gm;
+const CHECKS = /\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey|LoginRequiredMixin|UserPassesTestMixin|PermissionRequiredMixin)\b/g;
+/** Takes away the trust a class view does not earn: a mixin that stands after the view in the list of bases never runs;
+ *  `IsAuthenticated | AllowAny` lets everyone in; `get_permissions`, `check_permissions`, `initial` or `dispatch` written
+ *  again without going on to the parent's leave the setting unused; a `test_func` that asks nothing passes everyone. */
+function sure(lin: Lineage, kids: Kid[], wrap: Wrap): Wrap {
+  let masked = wrap.masked, code = wrap.code, weak = false;
+  const drop = (re: RegExp) => { const x = (t: string) => t.replace(re, (n) => "x".repeat(n.length)); masked = x(masked); code = x(code); weak = true; };
+  if (/\bpermission_classes[ \t]*=(?!=)[^\n]*(?:\||~|\bif\b)/.test(masked) && /\bpermission_classes[ \t]*=(?!=)[^\n]*(?:\bAllowAny\b|ReadOnly\b|~|\bif\b)/.test(masked)) drop(/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/g);
+  for (const c of lin.classes) {
+    if (!c.d.paren) continue;
+    let view = false;
+    for (const b of positional(c.pf, pySplitArgs(c.pf.src, c.d.paren.start) ?? [])) {
+      const n = c.pf.src.masked.slice(b.start, b.end).trim().split(".").pop()!;
+      if (/(?:View|ViewSet)$/.test(n)) view = true;
+      else if (view && /^(?:LoginRequiredMixin|UserPassesTestMixin|PermissionRequiredMixin)$/.test(n)) drop(new RegExp(`\\b${n}\\b`, "g"));
+    }
+  }
+  for (const { pf, d } of kids) {
+    if (!/^(?:test_func|dispatch|get_permissions|check_permissions|initial)$/.test(d.name)) continue;
+    const m = pf.src.masked.slice(d.at, d.body.end), c = pf.src.code.slice(d.at, d.body.end);
+    if (d.name === "test_func") { if (![...m.matchAll(/^[ \t]*return\b[ \t]*([^\n]*)/gm)].some((x) => /user|perm|role|staff|owner|member/i.test(x[1]!)) || /^[ \t]*return[ \t]+True\b/m.test(m)) drop(/\bUserPassesTestMixin\b/g); continue; }
+    if (d.name === "get_permissions") {
+      const back = [...m.matchAll(/^[ \t]*(?:return\b|permission_classes[ \t]*=(?!=))[ \t]*([^\n]*)/gm)].map((x) => x[1]!);
+      if (/\b(?:AllowAny|\w*ReadOnly)\b/.test(m) || !back.some((x) => /\bsuper\s*\(|\bIs(?:Authenticated|AdminUser|SuperUser)\b/.test(x)) && !/\bself\.permission_classes\b/.test(m)) drop(/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/g);
+      continue;
+    }
+    const goesOn = new RegExp(`\\bsuper\\s*\\([^()]*\\)\\s*\\.\\s*${d.name}\\s*\\(`).test(m);
+    if (!goesOn && !holds(c, m, "python", "filter")) drop(CHECKS);
+    // a check written in the method itself counts only when nobody unknown gets past it
+    if (/\bis_authenticated\b|\bis_staff\b|\bis_superuser\b|\bis_admin\b/.test(m) && !holds(c, m, "python", "filter")) { const at = masked.indexOf(m); if (at >= 0) { masked = masked.slice(0, at) + m.replace(/[^\n]/g, " ") + masked.slice(at + m.length); code = code.slice(0, at) + m.replace(/[^\n]/g, " ") + code.slice(at + m.length); } weak = true; }
+  }
+  return weak ? { ...wrap, masked, code, weak: wrap.weak + " auth" } : wrap;
 }
 
 /** The route of a `path(...)`: a literal, a module constant (`path(prefix, include(...))`), or an f-string / `+` made only
@@ -890,7 +955,8 @@ function routeText(repo: Repo, pf: PyFile, a: Span): string | null {
   if (/^[A-Za-z_]\w*$/.test(code)) return repo.constant(pf, code);
   const f = /^f(["'])([^"'\\]{0,400})\1$/.exec(code);
   if (f) {
-    let ok = true;
+    let ok = (f[2]!.match(/\{/g)?.length ?? 0) <= 8;
+    if (!ok) return null;
     const out = f[2].replace(/\{([^{}]*)\}/g, (_x, n: string) => { const v = /^[A-Za-z_]\w*$/.test(n) ? repo.constant(pf, n) : null; if (v === null) ok = false; return v ?? ""; });
     return ok ? out : null;
   }

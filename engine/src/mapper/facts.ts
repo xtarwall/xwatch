@@ -63,7 +63,9 @@ export interface HandlerInput {
   imports: string[];
   /** false when the handler body lives somewhere the mapper did not read (imported controller). */
   bodyKnown: boolean;
-  /** the part of `wrappers` that is known to turn a stranger away (local only); absent = nothing in front is trusted. */
+  /** middleware of the router or app in front of the route: may block a "none", never answers the owner question. */
+  above?: string;
+  /** the part of `wrappers` and `above` that is known to turn a stranger away (local only); absent = nothing in front is trusted. */
   trusted?: string;
   /** helpers of the repo the handler calls, by what they do (local only). */
   flow?: FlowOptions;
@@ -110,8 +112,9 @@ const RATE = /\b(ratelimit|rateLimit|rateLimiter|RateLimiter|Ratelimit|limiter|s
 const IDEMP = /idempotency|idempotencyKey|\bupsert\s*\(|\bonConflict\w*\s*\(|ON CONFLICT|\bprocessedEvents?\b|\bprocessed_events\b|\balreadyProcessed\b|\bisDuplicate\b|\bdedupe\w*\b/i;
 
 export function handlerFacts(h: HandlerInput, sig: RepoSignals): HandlerFacts {
-  const scan = h.code + "\n" + h.wrappers;
-  const maskedScan = h.masked + "\n" + h.wrappers;
+  const own = h.code + "\n" + h.wrappers;
+  const scan = h.above ? own + "\n" + h.above : own;
+  const maskedScan = h.masked + "\n" + h.wrappers + (h.above ? "\n" + h.above : "");
   const tags = new Set(h.shape.filter((s) => s.startsWith("lit:")).map((s) => s.slice(4)));
 
   // guard
@@ -121,7 +124,7 @@ export function handlerFacts(h: HandlerInput, sig: RepoSignals): HandlerFacts {
   const front = named(h.trusted ?? ""), inside = named(h.code);
   if (inside && (inside !== front) && holds(h.code, h.masked, "js", "handler", h.flow)) guard = inside;
   else if (front) guard = front;
-  else if (!inside && !named(h.wrappers) && h.bodyKnown && !sig.globalGuard && !AUTHISH_CALL.test(maskedScan)) guard = "none";
+  else if (!inside && !named(h.wrappers) && !named(h.above ?? "") && h.bodyKnown && !sig.globalGuard && !AUTHISH_CALL.test(maskedScan)) guard = "none";
 
   // touches
   const t = new Set<Touch>();
@@ -140,7 +143,7 @@ export function handlerFacts(h: HandlerInput, sig: RepoSignals): HandlerFacts {
 
   // owner check
   let ownerCheck: Tri = "unknown";
-  if (OWNER.test(scan)) ownerCheck = "yes";
+  if (OWNER.test(own)) ownerCheck = "yes";
   else if (h.bodyKnown && PARAM_READ.test(maskedScan) && DB_BY_ID.test(maskedScan) && !(sig.supabaseData && /\.from\s*\(/.test(maskedScan))
     && guard !== "signature" && guard !== "api_key" && guard !== "admin") ownerCheck = "no";
 

@@ -291,6 +291,7 @@ function springRules(files: JFile[], springSecurity: boolean): UrlRule[] | null 
   for (const jf of files) {
     const m = jf.src.masked;
     for (const c of m.matchAll(AUTHZ_CALL)) sites.push({ jf, at: c.index! + c[0].length - 1, call: c[1] });
+    if (/@(?:Profile|Conditional\w*)\b/.test(m)) ambiguous = true; // these rules are there only sometimes
     if (/\bsecurityMatchers?\s*[({]|\.requestMatchers\s*\(\s*\)\s*\.|(?<![\w.])authorize\s*\(|\bSecurityWebFilterChain\b[^\n]{0,400}\bsecurityMatcher/.test(m)) ambiguous = true;
     if (/\.\s*(authorizeHttpRequests|authorizeRequests)\s*\{/.test(m)) ambiguous = true;
     if (jf.src.opaque && /\bSecurity|\bauthorize|\bMatchers?\b|\bignoring\b/.test(m)) ambiguous = true;

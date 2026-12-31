@@ -37,7 +37,8 @@ import { prepareCs } from "./lang/dotnet/source.ts";
 import { prepareRust } from "./lang/rust/source.ts";
 import { mapRust } from "./lang/rust/index.ts";
 import type { RepoSignals } from "./facts.ts";
-import { helperGuard } from "./jsguard.ts";
+import { JsGuards } from "./jsguard.ts";
+import { holds } from "./flow.ts";
 import type { CoverageEntry, FoundRoute, HandleEntry } from "./types.ts";
 import type { AppSummary, RouteFacts } from "./summary-v1.ts";
 import { DEPS, LIMITS, METHODS } from "./summary-v1.ts";
@@ -110,6 +111,8 @@ export function packFramework(files: RepoFile[], pack: "python" | "jvm" | "go" |
 
 export class MapperInvariantError extends Error {}
 
+/** never a way in for everyone: someone else's account, or a part of the app strangers have no business in. */
+const NOT_A_WAY_IN = /^(?::|\[|\{|\*|<)|^(?:admins?|internal|staff|superadmin|backoffice|ops|manage|management|webhooks?|hooks?|callbacks?|private|system)$/i;
 /** a path that ENDS in a way in; anything after it (`/login/history`, `/users/register-device`) is a route like any other. */
 const WAY_IN = /\/(?:log-?in|sign-?in|sign-?up|register|forgot-?password|password\/(?:forgot|email)|reset-?password|password\/reset)\/?$/i;
 
@@ -208,18 +211,18 @@ export function mapFiles(allFiles: RepoFile[], skipped: SkippedFile[] = [], list
 
   // facts, then a stable order: (file, line, method)
   const jsByPath = new Map(files.map((f) => [f.path, f]));
-  const jsPaths = new Set(jsByPath.keys());
+  const js = new JsGuards(jsByPath, new Set(jsByPath.keys()), cache);
   const rows = found.map((r) => {
     const shape = shapeOf(r.segments);
-    const facts = r.facts ?? handlerFacts({ method: r.method, shape, code: r.code, masked: r.masked, wrappers: r.wrappers, imports: r.imports, bodyKnown: r.bodyKnown, segments: r.segments }, sig);
+    const help = r.facts || !r.bodyKnown ? null : js.flowOf(r);
+    const facts = r.facts ?? handlerFacts({ above: r.above, trusted: r.trusted, flow: help?.flow, method: r.method, shape, code: r.code, masked: r.masked, wrappers: r.wrappers, imports: r.imports, bodyKnown: r.bodyKnown, segments: r.segments }, sig);
     // sign-in checked by a helper of the repo the handler calls first (JS / TS only)
-    if (!r.facts && r.bodyKnown && (facts.guard === "none" || facts.guard === "unknown")) {
-      const h = helperGuard(r, jsByPath, jsPaths, cache);
-      if (h === "session") facts.guard = "session";
-      else if (h === "maybe") facts.guard = "unknown";
+    if (help && (facts.guard === "none" || facts.guard === "unknown")) {
+      if (help.found && holds(r.code, r.masked, "js", "handler", help.flow)) facts.guard = "session";
+      else if (help.found || help.weak) facts.guard = "unknown";
     }
     // the way in itself (sign in, sign up, "I forgot my password") cannot ask for a sign-in: never called unprotected
-    if (facts.guard === "none" && r.method === "POST" && WAY_IN.test("/" + r.segments.join("/"))) facts.guard = "unknown";
+    if (facts.guard === "none" && r.method === "POST" && WAY_IN.test("/" + r.segments.join("/")) && !r.segments.some((x) => NOT_A_WAY_IN.test(x) || x.includes(":"))) facts.guard = "unknown";
     return { r, shape: shape.slice(0, LIMITS.maxTagsPerRoute), facts };
   });
   rows.sort((a, b) => (a.r.file < b.r.file ? -1 : a.r.file > b.r.file ? 1 : 0) || a.r.line - b.r.line
@@ -347,7 +350,7 @@ export function mapFiles(allFiles: RepoFile[], skipped: SkippedFile[] = [], list
     const hf = helperFile(hp, hl);
     row.hf = hf;
     const s = handlerSinks(code, masked, hl, hf ?? (unprepared.has(`${hl}:${hp}`) ? { code: "", masked: "", blind: true, unreadable: true }
-      : (byPathText(hp)?.length ?? 0) > 4 * 256 * 1024 ? { code: "", masked: "", blind: true, raw: byPathText(hp) } : undefined));
+      : (byPathText(hp)?.length ?? 0) > 4 * 256 * 1024 ? { code: "", masked: "", blind: true, raw: byPathText(hp) } : undefined), { typed: x.r.typed, scalars: x.r.scalars });
     if (s.skipped) local.skipped.push({ ...at, reason: s.skipped });
     const kinds = new Map<SinkKind, { weak: boolean; guardAt?: number }>(s.hits.map((h) => [h.kind, { weak: h.weak === true, guardAt: h.guardAt }]));
     if (!x.r.lang && buildsSqlFromInput(code, masked)) kinds.set("sql_concat", { weak: false });

@@ -98,6 +98,10 @@ var pattern_Notes_Wipe_0 = runtime.MustPattern(runtime.NewPattern(1, []int{2, 0,
 `;
 const SVC = (check: string) => `package svc
 import "context"
+type Service struct {
+	pb.UnimplementedNotesServer
+	store Store
+}
 func (s *Service) Wipe(ctx context.Context, req *pb.WipeRequest) (*pb.Empty, error) {
 	user, err := s.currentUser(ctx)
 	${check}

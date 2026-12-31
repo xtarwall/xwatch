@@ -17,6 +17,7 @@
  * bracket table answers every "where does this close" question, no regex is built from repo text, and the facts are
  * worked out once per handler and once per distinct middleware set.
  */
+import { holds } from "../../flow.ts";
 import type { RepoFile } from "../../files.ts";
 import type { CoverageEntry, CoverageReason, FoundRoute } from "../../types.ts";
 import type { AppFacts, Method } from "../../summary-v1.ts";
@@ -371,14 +372,38 @@ export function mapGo(files: RepoFile[]): GoMapResult {
   const REJECTS = /\b40[13]\b|\bStatus(Unauthorized|Forbidden|Found|SeeOther|TemporaryRedirect|NotFound)\b|\bAbort\w*\s*\(|\bErr(Unauthorized|Forbidden)\b|\bRedirect\s*\(|\bNotFound\s*\(|\bNewHTTPError\s*\(|\bhttp\.Error\s*\(|\b\w*[Uu]nauthorized\s*\(/;
   /** answers 401: the caller is not signed in (stronger than REJECTS: a redirect or a 404 may mean anything). */
   const SAYS_401 = /\b401\b|\bStatusUnauthorized\b|\bErrUnauthorized\b|\b\w*[Uu]nauthorized\s*\(/;
-  /** lets a caller with no credential through: `if token == "" { next.ServeHTTP(w, r); return }`. */
-  const SOFT = /\bif\b[^{\n]*(?:==\s*(?:""|nil)|!\s*(?:ok|found|exists)\b)[^{\n]*\{(?:[^{}]|\{[^{}]*\}){0,1500}?\b(?:[Nn]ext|ServeHTTP)\b(?:[^{}]|\{[^{}]*\}){0,300}?\breturn\b/;
   /** a middleware whose name says it insists (`RequireMember`, `mustSignIn`), whatever it calls the caller. */
   const INSISTS = /(?:^|\.)(?:[Rr]equire|[Mm]ust|[Ee]nsure|[Oo]nly)[A-Z]\w*$/;
   /** a guard that lets some paths through by looking at the path: not certain for any route. */
   const PATH_SKIP = /\bURL\.Path\b|\bURL\.RawPath\b|\bHasPrefix\s*\(\s*(?!\w*(?:[hH]eader|[tT]oken|[aA]uth|[bB]earer|[vV]alue|[cC]ookie)\w*\s*,)|\bSkipper\b|\bRequestURI\b|\.Path\s*\(\s*\)|\bFullPath\s*\(|\.OriginalURL\s*\(|\bstrings\.Contains\s*\(\s*\w+\.URL/;
   /** anything a middleware body could gate on: a body with none of it is a pass-through (logger, timer). */
   const MAYBE_GATE = /\b(if|switch|select|panic)\b|\bRedirect\s*\(|\bNotFound\s*\(|\bError\s*\(|\bWriteHeader\s*\(|\bAbort\w*\s*\(|\bStatus\w*\s*\(|\b40[13]\b|\w*(auth|Auth|token|Token|session|Session|jwt|JWT|user|User|role|Role|admin|Admin|key|Key|claims|Claims)\w*|\.Header\b|\.Cookie\s*\(|\.BasicAuth\s*\(/;
+  /** Does this middleware let nobody unknown on? Read as a small tree of statements (flow.ts), with the functions of the
+   *  repo it asks: `if !a.known(r) { ... return }` counts by what `known` reads, `g.checkOr(c)` in gin when it aborts. */
+  const gateMemo = new Map<string, boolean>();
+  const gateHolds = (fn: FuncDecl, depth = 0): boolean => {
+    const hit = gateMemo.get(fn.key);
+    if (hit !== undefined) return hit;
+    gateMemo.set(fn.key, false);
+    const { code, masked } = text(fn.gf, { start: fn.params.start, end: fn.body.end });
+    if (masked.length > BODY_CAP) return false;
+    const gin = /\bgin\.(?:Context|HandlerFunc)\b/.test(masked.slice(0, fn.body.start - fn.params.start)) ;
+    const enforce = new Set<string>(), read = new Set<string>(), distrust = new Set<string>(), seen = new Set<string>();
+    if (depth < 3) for (const c of masked.slice(fn.body.start - fn.params.start).matchAll(/(?<![\w.])(?:([A-Za-z_]\w*)\.)?([A-Za-z_]\w*)\s*\(/g)) {
+      const name = c[2]!;
+      if (seen.has(c[0]) || /^(?:if|for|switch|return|func|string|len|append|make|panic)$/.test(name)) continue;
+      seen.add(c[0]);
+      if (seen.size > 40) break;
+      const ds = c[1] && c[1] === fn.recvName && fn.recv ? methodsOf(fn.gf, fn.recv, name) : c[1] ? [] : funcsFor(fn.gf, name);
+      if (ds.length !== 1 || ds[0]!.key === fn.key) continue;
+      const d = ds[0]!, b = d.gf.src.masked.slice(d.body.start, Math.min(d.body.end, d.body.start + BODY_CAP));
+      if (gin && gateHolds(d, depth + 1)) enforce.add(name);
+      else if (d.result.trim() && (/\bHeader\b|\bGetHeader\s*\(|\bCookies?\s*\(|\bBasicAuth\s*\(/.test(b) || SAYS_401.test(b))) { if (/^\s*\{\s*return\s+(?:true|nil)\s*\}?\s*$/.test(b)) distrust.add(name); else read.add(name); }
+    }
+    const out = holds(code, masked, "go", gin ? "filter" : "gate", { enforce, read, distrust, presence: true, ...(gin ? { refuse: /\bAbort\w*\s*\(/ } : {}) });
+    gateMemo.set(fn.key, out);
+    return out;
+  };
   const bodyTraits = new Map<string, { rejects: boolean; pathSkip: boolean; gate: boolean; says401: boolean }>();
   const traitsOf = (fn: FuncDecl) => {
     let t = bodyTraits.get(fn.key);
@@ -405,7 +430,7 @@ export function mapGo(files: RepoFile[]): GoMapResult {
       }
       // a path that is only written to a log decides nothing
       b = b.replace(/\b(?:slog|log|logger|zap)\.\w+\([^()\n]*\)/g, " ");
-      const soft = SOFT.test(b);
+      const soft = !gateHolds(fn);
       t = { rejects: !cut && !soft && (REJECTS.test(b) || LIB_GUARD.test(b)), pathSkip: cut || PATH_SKIP.test(b), gate: cut || MAYBE_GATE.test(b), says401: !cut && !soft && SAYS_401.test(b) };
       bodyTraits.set(fn.key, t);
     }
@@ -593,12 +618,15 @@ export function mapGo(files: RepoFile[]): GoMapResult {
     const callee = m.slice(j + 1, ce);
     if (!/^[A-Za-z_]/.test(callee)) return;
     const last = callee.split(".").pop()!;
-    if (/^(Mount|Handle|HandleFunc|Group|Route|With|Use|StripPrefix)$/.test(last)) return;
+    // handed to another router (`root.Handle("/raw/", mux)`): a second way in that a wrap elsewhere does not cover
+    if (/^(Mount|Handle|HandleFunc|Group|Route|With|Use|StripPrefix)$/.test(last)) { flows.set(n, (flows.get(n) ?? 0) + 1); return; }
     const args = splitArgs(gf, k) ?? [];
     const idx = args.findIndex((x) => x.start <= p && p < x.end);
     if (idx < 0) return;
     const rc = resolveCall(gf, fn, vt, callee);
     const targets = rc.decls.filter((f) => f.routerParams.has(idx));
+    // a helper that does more with the router than add routes to it (serves it, hands it on, keeps it) is a second way in
+    if (targets.length === 1 && targets[0]!.ps[idx] && new RegExp(`\\b${targets[0]!.ps[idx]!.name}\\b(?!\\s*\\.)`).test(targets[0]!.gf.src.masked.slice(targets[0]!.body.start, targets[0]!.body.end))) flows.set(n, (flows.get(n) ?? 0) + 1);
     if (targets.length === 1) { callSites.push({ key: targets[0].key, arg: idx, node: n, pos: k, file: gf.path }); return; }
     if (targets.length > 1) return; // ambiguous helper: its parameter routers stay unresolved (listed, never cross-wired)
     flows.set(n, (flows.get(n) ?? 0) + 1);
@@ -947,6 +975,21 @@ export function mapGo(files: RepoFile[]): GoMapResult {
   // once for the server and once for the client side, with the path encoded in the pattern. The handler that matters is
   // the service method the repo wrote; an interceptor may guard all of them, so a route here is never called open.
   const gateway: { gf: GoFile; pos: number; method: string; path: string; h: Resolved }[] = [];
+  /** the request type the generated file reads for this method (`var protoReq pb.WipeRequest`), else by the usual name. */
+  const reqMemo = new Map<GoFile, Map<string, string>>();
+  const requestOf = (gf: GoFile, service: string, method: string): string => {
+    let m = reqMemo.get(gf);
+    if (!m) { m = new Map(); for (const x of gf.src.masked.matchAll(/\bfunc\s+(?:local_)?request_(\w+)_\d+\s*\([^{}]{0,600}\{\s*var\s+(?:\(\s*)?protoReq\s+([\w.]+)/g)) m.set(x[1]!, x[2]!.split(".").pop()!); reqMemo.set(gf, m); }
+    return m.get(`${service}_${method}`) ?? `${method}Request`;
+  };
+  let structs: Map<string, string> | null = null;
+  /** is this method the service's own: its receiver embeds what the generator wrote for that service, and it takes that request? */
+  const ofService = (f: FuncDecl, service: string, request: string): boolean => {
+    if (!structs) { structs = new Map(); for (const g of gfs) for (const x of g.src.masked.matchAll(/\btype\s+(\w+)\s+struct\s*\{([^{}]{0,8000})/g)) structs.set(`${g.path.slice(0, g.path.lastIndexOf("/") + 1)}#${x[1]}`, x[2]!); }
+    const recv = f.recv!.replace(/^[*\s]+/, "").replace(/\[[\s\S]*$/, "");
+    const own = structs.get(`${f.gf.path.slice(0, f.gf.path.lastIndexOf("/") + 1)}#${recv}`);
+    return !!own && new RegExp(`(?:^|[\\s.])(?:Unimplemented|Unsafe)${service}Server\\s*(?:\\n|;|$)`).test(own) && f.ps[1]!.type.replace(/^[*\s]+/, "").split(".").pop() === request;
+  };
   for (const gf of gfs) {
     if (!/\.pb\.gw\.go$/.test(gf.path)) continue;
     const pats = new Map<string, string>();
@@ -962,7 +1005,7 @@ export function mapGo(files: RepoFile[]): GoMapResult {
       consumed.add(`${gf.path}:${pos}`);
       if (seen.has(c[3])) continue;
       seen.add(c[3]);
-      const impl = (byName.get(c[5]) ?? []).filter((f) => f.recv !== null && !/\.pb(\.gw)?\.go$/.test(f.gf.path) && /(^|\.)Context$/.test(f.ps[0]?.type ?? "") && f.ps.length === 2 && /Request$/.test(f.ps[1].type));
+      const impl = (byName.get(c[5]) ?? []).filter((f) => f.recv !== null && !/\.pb(\.gw)?\.go$/.test(f.gf.path) && /(^|\.)Context$/.test(f.ps[0]?.type ?? "") && f.ps.length === 2 && /Request$/.test(f.ps[1].type) && ofService(f, c[4]!, requestOf(gf, c[4]!, c[5]!)));
       gateway.push({ gf, pos, method: c[2].toUpperCase(), path, h: impl.length === 1 ? ofDecl(impl[0]) : { code: "", masked: "", bodyKnown: false, mw: EMPTY, imports: gf.importPaths } });
     }
   }

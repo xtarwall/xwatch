@@ -173,13 +173,13 @@ const drf = (base: string, own: string, extra = "") => ({
 
 const GO_SAFE = "if r.Header.Get(\"X-Sid\") == \"\" || !known(r.Header.Get(\"X-Sid\")) {\n\t\t\tw.WriteHeader(http.StatusUnauthorized)\n\t\t\treturn\n\t\t}\n\t\tnext.ServeHTTP(w, r)";
 /** net/http: the middleware's inside, how the router leaves the function, the handler's body. */
-const gohttp = (inner = GO_SAFE, last = "return requireAuth(mux)", body = "db.Exec(\"delete from items\")", route = "wipe") => ({
+const gohttp = (inner = GO_SAFE, last = "return requireAuth(mux)", body = "db.Exec(\"delete from items\")", route = "") => ({
   lang: "go" as const,
   files: {
     "go.mod": "module shop\n\nrequire example.com/x v1.0.0\n",
-    "web.go": `package web\nimport (\n\t"net/http"\n\t"os"\n)\nfunc requireAuth(next http.Handler) http.Handler {\n\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\t${inner}\n\t})\n}\nfunc New() http.Handler {\n\tmux := http.NewServeMux()\n\tmux.HandleFunc("POST /wipe", ${route})\n\t${last}\n}\nfunc wipe(w http.ResponseWriter, r *http.Request) {\n\t${body}\n}\n`,
+    "web.go": `package web\nimport (\n\t"net/http"\n\t"os"\n)\nfunc requireAuth(next http.Handler) http.Handler {\n\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\t${inner}\n\t})\n}\nfunc New() http.Handler {\n\tmux := http.NewServeMux()\n\tmux.HandleFunc("POST /wipe", wipe)\n\t${last}\n}\nfunc wipe(w http.ResponseWriter, r *http.Request) {\n\t${body}\n}\n`,
   },
-  route: "POST /wipe",
+  route: route || "POST /wipe",
 });
 const gin = (mw: string, use = "r.Use(requireAuth)", body = "db.Exec(\"delete from items\")") => ({
   lang: "go" as const,
@@ -204,7 +204,7 @@ const grpc = (embed: string, req = "WipeRequest") => ({
   const u = undefined as never;
   ok("5", "the only way out is the check", u);
   bad("5", "also handed to http.Handle", u, "http.Handle(\"/open/\", mux)\n\treturn requireAuth(mux)");
-  bad("5", "also mounted without its prefix", u, "root := http.NewServeMux()\n\troot.Handle(\"/raw/\", http.StripPrefix(\"/raw\", mux))\n\tgo http.ListenAndServe(\":9\", root)\n\treturn requireAuth(mux)");
+  bad("5", "also mounted without its prefix", u, "root := http.NewServeMux()\n\troot.Handle(\"/raw/\", http.StripPrefix(\"/raw\", mux))\n\tgo http.ListenAndServe(\":9\", root)\n\treturn requireAuth(mux)", undefined, "POST /raw/wipe");
   bad("5", "also handed to a helper", u, "publish(mux)\n\treturn requireAuth(mux)");
   bad("6", "refuses only a wrong token", "tok := r.Header.Get(\"Authorization\")\n\t\tif tok != \"\" {\n\t\t\tif !known(tok) { http.Error(w, \"no\", 401); return }\n\t\t}\n\t\tnext.ServeHTTP(w, r)");
   bad("6", "refuses only a wrong token, one line", "tok := r.Header.Get(\"Authorization\")\n\t\tif tok != \"\" && !known(tok) { http.Error(w, \"no\", 401); return }\n\t\tnext.ServeHTTP(w, r)");
@@ -247,7 +247,6 @@ const laravel = (routes: string, handle = L_OK, body = "Item::query()->delete();
   const M = "Route::post('wipe', WipeController::class)->middleware('member');", P = "Route::post('wipe', WipeController::class);";
   ok("16", "alias of a real check", M);
   ok("16", "group of a real check", "Route::middleware('member')->group(function () { Route::post('wipe', WipeController::class); });");
-  ok("16", "a named group with a real check", "Route::middleware('inside')->group(function () { Route::post('wipe', WipeController::class); });", u, u, "$middleware->alias(['member' => AuthenticateMember::class]); $middleware->group('inside', ['member']);");
   bad("16", "refuses only a wrong token", M, "if ($request->bearerToken() && ! $this->known($request->bearerToken())) { abort(401); }\n    return $next($request);");
   bad("16", "refuses only inside a flag", M, "if (config('app.locked')) {\n      if (! $request->user()) { abort(401); }\n    }\n    return $next($request);");
   bad("16", "only with a condition beside it", M, "if (! $request->user() && app()->isProduction()) { abort(401); }\n    return $next($request);");

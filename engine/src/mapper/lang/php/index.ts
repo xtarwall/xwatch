@@ -8,6 +8,7 @@
  * could not summarise, so the invariant "every route summarised or listed as not understood" holds. Schema v1 has no
  * PHP framework names, so the app facts say framework "unknown".
  */
+import { holds } from "../../flow.ts";
 import type { RepoFile } from "../../files.ts";
 import type { CoverageEntry, CoverageReason, FoundRoute } from "../../types.ts";
 import type { AppFacts, Method } from "../../summary-v1.ts";
@@ -240,6 +241,10 @@ export function readMiddleware(cls: string, masked: string, code: string): MwKin
   let d = 0, end = open;
   for (; end < masked.length && end < open + 16_384; end++) { if (masked[end] === "{") d++; else if (masked[end] === "}" && --d === 0) break; }
   if (d !== 0) return undefined;
+  // nobody unknown gets to `$next`: not past a wrong token only, a flag, a mode, a caught refusal, or after the fact
+  const held = holds(code.slice(h.index, end + 1), masked.slice(h.index, end + 1), "php", "gate", { presence: true });
+  // a class whose name alone would be trusted (`Authenticate`) is not, when its own code lets callers through
+  const byName = !/^(?:clear|rate|maybe)$/.test(classifyClass(cls, ""));
   const named = /Auth|Login|SignedIn|Session|Member/.test(cls);
   let checked = false, depth = 0, passes = 0;
   const conds: string[] = [];
@@ -250,7 +255,7 @@ export function readMiddleware(cls: string, masked: string, code: string): MwKin
     if (t[0].startsWith("parent")) return undefined;
     if (t[0].startsWith("$next")) {
       passes++;
-      if (!checked && !(depth === 1 && /^\s*if\s*\([^!]*\bhasValid\w*Signature\w*\s*\(/.test(conds[0]))) return named ? "maybe" : undefined;
+      if ((!checked || !held) && !(depth === 1 && /^\s*if\s*\([^!]*\bhasValid\w*Signature\w*\s*\(/.test(conds[0]))) return named || byName ? "maybe" : undefined;
       continue;
     }
     const semi = masked.indexOf(";", at);
@@ -258,7 +263,7 @@ export function readMiddleware(cls: string, masked: string, code: string): MwKin
     if (depth === 0 && !/^abort\s*\(/.test(t[0])) checked = checked || /user\s*\(|\bAuth::|\bauth\s*\(|===|hash_equals|->get\s*\(|header\s*\(|bearerToken/.test(masked.slice(at, semi));
     else if (depth === 1 && /^\s*if\s*\(\s*!|^\s*if\b[^=]*===?\s*null|Auth::guest/.test(conds[0]) && /user\b|[tT]oken|Auth::|auth\s*\(|[kK]ey/.test(conds[0])) checked = true;
   }
-  return checked && passes > 0 ? "session" : named && passes > 0 ? "maybe" : undefined;
+  return checked && held && passes > 0 ? "session" : (named || byName || checked) && passes > 0 ? "maybe" : undefined;
 }
 
 /** middleware names in an argument: literals, arrays, X::class, X::class.':param'; anything else is "?". */

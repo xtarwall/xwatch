@@ -30,6 +30,14 @@ export interface FoundRoute {
   code: string;
   masked: string;
   wrappers: string;
+  /** middleware of the router or app in front of the route (JS / TS), and the pieces of it and of `wrappers` that are a
+   *  sign-in check for certain (local only). */
+  /** Python: the framework converts by the handler's annotations (FastAPI); the path parameters a route's own converter
+   *  (`<int:id>`) makes numbers or UUIDs, comma separated. */
+  typed?: boolean;
+  scalars?: string;
+  above?: string;
+  trusted?: string;
   imports: string[];
   bodyKnown: boolean;
   /** set by a language pack that works out its own facts (Python); the JS extractor is used when absent. */

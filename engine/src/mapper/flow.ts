@@ -18,6 +18,8 @@ export interface FlowOptions {
   /** further calls of this repo that refuse by themselves (names), and calls whose answer says who is calling. */
   enforce?: ReadonlySet<string>;
   read?: ReadonlySet<string>;
+  /** names that sound like a check and, read in this repo, are none (or are told to be optional). */
+  distrust?: ReadonlySet<string>;
   /** a credential that is only there counts as a check (a dependency that asks for one). */
   presence?: boolean;
   /** the only answers that stop the request, where most do not (gin: `Abort...`). */
@@ -83,7 +85,7 @@ const WORDS: Record<FlowLang, Words> = {
     refuse: /\b40[13]\b|\bUnauthorized|\bForbid|\bChallenge\s*\(|\bRedirect/,
   },
   python: {
-    enforce: /\b(?:verify_jwt_in_request|require_user|require_login|requires_auth|require_admin|requires_admin|require_api_key|verify_api_key|\w*Webhook\.construct_event|stripe\.\w*construct_event|construct_event)\s*\(/,
+    enforce: /\b(?:jwt\.decode|verify_jwt_in_request|require_user|require_login|requires_auth|require_admin|requires_admin|require_api_key|verify_api_key|\w*Webhook\.construct_event|stripe\.\w*construct_event|construct_event)\s*\(/,
     read: /\b(?:get_current_user|get_current_active_user|current_active_user|get_user|authenticate|get_jwt_identity|get_jwt|decode\w*|jwt\.decode|compare_digest|verify_\w+|validate_\w+|check_\w*(?:auth|key|token|session)\w*|has_role|has_perm\w*|has_permission\w*|\w*(?:current_user|user_from|session_user|get_session|load_session)\w*)\s*\(/,
     self: /^(?:[\w.]*(?:request\.user|current_user|g\.user|user)\.(?:is_authenticated|is_staff|is_superuser|is_admin|is_active|role\b|has_\w+)|g\.user\b|session\s*(?:\[|\.get\s*\()|[\w.]*\brole\b|[\w.]*\bis_admin\b|request\.auth\b)/,
     guest: /\bis_anonymous\b/,
@@ -102,9 +104,9 @@ const WORDS: Record<FlowLang, Words> = {
   },
 };
 /** words that write or act: done before the check, the check comes too late. */
-const WRITES = /(?:^|[^\w$])((?:[\w$@\])!?]+(?:\?|&)?(?:\.|->|::))*)(delete|remove|destroy|insert|update|upsert|save|drop|wipe|purge|truncate|transfer|charge|refund|publish|exec|execute|sendMail|send_mail|deliver_now|deliver_later|create|bulk_create|store|write_text|unlink|rmSync)(?:[A-Z_]\w*|!|_all|_many|s)?\s*(?:\(|(?=\s*$))/g;
+const WRITES = /(?:^|[^\w$])((?:[\w$@\])!?]+(?:\?|&)?(?:\.|->|::))*)([dD]elete|[rR]emove|[dD]estroy|[iI]nsert|[uU]pdate|[uU]psert|[sS]ave|[dD]rop|[wW]ipe|[pP]urge|[tT]runcate|[tT]ransfer|[cC]harge|[rR]efund|[pP]ublish|[eE]xec|[eE]xecute|[sS]endMail|[sS]end_mail|[dD]eliver_now|[dD]eliver_later|[cC]reate|[bB]ulk_create|[wW]rite_text|[uU]nlink|[rR]mSync)(?:[A-Z_]\w*|!|s)?\s*(?:\(|(?=\s*$))/g;
 const NOT_A_WRITE = /(?:^|\.|->|::)(?:hash|hmac|mac|digest|h|cookies?\(?\)?|headers?|map|cache|params|searchParams|crypto|jwt|logger|log|console|res|response|z|Joi|yup|schema)\w*\)?(?:\.|->|::)$|^(?:hash|hmac|mac|cookies?|headers?|map|cache|crypto|jwt|log(?:ger)?|console)/i;
-const MAKES = /^create(?:Client|Server\w*|Hmac|Hash|Context|Logger|Supabase\w*|Route\w*|Schema|Browser\w*|Request\w*|Middleware\w*|Response\w*|Error\w*|Table\w*)|^create_(?:client|app|engine|access_token|logger)/;
+const MAKES = /^[cC]reate(?:Client|Server\w*|Hmac|Hash|Context|Logger|Supabase\w*|Route\w*|Schema|Browser\w*|Request\w*|Middleware\w*|Response\w*|Error\w*|Table\w*)|^create_(?:client|app|engine|access_token|logger)/;
 /** an early answer that gives nothing away: an error, a redirect, nothing at all. */
 const HARMLESS = /^(?:\(?\s*\)?|null|undefined|nil|None|false|False|err|error)$|\b[45]\d\d\b|\b204\b|[eE]rr(?:or)?\b|[eE]rror|[iI]nvalid|[bB]ad_?[rR]equest|BAD_REQUEST|[rR]edirect|[nN]ot_?[fF]ound|NOT_FOUND|[uU]nauthori[sz]ed|UNAUTHORIZED|[fF]orbid|FORBIDDEN|[uU]nauthenticated|\bValidationProblem\b/;
 const ERR_NAME = /^(?:e|err|error|denied|failure|problem|res|response|resp|failed|reject\w*|unauthori\w+|\w*(?:Err|Error|_err|_error|Response))$/;
@@ -443,6 +445,9 @@ const NOTHING: Says = [false, false];
 
 class Walk {
   bad = false; saw = false; passed = false;
+  /** a stranger has been told no, and nothing was done since (`if (!user) { res.status(401).end(); } else { ... }`). */
+  private said = false;
+  get refused(): boolean { return this.said; }
   private ids = new Set<string>(); private negs = new Set<string>(); private raws = new Set<string>();
   readonly m: string; readonly c: string; readonly lang: FlowLang; readonly mode: FlowMode; readonly o: FlowOptions; readonly w: Words; readonly pass: RegExp;
   constructor(m: string, c: string, lang: FlowLang, mode: FlowMode, o: FlowOptions) {
@@ -468,7 +473,7 @@ class Walk {
     if (this.raws.has(root) || (this.w.raw.test(c) && !/[=<>]/.test(t.replace(/->|=>/g, "")))) {
       // a yes / no question asked about the credential: `known(token)`, `tokens.has(t)`
       const f = /([A-Za-z_]\w*)\s*(?:\([\s\S]*\)|\?)$/.exec(t);
-      const own = f && this.w.raw.test(f[0].slice(0, f[1]!.length));
+      const own = f && (this.w.raw.test(f[0].slice(0, f[1]!.length)) || this.w.raw.test(c.slice(0, f.index)) || (f.index > 0 && this.raws.has(root))); // asked of the headers themselves (`headers.has("x")`): only that it is there
       if (f && !own && !RAW_OP.test(f[1]! + "(")) { if (NO_FN.test(f[1]!)) return this.o.presence ? "neg" : null; if (YES_FN.test(f[1]!)) return "id"; return null; }
       return "raw";
     }
@@ -481,8 +486,9 @@ class Walk {
     return null;
   }
   private named(t: string): boolean {
-    if (this.w.read.test(t) || this.w.enforce.test(t)) return !(this.lang === "js" && ASYNC_READ.test(t) && !this.awaited);
     const n = /^(?:[\w$]+\s*(?:\.|->|::)\s*)*([A-Za-z_$][\w$]*)\s*\(/.exec(t)?.[1];
+    if (n && this.o.distrust?.has(n)) return false;
+    if (this.w.read.test(t) || this.w.enforce.test(t)) return !(this.lang === "js" && ASYNC_READ.test(t) && !this.awaited);
     return !!n && (!!this.o.enforce?.has(n) || !!this.o.read?.has(n));
   }
   private awaited = true;
@@ -627,11 +633,14 @@ class Walk {
         if (!ok && this.writes(this.text(n.cond))) this.bad = true;
         if (!ok && this.mode === "gate" && this.pass.test(this.text(n.cond))) this.bad = true;
         const save = this.snap();
+        const said = this.said;
         const a = this.run(n.then, ok || v[0]);
+        const saidA = this.said; this.said = said;
         const afterA = this.snap(); this.back(save);
         const b = n.else ? this.run(n.else, ok || v[1]) : { ok: ok || v[1], out: false };
         this.join(afterA);
         if (v[0] || v[1]) this.saw = true;
+        this.said = (saidA || a.ok || a.out) && (this.said || b.ok || b.out) && (saidA || this.said) && !(a.out && b.out);
         if (a.out && b.out) { out = true; ok = true; } else ok = a.out ? b.ok : b.out ? a.ok : a.ok && b.ok;
         continue;
       }
@@ -642,6 +651,7 @@ class Walk {
         const leaves = cs.every((x) => x.out);
         ok = a.out ? cs.length > 0 && !leaves ? before : true : leaves ? a.ok : a.ok && cs.filter((x) => !x.out).every((x) => x.ok);
         out = a.out && leaves;
+        if (!leaves) this.said = false; // what was said may have been caught
         if (n.last) this.run(n.last, before);
         continue;
       }
@@ -701,12 +711,14 @@ class Walk {
     }
     inner(ok);
     if (thrown) return { ok: true, out: true };
-    const e = this.w.enforce.exec(t);
+    let e = this.w.enforce.exec(t);
+    if (e && this.o.distrust?.has(/([\w$]+)\s*\($/.exec(e[0])?.[1] ?? "")) e = null;
     const own = this.o.enforce?.size ? [...t.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)].slice(0, 20).find((x) => this.o.enforce!.has(x[1]!)) : undefined;
     const hit = own ?? e;
     if (hit) {
       const before = t.slice(0, hit.index!), after = t.slice(hit.index!);
       const sure = !/&&|\|\||\?(?!\.)|=>|\bfunction\b|\bor\b|\band\b/.test(before) && !/\)\s*\.\s*catch\s*\(|\boptional\s*[=:]\s*(?!(?:false|False)\b)/.test(after)
+        && !/verify_signature|verify_exp/.test(this.lang === "python" ? this.c.slice(at.start, at.end) : "")
         && (this.lang !== "js" || SYNC_ENFORCE.test(after) || /\bawait\s+(?:[\w$]+\.)*$/.test(before) || !!ret) && !(n.fns.length && /^jwt\.verify/.test(after));
       if (sure) { ok = true; this.saw = true; }
     }
@@ -726,7 +738,10 @@ class Walk {
     if (this.w.exit?.test(t.trim())) return { ok: true, out: true };
     if (this.mode === "filter" && !ok && this.lang !== "python" && this.lang !== "ruby" && this.pass.test(t)) this.bad = true;
     if (this.mode === "filter" && this.refuses(at, t)) return { ok: true, out: false };
-    if (!ok && this.mode === "handler" && this.writes(t)) this.bad = true;
+    if (!ok && this.mode === "handler") {
+      if (this.writes(t)) this.bad = true;
+      this.said = this.refuses(at, t) || (this.said && /^(?:await\s+)?(?:res(?:ponse)?\.(?:end|send)\(\s*\)|(?:console|log\w*|slog)\b)/.test(t));
+    }
     return { ok, out: false };
   }
   private refuses(s: Span, t: string): boolean { return this.w.refuse.test(t) || (this.lang === "ruby" && this.w.refuse.test(this.c.slice(s.start, s.end))); }
@@ -774,6 +789,13 @@ const SYNC_ENFORCE = /^(?:[\w$]+\.)*(?:jwt\.verify|constructEvent)\s*\(|^verify\
 /** The function a handler or middleware text stands for: past its signature, down to the body that does the work. */
 function entry(m: string, r: BraceReader, lang: FlowLang, pair: Int32Array): Node[] {
   let i = 0;
+  if (lang === "js") { // a whole file (Next.js pages): the function it exports
+    const x = /(?:^|[\n;}])[ \t]*export[ \t]+default[ \t]+(?:([A-Za-z_$][\w$]*)[ \t]*(?:;|\n|$))?/.exec(m);
+    if (x) {
+      i = x.index + x[0].length;
+      if (x[1] && !/^(?:async|function|class)$/.test(x[1])) { const d = new RegExp(`(?:^|[\\n;}])[ \\t]*(?:export[ \\t]+)?(?:async[ \\t]+)?(?:function[ \\t]*|(?:const|let|var)[ \\t]+)${x[1].replace(/\$/g, "\\$")}\\b`).exec(m); if (!d) return []; i = d.index + d[0].length; }
+    } else if (/^\s*import\b/.test(m)) return [];
+  }
   for (;;) { // annotations, attributes and blanks in front
     while (i < m.length && /[\s;]/.test(m[i]!)) i++;
     if (m[i] === "[" && (lang === "csharp" || lang === "php")) { i = pair[i]! + 1; continue; }
@@ -805,7 +827,7 @@ const memo = new Map<string, boolean>();
 /** true = nobody unknown gets to the work (or past the middleware). Anything unread or unsure is false. */
 export function holds(code: string, masked: string, lang: FlowLang, mode: FlowMode = "handler", o: FlowOptions = {}): boolean {
   if (masked.length > MAX_TEXT || code.length !== masked.length) return false;
-  const plain = !o.enforce?.size && !o.read?.size;
+  const plain = !o.enforce?.size && !o.read?.size && !o.distrust?.size;
   const key = plain ? `${lang}${mode}${o.presence ? 1 : 0}${o.refuse ? 1 : 0}\0${code}` : "";
   if (plain) { const hit = memo.get(key); if (hit !== undefined) return hit; }
   let res = false;
@@ -814,20 +836,21 @@ export function holds(code: string, masked: string, lang: FlowLang, mode: FlowMo
     if (lang === "python") nodes = readPython(masked);
     else if (lang === "ruby") nodes = readRuby(masked);
     else { const pair = brackets(masked); if (!pair) throw new Bail(); nodes = entry(masked, new BraceReader(masked, lang, pair), lang, pair); }
-    if (mode === "gate") nodes = innermost(nodes, masked);
+    if (mode === "gate" || (mode === "filter" && lang === "go")) nodes = innermost(nodes, masked);
     const w = new Walk(masked, code, lang, mode, o);
     const r = w.run(nodes, false);
-    const ends = r.ok || r.out;
+    const ends = r.ok || r.out || w.refused;
     res = !w.bad && w.saw && (mode === "gate" ? w.passed : ends);
   } catch (e) { if (!(e instanceof Bail) && !(e instanceof RangeError)) throw e; }
   if (plain) { if (memo.size > 4_000) memo.clear(); memo.set(key, res); }
   return res;
 }
+const leavesEarly = (n: Node): boolean => n.k !== "stmt" && (n.k !== "if" || [...n.then, ...(n.else ?? [])].some((x) => x.k !== "stmt" || x.fns.length > 0));
 /** `func(next) { return func(w, r) { ... } }`, `(opts) => (req, res, next) => { ... }`: the function that sees the request. */
 function innermost(nodes: Node[], m: string): Node[] {
   for (let hop = 0; hop < 4; hop++) {
     const last = nodes[nodes.length - 1];
-    if (!last || last.k !== "stmt" || last.fns.length !== 1 || !/^return\b/.test(m.slice(last.at.start, last.at.start + 7)) || nodes.some((n) => n.k !== "stmt")) break;
+    if (!last || last.k !== "stmt" || last.fns.length !== 1 || !/^return\b/.test(m.slice(last.at.start, last.at.start + 7)) || nodes.some(leavesEarly)) break;
     nodes = last.fns[0]!.nodes;
   }
   return nodes;

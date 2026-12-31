@@ -39,6 +39,8 @@ export interface PyHandler {
   params: string[];
   /** names of the repo's request-model classes (pydantic BaseModel, DRF serializers, marshmallow schemas). */
   models: ReadonlySet<string>;
+  /** dependencies in the signature whose own code does not refuse a stranger, whatever they are called. */
+  hollow?: string[];
 }
 
 /** A resolved dependency: a security scheme (session / api_key), something that cannot be a sign-in check (clear), or
@@ -146,8 +148,12 @@ export function pyHandlerFacts(h: PyHandler, sig: PySignals, drfView: boolean): 
   const own_ = unname(h.code);
   // first what stands around the handler alone, then with its body: a check inside the body counts only when it stands in
   // the way of the work (flow.ts)
-  const around = positive(h.wrapMasked, h.wrapCode, h.method, sessionDep, apiKeyDep);
-  const inside = positive(gMasked, gScan, h.method, sessionDep, apiKeyDep);
+  // (the signature with its `Depends(...)` belongs to what stands around it; a dependency read and found hollow does not)
+  const sigEnd = signatureOf(h.masked).length + (own ? own.index + own[0].length : 0);
+  let head = body.slice(0, own ? sigEnd : 0);
+  for (const n of h.hollow ?? []) head = head.split(n).join("_".repeat(n.length));
+  const around = positive(head + "\n" + h.wrapMasked, gScan.slice(0, own ? sigEnd : 0) + "\n" + h.wrapCode, h.method, sessionDep, apiKeyDep);
+  const inside = positive(head + body.slice(head.length) + "\n" + h.wrapMasked, gScan, h.method, sessionDep, apiKeyDep);
   let guard: AuthKind = "unknown";
   if (inside && inside !== around && holds(own_, body, "python")) guard = inside;
   else if (around) guard = around;

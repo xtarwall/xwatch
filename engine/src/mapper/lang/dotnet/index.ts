@@ -585,7 +585,10 @@ export function mapDotnet(files: RepoFile[]): NetMapResult {
       note(ctrlGuard, f.project, condIn(f.src, x.index!, x.index! + 1) || LOOSE_POLICY.test(args) ? "weak" : "guard");
     }
   }
-  const appGuard = (proj: string, controllers: boolean): { globalGuard: boolean; globalWeak: string } => {
+  // `app.MapControllers().AllowAnonymous()`: every [Authorize] on a controller is switched off
+  const openAll = new Set(cs.filter((f) => /\bMapControllers\s*\(\s*\)[^;]{0,400}?\.\s*AllowAnonymous\s*\(/.test(f.src.masked)).map((f) => f.project));
+  const appGuard = (proj: string, controllers: boolean): { globalGuard: boolean; globalWeak: string; openAll?: boolean } => {
+    if (controllers && openAll.has(proj)) return { globalGuard: false, globalWeak: "", openAll: true };
     const own = [fallback.get(proj), controllers ? ctrlGuard.get(proj) : undefined];
     if (own.includes("guard") && !own.includes("weak")) return { globalGuard: true, globalWeak: "" };
     const elsewhere = own.includes("weak") || fallback.size > 0 || (controllers && ctrlGuard.size > 0);
@@ -596,7 +599,8 @@ export function mapDotnet(files: RepoFile[]): NetMapResult {
   const sig: NetSignals = { globalRateLimit: globalRate, rateLimitAnywhere, minimalValidation: /\bAddValidation\s*\(/.test(allCode), supabaseData: app.dataStore === "supabase" };
 
   const emit = (f: CsFile, line: number, method: Method, path: string, handler: Wrap, wrap: Wrap, bodyKnown: boolean,
-    o: { globalGuard: boolean; globalWeak: string; baseUnknown: boolean; apiController: boolean }, anyMethod = false) => {
+    o: { globalGuard: boolean; globalWeak: string; openAll?: boolean; baseUnknown: boolean; apiController: boolean }, anyMethod = false) => {
+    if (o.openAll) wrap = { ...wrap, code: wrap.code + "\n.AllowAnonymous()", masked: wrap.masked + "\n.AllowAnonymous()" };
     const segments = segmentsOf(path);
     const shape = shapeOf(segments);
     const facts = netHandlerFacts({
