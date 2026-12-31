@@ -5,7 +5,8 @@
  * Mount prefixes are followed across files through relative imports; a router whose prefix
  * cannot be followed is listed as not understood (never guessed).
  */
-import { dirname, join, normalize } from "node:path";
+// repo paths come from git and always use `/`; the OS `path` would join them with `\` on Windows
+import { dirname, join, normalize } from "node:path/posix";
 import type { RepoFile } from "./files.ts";
 import { prepare, matchClose, splitArgs, importsOf, literalAt, lineAt } from "./source.ts";
 import type { Source } from "./source.ts";

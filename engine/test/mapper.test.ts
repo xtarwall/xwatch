@@ -151,6 +151,19 @@ test("mapper confinement: a symlinked source file is never followed; a relative 
   await assert.rejects(mapRepo("relative/path"), /absolute/);
 });
 
+test("mapper: a router mounted by a relative import resolves through forward-slash repo paths", () => {
+  // The spec and the file list come from git, so both use `/`: joining them with the OS `path` would build
+  // `src\routes\users` on Windows, miss the file and leave the mount unresolved.
+  const r = mapFiles([
+    { path: "package.json", text: JSON.stringify({ dependencies: { express: "4.0.0" } }) },
+    { path: "src/app.js", text: ['import express from "express";', 'import users from "./routes/users";', "const app = express();", 'app.use("/api", users);'].join("\n") },
+    { path: "src/routes/users.js", text: ['import express from "express";', "const router = express.Router();", 'router.get("/users", (req, res) => res.end());', "export default router;"].join("\n") },
+  ]);
+  const paths = [...r.handles.values()].map((h) => `${h.method} ${h.path}`);
+  assert.deepEqual(paths, ["GET /api/users"]);
+  assert.deepEqual(r.coverage, []);
+});
+
 test("mapper caps: over 500 routes keeps the most sensitive 500 and lists the rest; accounting holds", () => {
   const lines = ['import express from "express";', "const app = express();"];
   for (let i = 0; i < 600; i++) lines.push(i % 3 === 0 ? `app.post("/pay/${i}", async (req, res) => { await stripe.charges.create({}); });` : `app.get("/p/${i}", (req, res) => res.end());`);
