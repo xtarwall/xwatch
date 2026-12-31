@@ -2,7 +2,10 @@
 # - Runs on pull_request_target so it can comment on pull requests from forks, and NEVER checks out or runs any
 #   pull-request code: it only reads the event, the GitHub API and the signatures file on the `cla-signatures` branch.
 # - A contributor signs by commenting the exact sentence below on their pull request; the signature (GitHub user id,
-#   login, pull request, comment link, time) is recorded on the `cla-signatures` branch; the "XWatch CLA" status turns green.
+#   login, pull request, comment link, time) is recorded on the `cla-signatures` branch; the "XWatch CLA" status turns green
+#   on this and on every other open pull request of the same person. Later pull requests are green from the start.
+# - The status is the only thing that is red while a signature is missing. The job itself stays green, so no red cross is
+#   left behind after somebody has signed.
 # - Every event value reaches the shell only through env vars (no ${{ }} inside run:).
 name: XWatch CLA
 on:
@@ -32,6 +35,7 @@ jobs:
           COMMENT_BODY: ${{ github.event.comment.body }}
           COMMENT_USER_ID: ${{ github.event.comment.user.id }}
           COMMENT_URL: ${{ github.event.comment.html_url }}
+          COMMENT_ID: ${{ github.event.comment.id }}
         run: |
           set -euo pipefail
           SENTENCE="I have read the XWatch CLA (version 1.0) and I agree to it."
@@ -44,7 +48,8 @@ jobs:
           author_type="$(jq -r '.user.type' <<<"$pr")"; head_sha="$(jq -r '.head.sha' <<<"$pr")"
           [[ "$author_id" =~ ^[0-9]+$ && "$head_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected pull request data"; exit 1; }
 
-          status() { gh api -X POST "repos/$REPO/statuses/$head_sha" -f state="$1" -f context="XWatch CLA" -f description="$2" >/dev/null; }
+          status_on() { gh api -X POST "repos/$REPO/statuses/$1" -f state="$2" -f context="XWatch CLA" -f description="$3" >/dev/null; }
+          status() { status_on "$head_sha" "$1" "$2"; }
 
           if [[ "$author_type" == "Bot" || "$EXEMPT_IDS" == *" $author_id "* ]]; then status success "No agreement needed"; exit 0; fi
 
@@ -58,9 +63,9 @@ jobs:
           signed() { jq -e --argjson id "$author_id" 'any(.[]; .id == $id)' <<<"$sigs" >/dev/null; }
 
           if [[ "$EVENT" == "issue_comment" ]] && ! signed; then
-            # only the pull request's author can sign, with the exact sentence (whitespace around it ignored)
-            body="$(printf '%s' "$COMMENT_BODY" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-            if [[ "$COMMENT_USER_ID" == "$author_id" && "$body" == "$SENTENCE" ]]; then
+            # only the pull request's author can sign, with the exact sentence (space around it, capitals and the last dot do not matter)
+            plain() { printf '%s' "$1" | tr -d '\r' | tr '[:upper:]' '[:lower:]' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/\.$//'; }
+            if [[ "$COMMENT_USER_ID" == "$author_id" && "$(plain "$COMMENT_BODY")" == "$(plain "$SENTENCE")" ]]; then
               for attempt in 1 2 3; do
                 new="$(jq --argjson id "$author_id" --arg login "$author_login" --argjson pr "$PR_NUMBER" \
                         --arg comment "$COMMENT_URL" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -74,7 +79,19 @@ jobs:
             fi
           fi
 
-          if signed; then status success "Contributor agreement signed"; exit 0; fi
+          if signed; then
+            status success "Contributor agreement signed"
+            if [[ "$EVENT" == "issue_comment" && "$COMMENT_USER_ID" == "$author_id" ]]; then
+              # one signature counts everywhere: turn every other open pull request of the same person green too
+              shas="$(gh api "repos/$REPO/pulls?state=open&per_page=100" --paginate --jq ".[] | select(.user.id == $author_id) | .head.sha")"
+              for other in $shas; do
+                [[ "$other" =~ ^[0-9a-f]{40}$ && "$other" != "$head_sha" ]] && status_on "$other" success "Contributor agreement signed"
+              done
+              # a small sign that it arrived; never a reason to fail
+              [[ "$COMMENT_ID" =~ ^[0-9]+$ ]] && gh api -X POST "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=heart >/dev/null 2>&1 || true
+            fi
+            exit 0
+          fi
 
           # not signed: post the sign-up comment once, then fail the status
           marker="<!-- xwatch-cla -->"
@@ -84,7 +101,7 @@ jobs:
 
               $SENTENCE
 
-          You do this only once: one signature covers this and all your later pull requests. You keep ownership of your work. Questions: licensing@xtarwall.com" >/dev/null
+          You do this only once: one signature covers all your open and later pull requests, and nothing else is needed. You keep ownership of your work. Questions: licensing@xtarwall.com" >/dev/null
           fi
           status failure "Please sign the contributor agreement (see the comment)"
-          exit 1
+          exit 0
