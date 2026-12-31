@@ -6,6 +6,7 @@
  * Inputs are comment-free code (`*Code`, strings kept) and the same text with strings blanked (`*Masked`). Nothing
  * matched is ever copied out.
  */
+import { holds } from "../../flow.ts";
 import type { Method, Segment, Touch, Tri, AuthKind } from "../../summary-v1.ts";
 import { TOUCHES } from "../../summary-v1.ts";
 import type { HandlerFacts } from "../../facts.ts";
@@ -113,6 +114,16 @@ export function modelClasses(masked: string): string[] {
   return out;
 }
 
+/** the check a text names, whether it holds or not. */
+function positive(masked: string, scan: string, method: Method, sessionDep: boolean, apiKeyDep: boolean): AuthKind | null {
+  if (SIG.test(masked)) return "signature";
+  if (ADMIN_NAMED.test(masked) || inCheck(masked, scan, (m, c) => ADMIN_ATTR.test(m) || ADMIN_ROLE.test(c)) || permissionMethod(masked)) return "admin";
+  if (APIKEY_NAMED.test(masked) || apiKeyDep || inCheck(masked, scan, (m, c) => /(["'])x-api-key\1/i.test(c) || /\b(x_)?api_?key\b/i.test(m))) return "api_key";
+  if (SESSION_NAMED.test(neutralOptional(masked, method)) || sessionDep || inCheck(masked, scan, (m) => SESSION_ATTR.test(m) && NOT_SIGNED_IN.test(m)) || SIGNED_IN_ASSERT.test(masked)
+    || (method !== "GET" && /\bIsAuthenticatedOrReadOnly\b/.test(masked))) return "session";
+  return null;
+}
+
 export function pyHandlerFacts(h: PyHandler, sig: PySignals, drfView: boolean): HandlerFacts {
   const scan = h.code + "\n" + h.wrapCode;
   const maskedScan = h.masked + "\n" + h.wrapMasked;
@@ -132,13 +143,15 @@ export function pyHandlerFacts(h: PyHandler, sig: PySignals, drfView: boolean): 
   const body = unname(h.masked);
   const gMasked = body + "\n" + h.wrapMasked;
   const gScan = unname(h.code) + "\n" + h.wrapCode;
-  const neutral = neutralOptional(gMasked, h.method);
+  const own_ = unname(h.code);
+  // first what stands around the handler alone, then with its body: a check inside the body counts only when it stands in
+  // the way of the work (flow.ts)
+  const around = positive(h.wrapMasked, h.wrapCode, h.method, sessionDep, apiKeyDep);
+  const inside = positive(gMasked, gScan, h.method, sessionDep, apiKeyDep);
   let guard: AuthKind = "unknown";
-  if (SIG.test(gMasked)) guard = "signature";
-  else if (ADMIN_NAMED.test(gMasked) || inCheck(gMasked, gScan, (m, c) => ADMIN_ATTR.test(m) || ADMIN_ROLE.test(c)) || permissionMethod(gMasked)) guard = "admin";
-  else if (APIKEY_NAMED.test(gMasked) || apiKeyDep || inCheck(gMasked, gScan, (m, c) => /(["'])x-api-key\1/i.test(c) || /\b(x_)?api_?key\b/i.test(m))) guard = "api_key";
-  else if (SESSION_NAMED.test(neutral) || sessionDep || inCheck(gMasked, gScan, (m) => SESSION_ATTR.test(m) && NOT_SIGNED_IN.test(m)) || SIGNED_IN_ASSERT.test(gMasked)
-    || (h.method !== "GET" && /\bIsAuthenticatedOrReadOnly\b/.test(gMasked))) guard = "session";
+  if (inside && inside !== around && holds(own_, body, "python")) guard = inside;
+  else if (around) guard = around;
+  else if (inside) guard = "unknown";
   else if (ALLOW_ANY.test(h.wrapMasked) && !AUTHISH_BODY.test(body) && !ADMIN_ATTR.test(body) && !sig.globalGuard && !weakBlocks) guard = "none";
   else if (h.bodyKnown && !global && !depMaybe && !ADMIN_ATTR.test(body) && !AUTHISH_WRAP.test(h.wrapMasked) && !weakBlocks
     && !AUTHISH_WRAP.test(injected(body)) && !AUTHISH_BODY.test(body)) guard = "none";

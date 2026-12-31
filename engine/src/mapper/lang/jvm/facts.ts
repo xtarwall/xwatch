@@ -6,6 +6,7 @@
  * Inputs are comment-free code (`*Code`, strings kept) and the same text with strings blanked (`*Masked`). Role names
  * inside annotations (`@PreAuthorize("hasRole('ADMIN')")`) are read from the code text, never copied out.
  */
+import { holds } from "../../flow.ts";
 import type { AuthKind, Method, Segment, Touch, Tri } from "../../summary-v1.ts";
 import { TOUCHES } from "../../summary-v1.ts";
 import type { HandlerFacts } from "../../facts.ts";
@@ -278,6 +279,7 @@ export function jvmFactsFor(h: JvmHandler, sig: JvmSignals): (r: JvmRoute) => Ha
   const adminHit = ADMIN_NAMED.test(scanU) || inCheck(unnamed, h.code, (m, c) => ADMIN_ATTR.test(m) || ADMIN_ROLE.test(c));
   const apiHit = APIKEY_NAMED.test(scanU) || inCheck(unnamed, h.code, (m, c) => /x-api-key/i.test(c) || /\bapi_?key\b/i.test(m));
   const sessionHit = h.ktorAuth || inCheck(unnamed, h.code, (m) => SESSION_FIXED.test(m) || ID_NULL.test(m), DENY_AUTH) || PRINCIPAL_OR_DENY.test(unnamed);
+  const held = (sigHit || adminHit || apiHit || (sessionHit && !h.ktorAuth)) && holds(h.code, unnamed, "jvm");
   const noneOk = h.bodyKnown && !sig.globalWeak && (ann === null || ann === "none") && !weakBlocks
     && !authishBody(unnamed) && !authishWrap(h.wrapMasked) && !ADMIN_ATTR.test(h.masked);
 
@@ -301,11 +303,11 @@ export function jvmFactsFor(h: JvmHandler, sig: JvmSignals): (r: JvmRoute) => Ha
     const best = Math.max(positive(ann), positive(r.rule));
     let guard: AuthKind = "unknown";
     if (h.opaque) guard = "unknown";
-    else if (sigHit) guard = "signature";
-    else if (best === 2 || adminHit) guard = "admin";
-    else if (apiHit) guard = "api_key";
-    else if (best === 1 || sessionHit) guard = "session";
-    else if (noneOk && (r.rule === "none" || r.rule === "absent")) guard = "none";
+    else if (sigHit && (held || SIG.test(h.wrapMasked))) guard = "signature";
+    else if (best === 2 || (adminHit && (held || ADMIN_NAMED.test(h.wrapMasked)))) guard = "admin";
+    else if (apiHit && (held || APIKEY_NAMED.test(h.wrapMasked))) guard = "api_key";
+    else if (best === 1 || h.ktorAuth || (sessionHit && held)) guard = "session";
+    else if (noneOk && !sigHit && !adminHit && !apiHit && !sessionHit && (r.rule === "none" || r.rule === "absent")) guard = "none";
 
     const t = new Set<Touch>();
     if (money || tags.has("billing")) t.add("money");

@@ -6,6 +6,8 @@
  */
 import type { AuthKind, Method, Segment, SegmentTag, Touch, Tri } from "./summary-v1.ts";
 import { TOUCHES } from "./summary-v1.ts";
+import { holds } from "./flow.ts";
+import type { FlowOptions } from "./flow.ts";
 
 /* ---------------- literal path segments -> fixed tags ---------------- */
 
@@ -61,6 +63,10 @@ export interface HandlerInput {
   imports: string[];
   /** false when the handler body lives somewhere the mapper did not read (imported controller). */
   bodyKnown: boolean;
+  /** the part of `wrappers` that is known to turn a stranger away (local only); absent = nothing in front is trusted. */
+  trusted?: string;
+  /** helpers of the repo the handler calls, by what they do (local only). */
+  flow?: FlowOptions;
   /** raw path segments (local only): a literal like "users" says the route serves people's records. */
   segments?: string[];
 }
@@ -110,11 +116,12 @@ export function handlerFacts(h: HandlerInput, sig: RepoSignals): HandlerFacts {
 
   // guard
   let guard: AuthKind = "unknown";
-  if (SIG.test(scan)) guard = "signature";
-  else if (ADMIN.test(scan)) guard = "admin";
-  else if (APIKEY.test(scan)) guard = "api_key";
-  else if (SESSION.test(scan)) guard = "session";
-  else if (h.bodyKnown && !sig.globalGuard && !AUTHISH_CALL.test(maskedScan)) guard = "none";
+  const named = (x: string): AuthKind | null => SIG.test(x) ? "signature" : ADMIN.test(x) ? "admin" : APIKEY.test(x) ? "api_key" : SESSION.test(x) ? "session" : null;
+  // a name says which check it is; it counts only where it stands in the way of the work (flow.ts), or in front of the route
+  const front = named(h.trusted ?? ""), inside = named(h.code);
+  if (inside && (inside !== front) && holds(h.code, h.masked, "js", "handler", h.flow)) guard = inside;
+  else if (front) guard = front;
+  else if (!inside && !named(h.wrappers) && h.bodyKnown && !sig.globalGuard && !AUTHISH_CALL.test(maskedScan)) guard = "none";
 
   // touches
   const t = new Set<Touch>();

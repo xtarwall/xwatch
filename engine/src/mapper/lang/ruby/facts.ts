@@ -7,6 +7,7 @@
  * matched is ever copied out. Every regex is static (never built from repo text) and has only bounded or disjoint
  * quantifiers, so it stays linear on hostile input.
  */
+import { holds } from "../../flow.ts";
 import type { AuthKind, Method, Segment, Touch, Tri } from "../../summary-v1.ts";
 import { TOUCHES } from "../../summary-v1.ts";
 import type { HandlerFacts } from "../../facts.ts";
@@ -189,7 +190,7 @@ export function rbHandlerFacts(h: RbHandler, sig: RbSignals): HandlerFacts {
   const def = /^(\s*def[ \t]+(?:self\.)?)([A-Za-z_]\w*[!?]?)/.exec(h.masked);
   const unname = (x: string) => (def ? x.slice(0, def[1].length) + "_".repeat(def[2].length) + x.slice(def[0].length) : x);
   const own = classifyText(unname(h.masked), unname(h.code));
-  if (own !== "clear") all.push({ kind: own, weak: own === "maybe" });
+  if (own !== "clear") all.push({ kind: own, weak: own === "maybe" || !holds(h.code, unname(h.masked), "ruby") });
   let best: GuardKind = "clear";
   for (const g of all) if (!g.weak && g.kind !== "maybe" && STRENGTH[g.kind] > STRENGTH[best]) best = g.kind;
 

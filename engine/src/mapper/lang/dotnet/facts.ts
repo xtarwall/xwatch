@@ -6,6 +6,7 @@
  * Inputs are comment-free code (`*Code`, strings kept) and the same text with strings blanked (`*Masked`). Nothing
  * matched is ever copied out.
  */
+import { holds } from "../../flow.ts";
 import type { Method, Segment, Touch, Tri, AuthKind } from "../../summary-v1.ts";
 import { TOUCHES } from "../../summary-v1.ts";
 import type { HandlerFacts } from "../../facts.ts";
@@ -156,11 +157,15 @@ export function netHandlerFacts(h: NetHandler, sig: NetSignals): HandlerFacts {
   const attrMasked = anon ? "" : h.wrapMasked + "\n" + attrsOf(h.masked);
 
   let guard: AuthKind = "unknown";
-  if (SIG.test(h.masked) || (/\bFixedTimeEquals\s*\(/.test(h.masked) && HMAC.test(h.masked))) guard = "signature";
+  let heldMemo: boolean | null = null;
+  const held = () => (heldMemo ??= holds(h.code, h.masked, "csharp"));
+  const bodyCheck = SIG.test(h.masked) || inCheck(h.masked, h.code, (m) => ADMIN_ATTR.test(m) || SESSION_ATTR.test(m) || /\bapi_?key\b/i.test(m));
+  if ((SIG.test(h.masked) || (/\bFixedTimeEquals\s*\(/.test(h.masked) && HMAC.test(h.masked))) && held()) guard = "signature";
   else if (ADMIN_NAMED.test(attrMasked) || adminAttr(attrMasked, attrCode, h.adminPolicies)
-    || inCheck(h.masked, h.code, (m, c) => (ADMIN_ATTR.test(m) && (ADMIN_STR.test(c) || /\bIsAdmin\b/.test(m))))) guard = "admin";
-  else if (APIKEY_NAMED.test(attrMasked) || (!anon && (names.has("ApiKey") || names.has("RequireApiKey"))) || inCheck(h.masked, h.code, (m, c) => /(["'])x-api-key\1/i.test(c) || /\bapi_?key\b/i.test(m))) guard = "api_key";
-  else if ((!anon && (names.has("Authorize") || AUTH_CALL.test(attrMasked))) || (!anon && h.globalGuard) || inCheck(h.masked, h.code, (m) => SESSION_ATTR.test(m))) guard = "session";
+    || (inCheck(h.masked, h.code, (m, c) => (ADMIN_ATTR.test(m) && (ADMIN_STR.test(c) || /\bIsAdmin\b/.test(m)))) && held())) guard = "admin";
+  else if (APIKEY_NAMED.test(attrMasked) || (!anon && (names.has("ApiKey") || names.has("RequireApiKey"))) || (inCheck(h.masked, h.code, (m, c) => /(["'])x-api-key\1/i.test(c) || /\bapi_?key\b/i.test(m)) && held())) guard = "api_key";
+  else if ((!anon && (names.has("Authorize") || AUTH_CALL.test(attrMasked))) || (!anon && h.globalGuard) || (inCheck(h.masked, h.code, (m) => SESSION_ATTR.test(m)) && held())) guard = "session";
+  else if (bodyCheck) guard = "unknown";
   else if (anon && h.bodyKnown && !AUTHISH_BODY.test(bodyMasked) && !weakBlocks) guard = "none";
   else if (h.bodyKnown && !h.globalGuard && !h.baseUnknown && !AUTHISH_WRAP.test(h.wrapMasked) && !AUTHISH_WRAP.test(attrsOf(h.masked))
     && !weakBlocks && !AUTHISH_BODY.test(bodyMasked)) guard = "none";

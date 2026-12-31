@@ -10,6 +10,7 @@
  * superclass or concern not in the repo, a non-literal `only:`, an `if:` / `unless:` condition, a constraints lambda)
  * blocks a "none" and never gives a guard.
  */
+import { holds } from "../../flow.ts";
 import type { RepoFile } from "../../files.ts";
 import type { CoverageEntry, CoverageReason, FoundRoute } from "../../types.ts";
 import type { AppFacts, Method } from "../../summary-v1.ts";
@@ -370,10 +371,12 @@ function defKind(d: Def): GuardKind {
  *  who is "maybe" (never "clear"); a stub or a body that never refuses is never a guard ("maybe" when guard-named). */
 function bodyKind(t: { code: string; masked: string }, named: GuardKind | null): GuardKind {
   const body = classifyText(t.masked, t.code);
-  if (STRENGTH[body] >= STRENGTH.session) return body;
+  // the name of the check is there; it counts when nobody unknown gets past the filter (flow.ts)
+  const held = holds(t.code, t.masked, "ruby", "filter");
+  if (STRENGTH[body] >= STRENGTH.session) return held ? body : "maybe";
   // `redirect_to "/login"`: the address is a string, so it is read in the text that keeps strings
   const refuses = REFUSE.test(t.masked) || /(?<![\w.])redirect_to\s*\(?\s*["']\/?(?:[\w-]+\/){0,3}(?:log_?in|sign_?in|session\/new|sessions\/new)["']/.test(t.code);
-  if (named && (refuses || /(?<![\w.:@$])super(?![\w:?!])/.test(t.masked))) return named;
+  if (named && ((refuses && held) || /(?<![\w.:@$])super(?![\w:?!])/.test(t.masked))) return named;
   if (body === "maybe" || refuses || named) return "maybe";
   return "clear";
 }

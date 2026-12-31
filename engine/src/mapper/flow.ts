@@ -1,0 +1,834 @@
+/**
+ * Does a sign-in check really stand in the way? The fact extractors find the NAME of a check; this file reads the code
+ * around it as a small tree of statements and follows the one question that matters: can the work be reached by a caller
+ * nobody has recognised? It only ever takes trust away. `holds` answers true when every way to the work (or, in a
+ * middleware, every way on to the next handler) passes the check first, and false for everything else: a check that is
+ * missing, optional, joined with another condition, made for one method, caught and forgotten, not awaited, made after
+ * the write, or written in a way this reader does not follow. The caller then says "unknown", never "session".
+ *
+ * Text only (`masked` has strings blanked, `code` keeps them, offsets are the same). One bracket table and one walk with
+ * a single cursor: linear in the text. Bounded: 64 KB of text, 40 levels, 4,000 statements; past that the answer is false.
+ */
+export type FlowLang = "js" | "go" | "php" | "jvm" | "csharp" | "python" | "ruby";
+/** "handler": the text does the work itself. "gate": it hands the request on with a call (`next()`). "filter": it lets the
+ *  request on by simply ending or returning (a FastAPI dependency, a Rails filter, a gin middleware). */
+export type FlowMode = "handler" | "gate" | "filter";
+
+export interface FlowOptions {
+  /** further calls of this repo that refuse by themselves (names), and calls whose answer says who is calling. */
+  enforce?: ReadonlySet<string>;
+  read?: ReadonlySet<string>;
+  /** a credential that is only there counts as a check (a dependency that asks for one). */
+  presence?: boolean;
+  /** the only answers that stop the request, where most do not (gin: `Abort...`). */
+  refuse?: RegExp;
+}
+
+type Fn = { nodes: Node[]; params: string };
+type Node =
+  | { k: "if"; cond: Span; then: Node[]; else: Node[] | null }
+  | { k: "try"; body: Node[]; catches: Node[][]; last: Node[] | null }
+  | { k: "maybe"; head: Span; body: Node[]; cases: boolean }
+  | { k: "stmt"; at: Span; fns: Fn[]; skip: Span[] };
+interface Span { start: number; end: number }
+
+const MAX_TEXT = 64 * 1024, MAX_DEPTH = 40, MAX_NODES = 4_000;
+
+interface Words { enforce: RegExp; read: RegExp; self: RegExp; guest: RegExp | null; raw: RegExp; exit: RegExp | null; refuse: RegExp }
+const NEVER = /$^/;
+const WORDS: Record<FlowLang, Words> = {
+  js: {
+    enforce: /(?<![\w$])(?:auth\.protect|(?:[\w$]+\.)?(?:require(?:Auth|User|Session|Login|Admin|Role|ApiKey|Authentication)|ensure(?:Authenticated|Auth|LoggedIn|Admin)|assert(?:Admin|Auth|Authenticated|User|Session))|jwt\.verify|jwtVerify|(?:[\w$]+\.)*constructEvent(?:Async)?|(?:[\w$]+\.)*webhooks\.unmarshal|(?:wh|webhook|svix)\.verify)\s*\(/,
+    read: /(?<![\w$])(?:[\w$]+\??\.)*(?:auth\.(?:getUser|getSession|api\.getSession)|getServerSession|currentUser|getAuth|auth|isAuthenticated|authenticate|verifyToken|verifyJWT|verifyJwt|checkAuth|getToken|getSession|getIronSession|validateRequest|isAdmin|checkAdmin|hasRole|requireRole|verifyApiKey|checkApiKey|validateApiKey|verifyWebhook\w*|verify\w{0,20}Signature|validateSignature|timingSafeEqual|validateSession\w*|getCurrentUser|getCurrentSession)\s*(?:<[^<>()]{0,80}>)?\(/,
+    self: /^(?:(?:req|request|ctx|context|c|event|res)\??\.(?:state\??\.|locals\??\.)?(?:user|auth|session\??\.(?:user|userId|passport|uid|account|isLoggedIn|loggedIn))\b|(?:c|ctx|context)\.(?:get|var)\s*[(.]\s*["']?(?:user|session|auth|userId|jwtPayload)|[\w$.?]*\b(?:role|isAdmin|is_admin)\b)/,
+    guest: null,
+    raw: /\bheaders?\b|\bcookies?\b|\bauthorization\b|\bbearer/i,
+    exit: /^(?:await\s+)?(?:redirect|permanentRedirect|notFound|unauthorized|forbidden|error|process\.exit)\s*\(/,
+    refuse: /\b40[1347]\b|[uU]nauthori[sz]ed|[fF]orbidden|\bredirect\b|\bnext\s*\(\s*(?!\s*\))/,
+  },
+  go: {
+    enforce: NEVER,
+    read: /(?:\b[\w]+\.)*\b(?:[rR]equire(?:Auth|User|Login|Session|APIKey|ApiKey|Admin|Role)\w*|[eE]nsureAuth\w*|[mM]ustAuth\w*|(?:Is|is)Authenticated|[vV]erify(?:Token|JWT|APIKey|Signature|Webhook\w*)|[cC]heck(?:APIKey|Auth|Session|Token)\w*|[vV]alidate(?:APIKey|Token|Session)\w*|[hH]asRole|[rR]equireAnyRole|[aA]uthenticate\w*|\w*(?:UserFrom|userFrom|CurrentUser|currentUser|ClaimsFrom|claimsFrom|IdentityFrom|PrincipalFrom)\w*|\w*(?:[gG]et|[fF]ind|[lL]ookup|[lL]oad|[rR]ead|[vV]erify|[vV]alidate|[pP]arse|[cC]heck)\w*(?:User|Session|Claims|Token|Auth|Identity|Principal|Credential)\w*|jwt\.Parse\w*|jwtauth\.FromContext|ConstructEvent\w*|ConstantTimeCompare|hmac\.Equal|BasicAuth)\s*\(|\.Context\(\)\.Value\s*\(|\b(?:c|ctx)\.(?:Get|MustGet|Locals|Value|GetString|GetInt\w*|GetUint\w*)\s*\(/,
+    self: /^(?:[\w.]*\.(?:Role|IsAdmin)\b)/,
+    guest: null,
+    raw: /\bHeader\b|\bGetHeader\s*\(|\bCookies?\s*\(|\bBearer|\bAuthorization\b/,
+    exit: /^(?:panic|log\.Fatal\w*|os\.Exit)\s*\(/,
+    refuse: /\b40[13]\b|\bStatus(?:Unauthorized|Forbidden|Found|SeeOther|TemporaryRedirect|NotFound)\b|\bAbort\w*\s*\(|\b[eE]rr\w*(?:Unauthorized|Forbidden|Unauthenticated|Auth\w*)|\bNewHTTPError\s*\(|\bhttp\.(?:Error|Redirect)\s*\(|\b\w*(?:[uU]nauthorized|[uU]nauthenticated|[fF]orbidden|[rR]edirect\w*)\s*\(|\bcodes\.(?:Unauthenticated|PermissionDenied)\b|\bCode(?:Unauthenticated|PermissionDenied)\b/,
+  },
+  php: {
+    enforce: /\bdenyAccessUnlessGranted\s*\(|\bGate::authorize\s*\(|->authorize\s*\(|\bWebhook::constructEvent\s*\(|->authenticate\s*\(/,
+    read: /\bAuth::(?:check|user|id|guard|attempt)\s*\(|\bauth\s*\([^()]*\)\s*->\s*(?:check|user|id)\s*\(|->user\s*\(\s*\)|->getUser\s*\(\s*\)|\bGate::(?:allows|check)\s*\(|->(?:can|isGranted|hasRole|isAdmin|hasValid\w*Signature\w*|hasValidSignature)\s*\(|\bhash_equals\s*\(|\bhash_hmac\s*\(|\bverify\w*\s*\(|->(?:tokenCan|check|validate\w*Token)\s*\(/,
+    self: /^(?:\$\w+(?:->\w+)*->(?:is_admin|role)\b|\$user\b|\$_SESSION\b)/,
+    guest: /\bAuth::guest\s*\(|\bauth\s*\([^()]*\)\s*->\s*guest\s*\(|\bGate::denies\s*\(|->cannot\s*\(/,
+    raw: /->header\s*\(|->headers\b|->bearerToken\s*\(|->cookie\s*\(|\$_SERVER\b|->get(?:Password)\s*\(|->input\s*\(\s*['"](?:\w*token|api_?key)/i,
+    exit: /^(?:abort|exit|die)\b/,
+    refuse: /\b40[13]\b|\bHTTP_(?:FORBIDDEN|UNAUTHORIZED)\b|\bredirect\s*\(|[rR]edirect|\bAuthenticationException\b|\bAuthorizationException\b|\bAccessDenied|\bUnauthorized|->unauthenticated\s*\(|->guest\s*\(/,
+  },
+  jvm: {
+    enforce: NEVER,
+    read: /\bgetUserPrincipal\s*\(|\bisAuthenticated\s*\(|\bgetAuthentication\s*\(|\bisUserInRole\s*\(|\bprincipal\s*(?:<[^<>\n]{0,200}>)?\s*\(|\bcall\.(?:principal|authentication|sessions)\b|\b(?:verify|validate|check)\w*(?:Token|Signature|Session|Key|Jwt|Webhook)\w*\s*\(|\bconstructEvent\s*\(|\b\w*(?:[cC]urrentUser|[gG]etUser|[aA]uthenticate)\w*\s*\(|\b(?:MessageDigest\.isEqual|hasRole|hasAuthority|isAdmin)\s*\(/,
+    self: /^(?:[\w.]*\b(?:principal|authentication|currentUser|user)\b|[\w.()?]*\b(?:getRole|isAdmin|role)\b)/,
+    guest: /\bAnonymousAuthenticationToken\b/,
+    raw: /\bgetHeader\s*\(|\bgetCookies\s*\(|\bheaders?\b|\bapi_?key\b|\btoken\b/i,
+    exit: null,
+    refuse: /\b40[13]\b|\bUNAUTHORIZED\b|\bFORBIDDEN\b|Unauthorized|Forbidden|\bsendError\s*\(|\bsendRedirect\s*\(|respondRedirect|redirect:/,
+  },
+  csharp: {
+    enforce: NEVER,
+    read: /\bIsAuthenticated\b|\bIsInRole\s*\(|\bHasClaim\s*\(|\bFindFirst(?:Value)?\s*\(|\b(?:Verify|Validate|Check)\w*(?:Token|Signature|Session|Key|Webhook)\w*\s*\(|\bConstructEvent\s*\(|\bFixedTimeEquals\s*\(|\bGetUserAsync\s*\(|\bGetUserId\s*\(|\bIsAdmin\b|\bAuthorizeAsync\s*\(/,
+    self: /^(?:[\w.?!()]*\bUser\b[\w.?!]*\b(?:IsAuthenticated|IsAdmin|Role)\b|[\w.?!]*\b(?:Role|IsAdmin)\b|[\w.?!]*\bCurrentUser\b)/,
+    guest: null,
+    raw: /\bHeaders?\b|\bCookies\b|\bapi_?key\b|\btoken\b/i,
+    exit: null,
+    refuse: /\b40[13]\b|\bUnauthorized|\bForbid|\bChallenge\s*\(|\bRedirect/,
+  },
+  python: {
+    enforce: /\b(?:verify_jwt_in_request|require_user|require_login|requires_auth|require_admin|requires_admin|require_api_key|verify_api_key|\w*Webhook\.construct_event|stripe\.\w*construct_event|construct_event)\s*\(/,
+    read: /\b(?:get_current_user|get_current_active_user|current_active_user|get_user|authenticate|get_jwt_identity|get_jwt|decode\w*|jwt\.decode|compare_digest|verify_\w+|validate_\w+|check_\w*(?:auth|key|token|session)\w*|has_role|has_perm\w*|has_permission\w*|\w*(?:current_user|user_from|session_user|get_session|load_session)\w*)\s*\(/,
+    self: /^(?:[\w.]*(?:request\.user|current_user|g\.user|user)\.(?:is_authenticated|is_staff|is_superuser|is_admin|is_active|role\b|has_\w+)|g\.user\b|session\s*(?:\[|\.get\s*\()|[\w.]*\brole\b|[\w.]*\bis_admin\b|request\.auth\b)/,
+    guest: /\bis_anonymous\b/,
+    raw: /\brequest\.(?:headers|cookies|META)\b|\b(?:token|credentials?|authorization|api_?key|x_api_key|bearer|jwt|sid|session_id|cookie)\b/i,
+    exit: /^(?:abort|flask\.abort|sys\.exit)\s*\(/,
+    refuse: /\b40[13]\b|\bUNAUTHORIZED\b|\bHTTP_40[13]|\bredirect\w*\s*\(|\bPermissionDenied\b|\bHttpResponseForbidden\b|\bNotAuthenticated\b|\bAuthenticationFailed\b|[uU]nauthori[sz]ed|\b\w*(?:credentials|auth)\w*_(?:exception|error)\b|\w*(?:Unauthori[sz]ed|Forbidden|Auth\w*)(?:Error|Exception)?\b/,
+  },
+  ruby: {
+    enforce: /(?<![:\w.])(?:authenticate_[a-z]\w{0,40}!|authenticate!|authenticate_or_request_with_http_\w+|doorkeeper_authorize!|require_\w{1,40}!|ensure_\w{1,40}!|authorize_\w{1,40}!|verify_\w{1,40}!|check_\w{1,40}!)(?![\w:])|\bWebhook\.construct_event\b|\bconstruct_event\b/,
+    read: /(?<![:\w])(?:current_[a-z]\w{0,30}|user_signed_in\?|signed_in\?|logged_in\?|authenticated\?|secure_compare|valid_signature\?|verify_\w{1,40}|valid_\w{0,30}(?:token|key|session)\w{0,10}\?|authenticate_\w{1,40}|find_signed\w*|resume_session|find_session_by_\w+|has_role\?|admin\?|warden)(?![\w:])/,
+    self: /^(?:@?current_[a-z]\w*|Current\.(?:user|session|\w+)|session\s*\[|@(?:user|session|current\w*|account|member)\b|[\w.@&]*\b(?:admin\?|is_admin|superuser\?|staff\?|role|is_moderator\??|moderator\?))/,
+    guest: null,
+    raw: /\brequest\.(?:headers|env|authorization)\b|\bcookies\b|\bparams\s*\[\s*:?["']?\w*(?:token|key)/i,
+    exit: /^(?:halt|error!|not_found!?|raise|throw)\b/,
+    refuse: /\bhead\s*\(?\s*(?::(?:unauthorized|forbidden|not_found)|40[134])\b|\bhalt\b|\bredirect_to\b|\bredirect\b|\brender\b|\braise\b|\brequest_\w*authentication\b|\berror!\s*\(|\bthrow\b|\bdeny_\w+|\baccess_denied\b/,
+  },
+};
+/** words that write or act: done before the check, the check comes too late. */
+const WRITES = /(?:^|[^\w$])((?:[\w$@\])!?]+(?:\?|&)?(?:\.|->|::))*)(delete|remove|destroy|insert|update|upsert|save|drop|wipe|purge|truncate|transfer|charge|refund|publish|exec|execute|sendMail|send_mail|deliver_now|deliver_later|create|bulk_create|store|write_text|unlink|rmSync)(?:[A-Z_]\w*|!|_all|_many|s)?\s*(?:\(|(?=\s*$))/g;
+const NOT_A_WRITE = /(?:^|\.|->|::)(?:hash|hmac|mac|digest|h|cookies?\(?\)?|headers?|map|cache|params|searchParams|crypto|jwt|logger|log|console|res|response|z|Joi|yup|schema)\w*\)?(?:\.|->|::)$|^(?:hash|hmac|mac|cookies?|headers?|map|cache|crypto|jwt|log(?:ger)?|console)/i;
+const MAKES = /^create(?:Client|Server\w*|Hmac|Hash|Context|Logger|Supabase\w*|Route\w*|Schema|Browser\w*|Request\w*|Middleware\w*|Response\w*|Error\w*|Table\w*)|^create_(?:client|app|engine|access_token|logger)/;
+/** an early answer that gives nothing away: an error, a redirect, nothing at all. */
+const HARMLESS = /^(?:\(?\s*\)?|null|undefined|nil|None|false|False|err|error)$|\b[45]\d\d\b|\b204\b|[eE]rr(?:or)?\b|[eE]rror|[iI]nvalid|[bB]ad_?[rR]equest|BAD_REQUEST|[rR]edirect|[nN]ot_?[fF]ound|NOT_FOUND|[uU]nauthori[sz]ed|UNAUTHORIZED|[fF]orbid|FORBIDDEN|[uU]nauthenticated|\bValidationProblem\b/;
+const ERR_NAME = /^(?:e|err|error|denied|failure|problem|res|response|resp|failed|reject\w*|unauthori\w+|\w*(?:Err|Error|_err|_error|Response))$/;
+const WHO_NAME = /user|auth|session|claims|token|member|account|principal|identity|payload|^me$|caller|uid|^sub$|profile|admin|viewer|actor|owner|^data$|^ok$|login|^found$|exists|valid|cred/i;
+const NULLISH = /^(?:null|undefined|nil|None|false|False|0|""|''|``|DBNull\.Value|void 0)$/;
+const YES_FN = /^(?:is|has|check|verif|valid|known|allow|exist|match|contain|compare|auth|can|lookup|find|equal|ok|good|include|secure)/i;
+const NO_FN = /(?:invalid|bad|missing|empty|blank|unknown|denied|IsNullOrEmpty|IsNullOrWhiteSpace|nil|null)/i;
+const RAW_OP = /(?:^|\.|->|::)(?:trim\w*|split\w*|replace\w*|substr\w*|slice|fields|to_?string|to_?lower\w*|to_?upper\w*|strip|removeprefix|string|str|get|first|at|partition|parts|bearer\w*|header|headers|cookies?|join|cut|explode|startsWith|hasPrefix)\w*\s*\(?[^()]*\)?/i;
+
+/* ------------------------------------------------ reading the text into statements ------------------------------------------------ */
+
+class Bail extends Error {}
+
+/** close of every bracket, and an open bracket for every close; null when they do not match. */
+function brackets(m: string): Int32Array | null {
+  const at = new Int32Array(m.length).fill(-1);
+  const st: number[] = [];
+  for (let i = 0; i < m.length; i++) {
+    const c = m[i];
+    if (c === "(" || c === "[" || c === "{") st.push(i);
+    else if (c === ")" || c === "]" || c === "}") {
+      const o = st.pop();
+      if (o === undefined) return null;
+      const w = m[o];
+      if ((c === ")" && w !== "(") || (c === "]" && w !== "[") || (c === "}" && w !== "{")) return null;
+      at[o] = i; at[i] = o;
+    }
+  }
+  return st.length ? null : at;
+}
+
+class BraceReader {
+  n = 0;
+  readonly m: string; readonly lang: FlowLang; readonly pair: Int32Array;
+  constructor(m: string, lang: FlowLang, pair: Int32Array) { this.m = m; this.lang = lang; this.pair = pair; }
+  private count(depth: number) { if (++this.n > MAX_NODES || depth > MAX_DEPTH) throw new Bail(); }
+  private ws(i: number, end: number): number { while (i < end && /[\s;]/.test(this.m[i]!)) i++; return i; }
+  private word(i: number): string { const r = /[A-Za-z_]\w*/y; r.lastIndex = i; return r.exec(this.m)?.[0] ?? ""; }
+
+  block(from: number, end: number, depth: number): Node[] {
+    const out: Node[] = [];
+    let i = this.ws(from, end);
+    while (i < end) { const before = i; i = this.ws(this.one(i, end, depth, out), end); if (i <= before) throw new Bail(); }
+    return out;
+  }
+  /** a `{ ... }` or a single statement after `if (...)`, `else`. */
+  private branch(i: number, end: number, depth: number, out: Node[]): number {
+    while (i < end && /\s/.test(this.m[i]!)) i++;
+    if (this.m[i] === "{") { const c = this.pair[i]!; out.push(...this.block(i + 1, c, depth + 1)); return c + 1; }
+    if (this.m[i] === ":" && this.lang === "php") throw new Bail(); // if (...): ... endif
+    if (this.m[i] === ";") return i + 1;
+    return this.one(i, end, depth + 1, out);
+  }
+  private one(i: number, end: number, depth: number, out: Node[]): number {
+    this.count(depth);
+    const m = this.m;
+    if (m[i] === "{") { const c = this.pair[i]!; out.push(...this.block(i + 1, c, depth + 1)); return c + 1; }
+    const w = this.word(i);
+    if (w === "if") return this.ifNode(i + 2, end, depth, out);
+    if (w === "try") {
+      let k = i + 3; while (k < end && /\s/.test(m[k]!)) k++;
+      if (m[k] === "(") k = this.pair[k]! + 1; // try (resource)
+      while (k < end && /\s/.test(m[k]!)) k++;
+      if (m[k] === "{") {
+        const node: Node = { k: "try", body: this.block(k + 1, this.pair[k]!, depth + 1), catches: [], last: null };
+        k = this.pair[k]! + 1;
+        for (;;) {
+          const r = /\s*(catch|finally)\b/y; r.lastIndex = k; const g = r.exec(m);
+          if (!g || g.index + g[0].length > end) break;
+          k = g.index + g[0].length;
+          const b = m.indexOf("{", m[this.sp(k)] === "(" ? this.pair[this.sp(k)]! : k);
+          if (b < 0 || b >= end) throw new Bail();
+          const body = this.block(b + 1, this.pair[b]!, depth + 1);
+          if (g[1] === "catch") node.catches.push(body); else node.last = body;
+          k = this.pair[b]! + 1;
+        }
+        out.push(node);
+        return k;
+      }
+    }
+    if (/^(?:for|foreach|while|switch|select|lock|synchronized|using|when)$/.test(w)) {
+      let k = this.sp(i + w.length);
+      const headAt = k;
+      if (w === "for" && this.word(k) === "await") k = this.sp(k + 5);
+      if (this.lang !== "go" && m[k] === "(") k = this.pair[k]! + 1;
+      else if (this.lang !== "go" && w !== "select" && w !== "when") return this.stmt(i, end, depth, out);
+      else { while (k < end && m[k] !== "{") { if (m[k] === "(" || m[k] === "[") k = this.pair[k]!; k++; } if (k >= end) throw new Bail(); }
+      const head = { start: headAt, end: k };
+      const body: Node[] = [];
+      const after = this.branch(k, end, depth, body);
+      if (w === "lock" || w === "synchronized" || w === "using") out.push(...body);
+      else out.push({ k: "maybe", head, body, cases: w === "switch" || w === "select" || w === "when" });
+      return after;
+    }
+    if (w === "do") { const b = this.sp(i + 2); if (m[b] === "{") { out.push(...this.block(b + 1, this.pair[b]!, depth + 1)); return this.pair[b]! + 1; } }
+    if ((w === "function" || w === "class" || w === "interface") && /^(?:function|class|interface)\s*\*?\s*[A-Za-z_$]/.test(m.slice(i, i + 80))) { // a declaration runs nothing
+      let k = i; while (k < end && m[k] !== "{") { if (m[k] === "(") k = this.pair[k]!; k++; }
+      return k >= end ? end : this.pair[k]! + 1;
+    }
+    if (w === "case" || w === "default") { const c = /^(?:case\b[^\n:]{0,300}|default\s*)(?::|->)/.exec(m.slice(i, i + 320)); if (c) { out.push({ k: "stmt", at: { start: i, end: i + 4 }, fns: [], skip: [] }); return i + c[0].length; } }
+    return this.stmt(i, end, depth, out);
+  }
+  private sp(k: number): number { while (k < this.m.length && /\s/.test(this.m[k]!)) k++; return k; }
+  private ifNode(i: number, end: number, depth: number, out: Node[]): number {
+    const m = this.m;
+    let k = this.sp(i), cond: Span;
+    if (this.lang === "go") {
+      let semi = -1;
+      const s = k;
+      for (; k < end && m[k] !== "{"; k++) { if (m[k] === "(" || m[k] === "[") k = this.pair[k]!; else if (m[k] === ";") semi = k; else if (m.startsWith("func", k) && /^func\s*\(/.test(m.slice(k, k + 8))) throw new Bail(); }
+      if (k >= end) throw new Bail();
+      if (semi >= 0) out.push({ k: "stmt", at: { start: s, end: semi }, fns: [], skip: [] });
+      cond = { start: semi >= 0 ? semi + 1 : s, end: k };
+    } else {
+      if (this.word(k) === "constexpr") throw new Bail();
+      if (m[k] !== "(") throw new Bail();
+      cond = { start: k + 1, end: this.pair[k]! };
+      k = this.pair[k]! + 1;
+    }
+    const then: Node[] = [];
+    k = this.branch(k, end, depth, then);
+    let other: Node[] | null = null;
+    const r = /[\s;]*(else\s*if|elseif|else)\b/y; r.lastIndex = k;
+    const g = r.exec(m);
+    if (g && g.index + g[0].length <= end) {
+      other = [];
+      k = g.index + g[0].length;
+      this.count(depth);
+      k = g[1] === "else" ? this.branch(k, end, depth, other) : this.ifNode(k, end, depth + 1, other);
+    }
+    out.push({ k: "if", cond, then, else: other });
+    return k;
+  }
+  /** one plain statement; the bodies of functions written inside it are read on their own. */
+  private stmt(i: number, end: number, depth: number, out: Node[]): number {
+    const m = this.m;
+    const fns: Fn[] = [], skip: Span[] = [];
+    const open: number[] = [];
+    let k = i, prev = "", prevAt = i;
+    for (; k < end; k++) {
+      const c = m[k]!;
+      if (c === "{") {
+        const body = prev === ")" || (prev === ">" && /[=-]>\s*$/.test(m.slice(Math.max(i, k - 6), k))) || (this.lang === "go" && /\bfunc\s*\([^{}]*$/.test(m.slice(Math.max(i, k - 300), k)))
+          || (this.lang === "php" && /\)\s*(?:use\s*\([^()]*\)\s*)?(?::\s*[\w\\?|]+\s*)?$/.test(m.slice(Math.max(i, k - 200), k))) || (this.lang === "js" && /\)\s*:\s*[^(){};]{1,200}$/.test(m.slice(Math.max(i, k - 200), k)))
+          || (this.lang === "jvm" && open.length === 0 && /[\w)>]\s*$/.test(m.slice(Math.max(i, k - 4), k)) && !/\bnew\b[^;]*$/.test(m.slice(Math.max(i, k - 200), k)));
+        const close = this.pair[k]!;
+        if (body) {
+          const nodes = this.block(k + 1, close, depth + 1);
+          fns.push({ nodes, params: m.slice(Math.max(i, k - 200), k) });
+          skip.push({ start: k + 1, end: close });
+          k = close; prev = "}"; prevAt = k;
+          continue;
+        }
+        open.push(k); prev = c; prevAt = k;
+        continue;
+      }
+      if (c === "(" || c === "[") { open.push(k); prev = c; prevAt = k; continue; }
+      if (c === ")" || c === "]" || c === "}") { if (!open.length) break; open.pop(); prev = c; prevAt = k; continue; }
+      if (open.length === 0) {
+        if (c === ";") break;
+        if (c === "\n" && this.lang !== "php" && k > i) {
+          if (/[=,+&|?:(.<]$/.test(m.slice(prevAt, prevAt + 1)) && !/\+\+$/.test(m.slice(Math.max(i, prevAt - 1), prevAt + 1)) || /\b(?:return|await|new)$/.test("") ) continue;
+          const nx = this.sp(k);
+          if (nx < end && /^(?:[.?:|&+=)]|\?\?|&&)/.test(m.slice(nx, nx + 2)) && this.lang !== "go") continue;
+          if ((this.lang === "csharp" || (this.lang === "jvm" && m.slice(i, k).trimEnd().endsWith(")") === false)) && !/[};)]$/.test(m[prevAt]!)) continue;
+          if (this.lang === "csharp") continue; // a C# statement always ends with ";"
+          break;
+        }
+      }
+      if (!/\s/.test(c)) { prev = c; prevAt = k; }
+    }
+    out.push({ k: "stmt", at: { start: i, end: k }, fns, skip });
+    return Math.max(k, i + 1) + (m[k] === ";" ? 1 : 0);
+  }
+}
+
+interface Line { start: number; end: number; indent: number }
+/** Python: logical lines (a bracket holds its line open), then blocks by indentation. */
+function readPython(m: string): Node[] {
+  const lines: Line[] = [];
+  for (let i = 0; i < m.length;) {
+    let k = i, d = 0;
+    for (; k < m.length; k++) {
+      const c = m[k]!;
+      if (c === "(" || c === "[" || c === "{") d++;
+      else if (c === ")" || c === "]" || c === "}") d--;
+      else if (c === "\n" && d <= 0 && m[k - 1] !== "\\") break;
+    }
+    const t = m.slice(i, k), lead = /^[ \t]*/.exec(t)![0].length;
+    if (t.trim()) lines.push({ start: i + lead, end: i + t.trimEnd().length, indent: lead });
+    i = k + 1;
+    if (lines.length > MAX_NODES) throw new Bail();
+  }
+  let p = 0;
+  const colon = (l: Line): number => { let d = 0; for (let k = l.start; k < l.end; k++) { const c = m[k]!; if (c === "(" || c === "[" || c === "{") d++; else if (c === ")" || c === "]" || c === "}") d--; else if (c === ":" && d === 0 && m[k + 1] !== "=" && !/\blambda\b[^:]*$/.test(m.slice(l.start, k))) return k; } return -1; };
+  const suite = (l: Line, depth: number): Node[] => {
+    if (depth > MAX_DEPTH) throw new Bail();
+    const c = colon(l);
+    if (c < 0) throw new Bail();
+    if (m.slice(c + 1, l.end).trim()) { const s = c + 1 + /^\s*/.exec(m.slice(c + 1, l.end))![0].length; return [{ k: "stmt", at: { start: s, end: l.end }, fns: [], skip: [] }]; }
+    return p < lines.length && lines[p]!.indent > l.indent ? block(lines[p]!.indent, depth + 1) : [];
+  };
+  const head = (l: Line, w: number): Span => ({ start: l.start + w, end: Math.max(l.start + w, colon(l)) });
+  const block = (indent: number, depth: number): Node[] => {
+    const out: Node[] = [];
+    while (p < lines.length && lines[p]!.indent >= indent) {
+      const l = lines[p++]!;
+      const w = /^(?:async\s+)?(\w+)/.exec(m.slice(l.start, l.start + 40));
+      const kw = w?.[1] ?? "", kl = w?.[0].length ?? 0;
+      if (kw === "if") out.push(ifs(l, kl, depth));
+      else if (kw === "try") {
+        const node: Node = { k: "try", body: suite(l, depth), catches: [], last: null };
+        while (p < lines.length && lines[p]!.indent === l.indent) {
+          const x = /^(except|else|finally)\b/.exec(m.slice(lines[p]!.start, lines[p]!.start + 10))?.[1];
+          if (!x) break;
+          const q = lines[p++]!, b = suite(q, depth);
+          if (x === "except") node.catches.push(b); else if (x === "else") node.body.push(...b); else node.last = b;
+        }
+        out.push(node);
+      } else if (kw === "for" || kw === "while" || kw === "match") {
+        out.push({ k: "maybe", head: head(l, kl), body: suite(l, depth), cases: kw === "match" });
+        if (p < lines.length && lines[p]!.indent === l.indent && /^else\s*:/.test(m.slice(lines[p]!.start, lines[p]!.start + 8))) { const q = lines[p++]!; out.push({ k: "maybe", head: head(q, 4), body: suite(q, depth), cases: false }); }
+      } else if (kw === "case" && colon(l) > 0 && indent > 0 && /^case\s/.test(m.slice(l.start, l.start + 6))) {
+        out.push({ k: "stmt", at: { start: l.start, end: l.start + 4 }, fns: [], skip: [] }, ...suite(l, depth));
+      } else if (kw === "with") { out.push({ k: "stmt", at: head(l, kl), fns: [], skip: [] }, ...suite(l, depth)); }
+      else if (kw === "def" || kw === "class") suite(l, depth);
+      else if (m[l.start] !== "@") out.push({ k: "stmt", at: { start: l.start, end: l.end }, fns: [], skip: [] });
+    }
+    return out;
+  };
+  const ifs = (l: Line, w: number, depth: number): Node => {
+    if (depth > MAX_DEPTH) throw new Bail();
+    const cond = head(l, w), then = suite(l, depth);
+    let other: Node[] | null = null;
+    const nx = p < lines.length && lines[p]!.indent === l.indent ? /^(elif|else)\b/.exec(m.slice(lines[p]!.start, lines[p]!.start + 6))?.[1] : undefined;
+    if (nx) { const q = lines[p++]!; other = nx === "elif" ? [ifs(q, 4, depth + 1)] : suite(q, depth); }
+    return { k: "if", cond, then, else: other };
+  };
+  // the function's own body: past decorators and the `def` line; a bare body is read as it stands
+  while (p < lines.length && m[lines[p]!.start] === "@") p++;
+  if (p < lines.length && /^(?:async\s+)?def\b/.test(m.slice(lines[p]!.start, lines[p]!.start + 12))) { const l = lines[p++]!; return suite(l, 0); }
+  return lines.length ? block(Math.min(...lines.slice(p).map((x) => x.indent).slice(0, 1), lines[0]!.indent), 0) : [];
+}
+
+/** Ruby: one statement per line or `;`, `if / unless / case / while / begin / do` closed by `end`. */
+function readRuby(m: string): Node[] {
+  const parts: Span[] = [];
+  let d = 0;
+  for (let i = 0, k = 0; k <= m.length; k++) {
+    const c = m[k];
+    if (c === "(" || c === "[" || c === "{") d++;
+    else if (c === ")" || c === "]" || c === "}") d--;
+    if (k === m.length || (d <= 0 && (c === ";" || (c === "\n" && !/(?:&&|\|\||[,.+=(|]|\band|\bor|\bnot)\s*$/.test(m.slice(Math.max(i, k - 12), k)) && !/^\s*(?:\.\w|&\.|&&|\|\|)/.test(m.slice(k + 1, k + 80)))))) {
+      const t = m.slice(i, k), lead = /^\s*/.exec(t)![0].length;
+      if (t.trim()) parts.push({ start: i + lead, end: i + t.trimEnd().length });
+      if (parts.length > MAX_NODES) throw new Bail();
+      i = k + 1;
+    }
+  }
+  let p = 0;
+  const stop = (re: RegExp) => p < parts.length && re.test(m.slice(parts[p]!.start, parts[p]!.start + 12));
+  const seq = (depth: number, until: RegExp): Node[] => {
+    if (depth > MAX_DEPTH) throw new Bail();
+    const out: Node[] = [];
+    while (p < parts.length && !stop(until)) one(out, depth);
+    return out;
+  };
+  const END = /^end\b/, BRANCH = /^(?:end|else|elsif)\b/, RESCUE = /^(?:end|rescue|ensure|else)\b/;
+  const need = (re: RegExp): Span => { if (!stop(re)) throw new Bail(); return parts[p++]!; };
+  const neg = (n: Node, unless: boolean): Node => (unless && n.k === "if" ? { k: "if", cond: n.cond, then: n.else ?? [], else: n.then } : n);
+  const afterThen = (s: Span, w: number): { cond: Span; rest: Span | null } => {
+    const t = /\bthen\b/.exec(m.slice(s.start + w, s.end));
+    return t ? { cond: { start: s.start + w, end: s.start + w + t.index }, rest: s.start + w + t.index + 4 < s.end ? { start: s.start + w + t.index + 5, end: s.end } : null } : { cond: { start: s.start + w, end: s.end }, rest: null };
+  };
+  const ifs = (s: Span, w: number, depth: number): Node => {
+    if (depth > MAX_DEPTH) throw new Bail();
+    const { cond, rest } = afterThen(s, w);
+    const then: Node[] = rest ? [{ k: "stmt", at: rest, fns: [], skip: [] }] : [];
+    then.push(...seq(depth + 1, BRANCH));
+    let other: Node[] | null = null;
+    if (stop(/^elsif\b/)) { const q = parts[p++]!; return { k: "if", cond, then, else: [ifs(q, 5, depth + 1)] }; }
+    if (stop(/^else\b/)) { p++; other = seq(depth + 1, END); }
+    need(END);
+    return { k: "if", cond, then, else: other };
+  };
+  const rescued = (depth: number): Node => {
+    const node: Node = { k: "try", body: seq(depth + 1, RESCUE), catches: [], last: null };
+    while (!stop(END)) {
+      const q = need(RESCUE), b = seq(depth + 1, RESCUE), w = m.slice(q.start, q.start + 6);
+      if (w === "rescue") node.catches.push(b); else if (w === "ensure") node.last = b; else node.body.push(...b);
+    }
+    return node;
+  };
+  const one = (out: Node[], depth: number): void => {
+    const s = parts[p++]!, t = m.slice(s.start, s.end);
+    const w = /^[a-z_]+/.exec(t)?.[0] ?? "";
+    if (w === "if" || w === "unless") { out.push(neg(ifs(s, w.length, depth), w === "unless")); return; }
+    if (w === "while" || w === "until" || w === "for") { const body = seq(depth + 1, END); need(END); out.push({ k: "maybe", head: s, body, cases: false }); return; }
+    if (w === "case") {
+      const body: Node[] = [];
+      while (!stop(END)) { const q = parts[p]; if (!q) throw new Bail(); if (/^(?:when|in|else)\b/.test(m.slice(q.start, q.start + 6))) { p++; body.push({ k: "stmt", at: { start: q.start, end: q.start + 4 }, fns: [], skip: [] }); } else one(body, depth + 1); }
+      need(END); out.push({ k: "maybe", head: s, body, cases: true }); return;
+    }
+    if (w === "begin") { const n = rescued(depth); need(END); out.push(n); return; }
+    if (w === "def" || w === "class" || w === "module") { seq(depth + 1, END); need(END); return; }
+    if (/(?:^|[=(\s])(?:if|unless|case|begin)\b/.test(t) && /=\s*(?:if|unless|case|begin)\b/.test(t)) { let deep = 1; while (deep > 0) { const q = parts[p++]; if (!q) throw new Bail(); const x = m.slice(q.start, q.end); if (/^(?:if|unless|case|while|until|begin|def)\b/.test(x) || /\bdo\b\s*(?:\|[^|]*\|)?$/.test(x)) deep++; if (/^end\b/.test(x)) deep--; } return; }
+    if (/\bdo\b\s*(?:\|[^|\n]*\|)?\s*$/.test(t)) { const nodes = seq(depth + 1, /^(?:end|rescue|ensure)\b/); while (!stop(END)) { p++; seq(depth + 1, /^(?:end|rescue|ensure)\b/); } need(END); out.push({ k: "stmt", at: s, fns: [{ nodes, params: "" }], skip: [] }); return; }
+    // `x if cond`, `x unless cond`, `x rescue y`
+    const mod = /(?<![\w:.])(if|unless|rescue|while|until)(?![\w:?!])/.exec(t);
+    if (mod && mod.index > 0) {
+      const what: Node = { k: "stmt", at: { start: s.start, end: s.start + mod.index }, fns: [], skip: [] };
+      const cond = { start: s.start + mod.index + mod[1]!.length, end: s.end };
+      if (mod[1] === "if") out.push({ k: "if", cond, then: [what], else: null });
+      else if (mod[1] === "unless") out.push({ k: "if", cond, then: [], else: [what] });
+      else out.push({ k: "maybe", head: cond, body: [what], cases: false });
+      return;
+    }
+    out.push({ k: "stmt", at: s, fns: [], skip: [] });
+  };
+  if (stop(/^def\b/)) {
+    p++;
+    const n = rescued(0);
+    need(END);
+    return n.k === "try" && !n.catches.length ? n.body : [n];
+  }
+  const out: Node[] = [];
+  while (p < parts.length) one(out, 0);
+  return out;
+}
+
+/* ------------------------------------------------ following the caller ------------------------------------------------ */
+
+/** what a truth value says about the caller: [when true, when false] the caller is known. */
+type Says = readonly [boolean, boolean];
+const NOTHING: Says = [false, false];
+
+class Walk {
+  bad = false; saw = false; passed = false;
+  private ids = new Set<string>(); private negs = new Set<string>(); private raws = new Set<string>();
+  readonly m: string; readonly c: string; readonly lang: FlowLang; readonly mode: FlowMode; readonly o: FlowOptions; readonly w: Words; readonly pass: RegExp;
+  constructor(m: string, c: string, lang: FlowLang, mode: FlowMode, o: FlowOptions) {
+    this.m = m; this.c = c; this.lang = lang; this.mode = mode; this.o = o; this.w = o.refuse ? { ...WORDS[lang], refuse: o.refuse } : WORDS[lang];
+    this.pass = (lang === "go" ? /\b\w+\.ServeHTTP\s*\(|\b\w*[nN]ext\w*\s*\(|\b(?:h|fn|f|handler|inner|hf|wrapped)\s*\(\s*\w+\s*(?:,\s*\w+\s*)?\)/ : lang === "php" ? /\$next\s*\(|\bparent::handle\s*\(/ : /\bnext\s*\(\s*\)|\bnext\s*\(\s*(?:req|ctx|request|context)\b/);
+  }
+  private text(s: Span): string { return this.m.slice(s.start, s.end); }
+
+  /** is this expression the caller ("id"), the lack of one ("neg"), a credential nobody has looked at ("raw")? */
+  private kind(at: Span): "id" | "neg" | "raw" | null {
+    let s = at.start; const e = at.end;
+    const lead = /^\s*(?:await\s+|new\s+|\(bool\)\s*|\(boolean\)\s*|Boolean\s*(?=\()|&)*/.exec(this.m.slice(s, e))![0].length;
+    s += lead;
+    const t = this.m.slice(s, e).trim();
+    if (!t) return null;
+    const c = this.c.slice(s, e).trim();
+    const root = /^[$@]?[A-Za-z_$][\w$]*/.exec(t)?.[0] ?? "";
+    if (this.w.guest?.test(t)) return "neg";
+    if (this.negs.has(root) && /^[$@]?[\w$]+(?:\??\.\w+)*$/.test(t)) return "neg";
+    if (this.ids.has(root)) return "id";
+    if (this.w.self.test(c)) return "id";
+    if (this.named(t)) return this.lang === "jvm" && /SecurityContextHolder/.test(t) && /isAuthenticated/.test(t) ? null : "id";
+    if (this.raws.has(root) || (this.w.raw.test(c) && !/[=<>]/.test(t.replace(/->|=>/g, "")))) {
+      // a yes / no question asked about the credential: `known(token)`, `tokens.has(t)`
+      const f = /([A-Za-z_]\w*)\s*(?:\([\s\S]*\)|\?)$/.exec(t);
+      const own = f && this.w.raw.test(f[0].slice(0, f[1]!.length));
+      if (f && !own && !RAW_OP.test(f[1]! + "(")) { if (NO_FN.test(f[1]!)) return this.o.presence ? "neg" : null; if (YES_FN.test(f[1]!)) return "id"; return null; }
+      return "raw";
+    }
+    const f = /^(?:[\w$.>:\\-]*?)([A-Za-z_]\w*)\s*\(([\s\S]*)\)$/.exec(t);
+    if (f && !/^(?:await)$/.test(f[1]!)) {
+      const a = [...f[2]!.matchAll(/[$@]?[A-Za-z_$][\w$]*/g)].slice(0, 40).map((x) => x[0]);
+      if (a.some((x) => this.ids.has(x) || this.raws.has(x)) ) { if (NO_FN.test(f[1]!)) return a.some((x) => this.ids.has(x)) || this.o.presence ? "neg" : null; if (YES_FN.test(f[1]!)) return "id"; if (/^len|^count|^isset|^typeof/.test(f[1]!)) return a.some((x) => this.ids.has(x)) ? "id" : "raw"; }
+      if (/^(?:isset|empty)$/.test(f[1]!) && this.w.self.test(this.c.slice(this.c.indexOf("(", s) + 1, e))) return f[1] === "empty" ? "neg" : "id";
+    }
+    return null;
+  }
+  private named(t: string): boolean {
+    if (this.w.read.test(t) || this.w.enforce.test(t)) return !(this.lang === "js" && ASYNC_READ.test(t) && !this.awaited);
+    const n = /^(?:[\w$]+\s*(?:\.|->|::)\s*)*([A-Za-z_$][\w$]*)\s*\(/.exec(t)?.[1];
+    return !!n && (!!this.o.enforce?.has(n) || !!this.o.read?.has(n));
+  }
+  private awaited = true;
+
+  /** the parts of an expression around a top-level operator. */
+  private split(s: Span, or: boolean): Span[] {
+    const out: Span[] = [];
+    let d = 0, from = s.start;
+    for (let k = s.start; k < s.end; k++) {
+      const c = this.m[k]!;
+      if (c === "(" || c === "[" || c === "{") d++;
+      else if (c === ")" || c === "]" || c === "}") d--;
+      else if (d === 0) {
+        let len = 0;
+        if (this.lang !== "python" && ((or && c === "|" && this.m[k + 1] === "|") || (!or && c === "&" && this.m[k + 1] === "&"))) len = 2;
+        else if ((this.lang === "python" || this.lang === "ruby" || this.lang === "php") && /\s/.test(this.m[k - 1] ?? " ") && this.m.startsWith(or ? "or" : "and", k) && !/\w/.test(this.m[k + (or ? 2 : 3)] ?? " ")) len = or ? 2 : 3;
+        if (len) { out.push({ start: from, end: k }); from = k + len; k += len - 1; }
+      }
+    }
+    out.push({ start: from, end: s.end });
+    return out;
+  }
+  says(at: Span, depth = 0): Says {
+    if (depth > 12) return NOTHING;
+    let { start, end } = at;
+    for (;;) { // blanks and one pair of parentheses around all of it
+      while (start < end && /\s/.test(this.m[start]!)) start++;
+      while (end > start && /\s/.test(this.m[end - 1]!)) end--;
+      if (this.m[start] !== "(") break;
+      let d = 0, k = start;
+      for (; k < end; k++) { if (this.m[k] === "(") d++; else if (this.m[k] === ")" && --d === 0) break; }
+      if (k !== end - 1) break;
+      start++; end--;
+    }
+    const s = { start, end };
+    if (start >= end || end - start > 4_000) return NOTHING;
+    const or = this.split(s, true);
+    if (or.length > 1) { const v = or.map((x) => this.says(x, depth + 1)); return [v.every((x) => x[0]), v.some((x) => x[1])]; }
+    const and = this.split(s, false);
+    if (and.length > 1) { const v = and.map((x) => this.says(x, depth + 1)); return [v.some((x) => x[0]), v.every((x) => x[1])]; }
+    const t = this.m.slice(start, end);
+    const no = /^(?:!(?!=)|not\b)\s*/.exec(t);
+    if (no) { const v = this.says({ start: start + no[0].length, end }, depth + 1); return [v[1], v[0]]; }
+    // a comparison at the top
+    let d = 0;
+    for (let k = start; k < end; k++) {
+      const c = this.m[k]!;
+      if (c === "(" || c === "[" || c === "{") { d++; continue; }
+      if (c === ")" || c === "]" || c === "}") { d--; continue; }
+      if (d !== 0) continue;
+      const op = /^(?:===|!==|==|!=|<=|>=|is\s+not\b|is\b(?!\w)|instanceof\b|<(?![\w<])|>(?![\w>=]))/.exec(this.m.slice(k, k + 12))?.[0];
+      if (!op || (/^i/.test(op) && /[\w$]/.test(this.m[k - 1] ?? " ")) || (op === ">" && (this.m[k - 1] === "-" || this.m[k - 1] === "=")) || (op === "is" && this.lang !== "python" && this.lang !== "csharp" && this.lang !== "jvm")) continue;
+      const l = { start, end: k }, r = { start: k + op.length, end };
+      const lt = this.text(l).trim().replace(/^typeof\s+/, ""), rt = this.text(r).trim();
+      const typeofL = /^typeof\b/.test(this.text(l).trim());
+      if (op === "instanceof") { const v = this.kind(l) === "neg" || (this.kind(l) === "id" && /Response$/.test(rt)); return v ? [false, true] : NOTHING; }
+      const eq = op === "===" || op === "==" || /^is(?!\s+not)/.test(op), ne = op === "!==" || op === "!=" || /^is\s+not/.test(op);
+      if (!eq && !ne) { if (/^[<>]$/.test(op) && rt === "0" && this.kind(l) === "id") return op === ">" ? [true, false] : [false, true]; return NOTHING; }
+      const nullR = NULLISH.test(this.c.slice(r.start, r.end).trim()) || (typeofL && /undefined/.test(this.c.slice(r.start, r.end))), nullL = NULLISH.test(this.c.slice(l.start, l.end).trim());
+      if (/^(?:true|True)$/.test(rt)) { const v = this.says(l, depth + 1); return eq ? v : [v[1], v[0]]; }
+      if (rt === "false" || rt === "False") { const v = this.says(l, depth + 1); return eq ? [v[1], v[0]] : v; }
+      const other = nullR ? { start: typeofL ? l.start + this.text(l).indexOf(lt) : l.start, end: l.end } : nullL ? r : null;
+      if (other) {
+        const kd = this.kind(other);
+        const there = kd === "id" || (kd === "raw" && !!this.o.presence);
+        const v: Says = there ? [false, true] : kd === "neg" ? [true, false] : NOTHING; // `== null`
+        return eq ? v : [v[1], v[0]];
+      }
+      const kl = this.kind(l), kr = this.kind(r);
+      const same = kl === "id" || kr === "id" || ((kl === "raw") !== (kr === "raw") && (kl === "raw" || kr === "raw") && !/^["'`]?\s*["'`]?$/.test(rt) && !/^["'`]/.test(rt));
+      return same ? (eq ? [true, false] : [false, true]) : NOTHING;
+    }
+    const kd = this.kind(s);
+    return kd === "id" || (kd === "raw" && this.o.presence) ? [true, false] : kd === "neg" ? [false, true] : NOTHING;
+  }
+
+  private learn(lhs: string, rhs: Span): void {
+    const names = [...lhs.replace(/\b(?:const|let|var|val|final|my)\b/g, " ").matchAll(/([$@]?[A-Za-z_$][\w$]*)(\s*:(?!=))?/g)];
+    const pattern = /^\s*(?:const|let|var)?\s*[{[(]/.test(lhs);
+    let list = names.filter((x) => (pattern ? !x[2] : true)).map((x) => x[1]!);
+    if (!pattern && !/,/.test(lhs)) list = this.lang === "python" || (this.lang === "js") || (this.lang === "jvm" && /:/.test(lhs)) ? list.slice(0, 1) : this.lang === "go" ? list.slice(0, 1) : list.slice(-1);
+    if (/^\s*[\w$@]+(?:\.|->)/.test(lhs)) { const p = lhs.trim(); if (/^@/.test(p) || /user|session|auth/i.test(p)) list = [p.split(/\.|->/)[0]!]; else return; if (!/^@/.test(p)) return; }
+    const t = this.text(rhs), c = this.c.slice(rhs.start, rhs.end);
+    for (const n of list) { this.ids.delete(n); this.negs.delete(n); this.raws.delete(n); }
+    if (/\.catch\s*\(|(?:\|\||\?\?)\s*(?!\s*(?:null|undefined|false|throw)\b)/.test(t) && this.lang === "js") return;
+    const v = this.says(rhs);
+    const root = this.kind(rhs);
+    let kind: "id" | "raw" | null = root === "id" || root === "raw" ? root : null;
+    if (v[0]) kind = "id";
+    else if (v[1] && !pattern) { for (const n of list) this.negs.add(n); return; }
+    if (!kind || kind === "raw") {
+      const uses = this.w.raw.test(c) || [...t.matchAll(/[$@]?[A-Za-z_$][\w$]*/g)].slice(0, 80).some((x) => this.raws.has(x[0]));
+      // something looked up with the credential (`users.byToken(token)`), not the credential cut to size
+      const looked = uses && /[\w\])]\s*(?:\(|\[)/.test(t) && !this.w.raw.test(c.replace(/\([\s\S]*$|\[[\s\S]*$/, "")) && !RAW_OP.test(t.replace(/^\s*await\s+/, "").replace(/\([\s\S]*$/, "("));
+      if (uses) kind = looked ? "id" : "raw";
+    }
+    if (!kind) return;
+    for (const n of list) {
+      if (n === "_" || n === "nil") continue;
+      if (ERR_NAME.test(n) && (list.length > 1 || pattern)) { if (kind === "id" || this.o.presence) this.negs.add(n); }
+      else if (list.length > 1 && pattern && !WHO_NAME.test(n)) continue;
+      else (kind === "id" ? this.ids : this.raws).add(n);
+    }
+  }
+
+  /** the index of the top-level "=" of an assignment, or -1. */
+  private assign(s: Span): number {
+    let d = 0;
+    for (let k = s.start; k < s.end && k < s.start + 600; k++) {
+      const c = this.m[k]!;
+      if (c === "(" || c === "[" || c === "{") d++;
+      else if (c === ")" || c === "]" || c === "}") d--;
+      else if (d === 0 && c === "=" && !/[=!<>]/.test(this.m[k - 1] ?? "") && !/[=>~]/.test(this.m[k + 1] ?? "")) return k;
+      else if (d === 0 && (c === "?" && this.lang === "js" && !/[?.]/.test(this.m[k + 1] ?? ""))) return -1;
+    }
+    return -1;
+  }
+  private writes(t: string): boolean {
+    for (const x of t.matchAll(WRITES)) { if (!NOT_A_WRITE.test(x[1]!) && !MAKES.test(t.slice(t.indexOf(x[2]!, x.index!)))) return true; }
+    return false;
+  }
+
+  /** walks a list of statements; ok = everyone who is still here is known (or has been refused). */
+  run(nodes: Node[], ok: boolean, inCases = false): { ok: boolean; out: boolean } {
+    const entry = ok;
+    let out = false;
+    for (const n of nodes) {
+      if (out && !inCases) break; // nothing below runs
+      if (n.k === "stmt") {
+        const t0 = this.text(n.at);
+        if (inCases && /^(?:case|when|defa|else|in\b)/.test(t0) && n.at.end - n.at.start === 4) { ok = entry; out = false; continue; }
+        if (out) continue;
+        const r = this.stmt(n, ok);
+        ok = r.ok; out = r.out;
+        continue;
+      }
+      if (out) continue;
+      if (n.k === "if") {
+        this.awaited = !/^(?!.*\bawait\b)/s.test(this.text(n.cond)) || !ASYNC_READ.test(this.text(n.cond));
+        const v = this.says(n.cond);
+        this.awaited = true;
+        if (!ok && this.writes(this.text(n.cond))) this.bad = true;
+        if (!ok && this.mode === "gate" && this.pass.test(this.text(n.cond))) this.bad = true;
+        const save = this.snap();
+        const a = this.run(n.then, ok || v[0]);
+        const afterA = this.snap(); this.back(save);
+        const b = n.else ? this.run(n.else, ok || v[1]) : { ok: ok || v[1], out: false };
+        this.join(afterA);
+        if (v[0] || v[1]) this.saw = true;
+        if (a.out && b.out) { out = true; ok = true; } else ok = a.out ? b.ok : b.out ? a.ok : a.ok && b.ok;
+        continue;
+      }
+      if (n.k === "try") {
+        const before = ok;
+        const a = this.run(n.body, ok);
+        const cs = n.catches.map((x) => this.run(x, before));
+        const leaves = cs.every((x) => x.out);
+        ok = a.out ? cs.length > 0 && !leaves ? before : true : leaves ? a.ok : a.ok && cs.filter((x) => !x.out).every((x) => x.ok);
+        out = a.out && leaves;
+        if (n.last) this.run(n.last, before);
+        continue;
+      }
+      const save = this.snap();
+      this.run(n.body, ok, n.cases);
+      this.back(save);
+    }
+    return { ok, out };
+  }
+  private snap() { return [new Set(this.ids), new Set(this.negs), new Set(this.raws)] as const; }
+  private back(s: readonly [Set<string>, Set<string>, Set<string>]) { this.ids = new Set(s[0]); this.negs = new Set(s[1]); this.raws = new Set(s[2]); }
+  private join(s: readonly [Set<string>, Set<string>, Set<string>]) { this.ids = new Set([...this.ids].filter((x) => s[0].has(x))); this.negs = new Set([...this.negs].filter((x) => s[1].has(x))); }
+
+  private stmt(n: Extract<Node, { k: "stmt" }>, ok: boolean): { ok: boolean; out: boolean } {
+    let at = n.at;
+    let t = this.text(at);
+    for (const s of n.skip) t = t.slice(0, s.start - at.start) + " ".repeat(s.end - s.start) + t.slice(s.end - at.start);
+    if (!t.trim()) return { ok, out: false };
+    const ret = /^(?:return(?:@\w+)?|co_return)\b\s*/.exec(t);
+    const thrown = /^(?:throw|raise)\b/.test(t);
+    // `cond ? a : b`, `cond || refuse()`, `cond or abort(401)` as a statement of its own
+    const body: Span = { start: at.start + (ret?.[0].length ?? 0), end: at.end };
+    const eqAt = ret || thrown ? -1 : this.assign(at);
+    this.awaited = /\bawait\b/.test(t) || !!ret;
+    const inner = (known: boolean) => {
+      for (const f of n.fns) {
+        const save = this.snap();
+        const e = /\(?\s*(?:async\s*)?\(?\s*(\w*[eE]rr(?:or)?|e)\s*[,)]/.exec(f.params.slice(-160))?.[1];
+        const checked = this.w.read.test(t) || this.w.enforce.test(t);
+        if (e && checked) { this.negs.add(e); for (const x of f.params.slice(-160).matchAll(/[A-Za-z_$][\w$]*/g)) if (x[0] !== e && WHO_NAME.test(x[0]) && !/^verify|^auth/i.test(x[0])) this.ids.add(x[0]); }
+        this.run(f.nodes, known);
+        this.back(save);
+      }
+    };
+    if (eqAt < 0 && !thrown) {
+      const q = this.ternary(body);
+      if (q) {
+        const v = this.says(q.cond);
+        if (v[0] || v[1]) this.saw = true;
+        const a = this.leaf(q.a, ok || v[0], !!ret), b = this.leaf(q.b, ok || v[1], !!ret);
+        return { ok: ret ? true : a && b, out: !!ret };
+      }
+      const alt = ret ? [body] : this.split(body, true);
+      if (alt.length === 2) {
+        const v = this.says(alt[0]!), rt = this.text(alt[1]!).trim();
+        if (/^(?:return|raise|throw)\b/.test(rt) || this.w.exit?.test(rt)) { if (v[0]) this.saw = true; return { ok: ok || v[0], out: false }; }
+      }
+    }
+    // PHP: abort_unless(cond, 401), abort_if(cond, 401), throw_unless / throw_if
+    const ab = this.lang === "php" ? /^(?:abort|throw)_(unless|if)\s*\(/.exec(t) : null;
+    if (ab) {
+      const args = this.args(at.start + ab[0].length, at.end);
+      const v = args.length ? this.says(args[0]!) : NOTHING;
+      const known = ab[1] === "unless" ? v[0] : v[1];
+      if (known) this.saw = true;
+      return { ok: ok || known, out: false };
+    }
+    inner(ok);
+    if (thrown) return { ok: true, out: true };
+    const e = this.w.enforce.exec(t);
+    const own = this.o.enforce?.size ? [...t.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)].slice(0, 20).find((x) => this.o.enforce!.has(x[1]!)) : undefined;
+    const hit = own ?? e;
+    if (hit) {
+      const before = t.slice(0, hit.index!), after = t.slice(hit.index!);
+      const sure = !/&&|\|\||\?(?!\.)|=>|\bfunction\b|\bor\b|\band\b/.test(before) && !/\)\s*\.\s*catch\s*\(|\boptional\s*[=:]\s*(?!(?:false|False)\b)/.test(after)
+        && (this.lang !== "js" || SYNC_ENFORCE.test(after) || /\bawait\s+(?:[\w$]+\.)*$/.test(before) || !!ret) && !(n.fns.length && /^jwt\.verify/.test(after));
+      if (sure) { ok = true; this.saw = true; }
+    }
+    if (eqAt >= 0) {
+      const rhs = { start: eqAt + 1, end: at.end };
+      const lhs = this.m.slice(at.start, eqAt).replace(/:$/, "");
+      // `x = who() ?: throw ...`, `?? throw`, `or raise`, `.orElseThrow(`
+      const rt = this.text(rhs), dead = /(?:\?:|\?\?|\|\||\bor\b)\s*(?:throw|raise|return|abort|halt)\b|\.orElseThrow\s*\(/.exec(rt);
+      if (!ok && this.writes(rt)) this.bad = true;
+      if (dead) { const v = this.says({ start: rhs.start, end: rhs.start + dead.index }); if (v[0]) { ok = true; this.saw = true; } }
+      if (this.mode === "gate" && this.pass.test(rt)) { this.passed = true; if (!ok) this.bad = true; }
+      this.learn(lhs, rhs);
+      return { ok, out: false };
+    }
+    if (ret) { ok = this.leaf(body, ok, true, n.fns.length > 0 ? t.slice(ret[0].length) : undefined); return { ok: true, out: true }; }
+    if (this.mode === "gate" && this.pass.test(t)) { this.passed = true; if (!ok) this.bad = true; return { ok, out: false }; }
+    if (this.w.exit?.test(t.trim())) return { ok: true, out: true };
+    if (this.mode === "filter" && !ok && this.lang !== "python" && this.lang !== "ruby" && this.pass.test(t)) this.bad = true;
+    if (this.mode === "filter" && this.refuses(at, t)) return { ok: true, out: false };
+    if (!ok && this.mode === "handler" && this.writes(t)) this.bad = true;
+    return { ok, out: false };
+  }
+  private refuses(s: Span, t: string): boolean { return this.w.refuse.test(t) || (this.lang === "ruby" && this.w.refuse.test(this.c.slice(s.start, s.end))); }
+
+  /** a value handed back: in a handler unknown callers may get errors only; in a gate only the pass counts. */
+  private leaf(s: Span, ok: boolean, returned: boolean, seen?: string): boolean {
+    const t = (seen ?? this.text(s)).trim(), c = this.c.slice(s.start, Math.min(s.end, s.start + 600)).trim();
+    const e = this.w.enforce.test(t);
+    if (this.mode === "gate") { if (this.pass.test(t)) { this.passed = true; if (!ok) this.bad = true; } return ok || /^\s*(?:throw)\b/.test(t) || this.refuses(s, t); }
+    if (ok || !returned) { if (!ok && this.writes(t)) this.bad = true; return ok || this.refuses(s, t) || !!this.w.exit?.test(t); }
+    if (this.mode === "filter") { if (!this.refuses(s, t) && !this.w.exit?.test(t)) { if (e) { this.saw = true; return true; } this.bad = true; } return true; }
+    if (seen !== undefined && /\{\s*\}/.test(t.replace(/\s+/g, " "))) return true; // `return wrap(async () => { ... })`: the inner function was read
+    if (!HARMLESS.test(c)) this.bad = true;
+    return true;
+  }
+  private args(from: number, end: number): Span[] {
+    const out: Span[] = [];
+    let d = 0, s = from;
+    for (let k = from; k < end; k++) {
+      const c = this.m[k]!;
+      if (c === "(" || c === "[" || c === "{") d++;
+      else if (c === ")" || c === "]" || c === "}") { if (d === 0) { out.push({ start: s, end: k }); return out; } d--; }
+      else if (c === "," && d === 0) { out.push({ start: s, end: k }); s = k + 1; }
+    }
+    return out;
+  }
+  private ternary(s: Span): { cond: Span; a: Span; b: Span } | null {
+    if (this.lang === "go" || this.lang === "python" || s.end - s.start > 4_000) return null;
+    let d = 0, q = -1;
+    for (let k = s.start; k < s.end; k++) {
+      const c = this.m[k]!;
+      if (c === "(" || c === "[" || c === "{") d++;
+      else if (c === ")" || c === "]" || c === "}") d--;
+      else if (d !== 0) continue;
+      else if (c === "?" && q < 0) { if (/[?.:]/.test(this.m[k + 1] ?? "") || this.m[k - 1] === "?") { k++; continue; } if (this.lang === "ruby" && !/\s/.test(this.m[k - 1] ?? "")) continue; q = k; }
+      else if (c === ":" && q >= 0 && this.m[k + 1] !== ":" && this.m[k - 1] !== ":") return { cond: { start: s.start, end: q }, a: { start: q + 1, end: k }, b: { start: k + 1, end: s.end } };
+    }
+    return null;
+  }
+}
+/** calls that hand back a promise: without `await` the promise itself is always there. */
+const ASYNC_READ = /(?<![\w$])(?:getServerSession|currentUser|getSession|getIronSession|getToken|auth\.(?:getUser|getSession)|auth\.api\.getSession|auth)\s*\(/;
+const SYNC_ENFORCE = /^(?:[\w$]+\.)*(?:jwt\.verify|constructEvent)\s*\(|^verify\s*\(|^(?:wh|webhook|svix)\.verify\s*\(/;
+
+/** The function a handler or middleware text stands for: past its signature, down to the body that does the work. */
+function entry(m: string, r: BraceReader, lang: FlowLang, pair: Int32Array): Node[] {
+  let i = 0;
+  for (;;) { // annotations, attributes and blanks in front
+    while (i < m.length && /[\s;]/.test(m[i]!)) i++;
+    if (m[i] === "[" && (lang === "csharp" || lang === "php")) { i = pair[i]! + 1; continue; }
+    if (m[i] === "@" || (m[i] === "#" && m[i + 1] === "[")) { const a = /^(?:@[\w.]+|#)/.exec(m.slice(i, i + 200))![0].length; i += a; while (/[ \t]/.test(m[i] ?? "")) i++; if (m[i] === "(" || m[i] === "[") i = pair[i]! + 1; continue; }
+    break;
+  }
+  for (let k = i; k < m.length; k++) {
+    const c = m[k]!;
+    if (c === "(" || c === "[") { k = pair[k]!; continue; }
+    if (c === ";" && lang !== "js") break;
+    if (c === "=" && m[k + 1] === ">") { // an arrow: its block, or its one expression
+      let b = k + 2; while (b < m.length && /\s/.test(m[b]!)) b++;
+      if (m[b] === "{") return r.block(b + 1, pair[b]!, 0);
+      let e = m.length; while (e > b && /[\s;,)]/.test(m[e - 1]!) && m[e - 1] !== ")") e--;
+      return [{ k: "stmt", at: { start: b, end: e }, fns: [], skip: [] }];
+    }
+    if (c === "{") {
+      const p = m.slice(Math.max(0, k - 40), k).trimEnd().slice(-1);
+      if (/[<:|&,=(]/.test(p)) { k = pair[k]!; continue; }
+      return r.block(k + 1, pair[k]!, 0);
+    }
+    if (c === "=" && lang === "js") break; // `export const POST = wrap(async (req) => { ... })`
+  }
+  const out = r.block(i, m.length, 0);
+  return out.slice(0, 1);
+}
+
+const memo = new Map<string, boolean>();
+/** true = nobody unknown gets to the work (or past the middleware). Anything unread or unsure is false. */
+export function holds(code: string, masked: string, lang: FlowLang, mode: FlowMode = "handler", o: FlowOptions = {}): boolean {
+  if (masked.length > MAX_TEXT || code.length !== masked.length) return false;
+  const plain = !o.enforce?.size && !o.read?.size;
+  const key = plain ? `${lang}${mode}${o.presence ? 1 : 0}${o.refuse ? 1 : 0}\0${code}` : "";
+  if (plain) { const hit = memo.get(key); if (hit !== undefined) return hit; }
+  let res = false;
+  try {
+    let nodes: Node[];
+    if (lang === "python") nodes = readPython(masked);
+    else if (lang === "ruby") nodes = readRuby(masked);
+    else { const pair = brackets(masked); if (!pair) throw new Bail(); nodes = entry(masked, new BraceReader(masked, lang, pair), lang, pair); }
+    if (mode === "gate") nodes = innermost(nodes, masked);
+    const w = new Walk(masked, code, lang, mode, o);
+    const r = w.run(nodes, false);
+    const ends = r.ok || r.out;
+    res = !w.bad && w.saw && (mode === "gate" ? w.passed : ends);
+  } catch (e) { if (!(e instanceof Bail) && !(e instanceof RangeError)) throw e; }
+  if (plain) { if (memo.size > 4_000) memo.clear(); memo.set(key, res); }
+  return res;
+}
+/** `func(next) { return func(w, r) { ... } }`, `(opts) => (req, res, next) => { ... }`: the function that sees the request. */
+function innermost(nodes: Node[], m: string): Node[] {
+  for (let hop = 0; hop < 4; hop++) {
+    const last = nodes[nodes.length - 1];
+    if (!last || last.k !== "stmt" || last.fns.length !== 1 || !/^return\b/.test(m.slice(last.at.start, last.at.start + 7)) || nodes.some((n) => n.k !== "stmt")) break;
+    nodes = last.fns[0]!.nodes;
+  }
+  return nodes;
+}
