@@ -59,7 +59,13 @@ export function growthCal(make: (n: number) => () => void, n0: number, grow: num
     k = Math.min(MAX_REPS, Math.max(k * 2, Math.ceil(k * MIN_BASE_MS * 2 / Math.max(m, 1e-3))));
   }
   const rep = (f: () => void) => () => { for (let j = 0; j < k; j++) f(); };
-  const g = growth(rep(fa), rep(fb), grow, runs, attempts);
+  let g = growth(rep(fa), rep(fb), grow, runs, attempts);
+  // The code can get faster between calibration and measuring (warm-up, or a load on the machine that ended), which leaves the
+  // base too small to prove anything. Then measure again with more repeats: the bound stays the same, so quadratic still fails.
+  for (let again = 0; again < 4 && g.ma < MIN_BASE_MS && k < MAX_REPS; again++) {
+    k = Math.min(MAX_REPS, Math.max(k * 2, Math.ceil(k * MIN_BASE_MS * 2 / Math.max(g.ma, 1e-3))));
+    g = growth(rep(fa), rep(fb), grow, runs, attempts);
+  }
   if (process.env.XW_LINEAR_LOG) console.error(`[linear] n0=${n0} reps=${k} ${g.msg}`);
   return { ...g, reps: k, msg: `reps=${k} (n0 ${n0}): ${g.msg}` };
 }

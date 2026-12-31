@@ -47,3 +47,14 @@ test("W13A-3F selftest: calibrated growth FAILS a quadratic stand-in at every ba
   const tiny = growth(linear(2_000), linear(8_000), 4, 5, 1);
   assert.ok(!tiny.ok && tiny.ma < MIN_BASE_MS, `a tiny base must fail: ${tiny.msg}`);
 });
+
+test("calibrated growth measures again when the code got faster after calibration (warm-up, or a load that ended)", () => {
+  const spin = (ms: number) => { const end = performance.now() + ms; while (performance.now() < end) sink++; };
+  const make = (perSize: number) => (n: number) => { let calls = 0; return () => spin(++calls <= 4 ? 20 : perSize * n ** (perSize > 1 ? 1 : 2)); };
+  // slow while it is calibrated, then 2 ms at the base size: linear passes on a larger base, quadratic still fails
+  const l = growthCal(make(2), 1, 4, 3);
+  assert.ok(l.ok, `linear must pass: ${l.msg}`);
+  assert.ok(l.ma >= MIN_BASE_MS && l.reps > 1, l.msg);
+  const q = growthCal(make(1), 1, 4, 3, 1);
+  assert.ok(!q.ok && q.ratio > q.bound, `quadratic must fail: ${q.msg}`);
+});
