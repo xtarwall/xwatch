@@ -148,15 +148,22 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
     const exportDef = /\bexport\s+default\s+([A-Za-z_$][\w$]*)\s*;?/.exec(s) ?? /\bmodule\.exports\s*=\s*([A-Za-z_$][\w$]*)/.exec(s);
     if (exportDef && local.has(exportDef[1])) aliases.set(`${f.path}#default`, `${f.path}#${exportDef[1]}`);
     // a function that builds a router and returns it: `app.use(createApiRouter())`, `const r = await createApiRouter()`
-    let returned: Set<string> | null = null, built = 0;
     let madeBy: Map<string, string> | null = null, nest: Nest | null = null;
-    for (const [v, kind] of local) {
-      if (kind !== "router" || !(returned ??= new Set([...s.matchAll(/\breturn[ \t]+([A-Za-z_$][\w$]*)[ \t]*[;\n}]/g)].map((x) => x[1]!))).has(v)) continue;
-      const at = new RegExp(`\\b(?:const|let|var)\\s+${v.replace(/\$/g, "\\$")}\\b`).exec(s)?.index ?? 0;
-      if (++built > 64) break;
-      const fns = [...s.slice(0, at).matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(|\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\([^()]*\)\s*(?::[^=;\n]{0,200})?=>/g)];
-      const last = fns[fns.length - 1];
-      if (last) aliases.set(`${f.path}#fn:${last[1] ?? last[2]}`, `${f.path}#${v}`);
+    // (names returned, where each name is declared and where functions start: one pass each, then a search by position)
+    const routers = [...local].filter(([, kind]) => kind === "router").map(([v]) => v);
+    const returned = routers.length ? new Set([...s.matchAll(/\breturn[ \t]+([A-Za-z_$][\w$]*)[ \t]*[;\n}]/g)].map((x) => x[1]!)) : new Set<string>();
+    if (routers.some((v) => returned.has(v))) {
+      const declared = new Map<string, number>();
+      for (const d of s.matchAll(/\b(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)/g)) if (!declared.has(d[1]!)) declared.set(d[1]!, d.index!);
+      const fns = [...s.matchAll(/\bfunction[ \t]+([A-Za-z_$][\w$]*)[ \t]*\(|\b(?:const|let)[ \t]+([A-Za-z_$][\w$]*)[ \t]*=[ \t]*(?:async[ \t]*)?\([^()]{0,400}\)[ \t]*(?::[^=;\n]{0,200})?=>/g)];
+      for (const v of routers) {
+        if (!returned.has(v)) continue;
+        const at = declared.get(v) ?? 0;
+        let lo = 0, hi = fns.length;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (fns[mid]!.index! < at) lo = mid + 1; else hi = mid; }
+        const last = fns[lo - 1];
+        if (last) aliases.set(`${f.path}#fn:${last[1] ?? last[2]}`, `${f.path}#${v}`);
+      }
     }
 
     const keyFor = (recv: string): string => {
@@ -252,7 +259,11 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
         if (!bodyKnown) { const far = importedBody(text, last.start + (s.slice(last.start, last.end).length - s.slice(last.start, last.end).trimStart().length)); if (far) { sinkCode = far.code; sinkMasked = far.masked; sinkFile = far.file; } }
       }
       const wrappers = mid.map((a) => src.code.slice(a.start, a.end)).join("\n");
-      pending.push({ ownerKey, pos: callIdx, route: { file: f.path, line, method: method as Method, path: pathLit, code, masked, wrappers, trusted: mid.map((a) => js.trusted(f.path, src.code.slice(a.start, a.end), s.slice(a.start, a.end))).filter(Boolean).join("\n"), imports: importSpecs, bodyKnown, ...(sinkCode !== undefined ? { sinkCode, sinkMasked, sinkFile } : {}) } });
+      // `post("/x", (req, res) => { ... }, requireAuth)`: the work stands before the check, so neither is taken for the handler
+      const inline = mid.findIndex((a) => /=>|\bfunction\b/.test(s.slice(a.start, a.end))); // a check after it comes after its work
+      const late = mid.some((a) => /=>|\bfunction\b/.test(s.slice(a.start, a.end))) && js.trusted(f.path, src.code.slice(last.start, last.end), s.slice(last.start, last.end)) !== "";
+      if (late) { bodyKnown = false; code = ""; masked = ""; }
+      pending.push({ ownerKey, pos: callIdx, route: { file: f.path, line, method: method as Method, path: pathLit, code, masked, wrappers, trusted: late ? "" : (inline < 0 ? mid : mid.slice(0, inline)).map((a) => js.trusted(f.path, src.code.slice(a.start, a.end), s.slice(a.start, a.end))).filter(Boolean).join("\n"), imports: importSpecs, bodyKnown, ...(sinkCode !== undefined ? { sinkCode, sinkMasked, sinkFile } : {}) } });
     };
     const pathOf = (a: { start: number; end: number } | undefined): string[] | null => {
       if (!a) return null;

@@ -211,7 +211,7 @@ function inputParams(code: string, masked: string, lang: SinkLang, confirm?: Cut
   for (const a of args) {
     const m = a.masked.trim();
     if (/\b(Depends|Security|Inject|Autowired|FromServices)\b|:\s*(Session|AsyncSession|Request|HttpRequest|WebSocket|BackgroundTasks|Response)\b/.test(m)) continue;
-    if (confirm && ((SCALAR_PARAM[lang]?.test(m) && (lang !== "python" || confirm.typed || new RegExp(`(?:^|,)${/^\w*/.exec(m)![0]}(?:,|$)`).test(confirm.scalars ?? ""))) || (lang === "python" && confirm.typed && enumParam(m, confirm.file)))) continue;
+    if (confirm && ((SCALAR_PARAM[lang]?.test(m) && (lang !== "python" || confirm.typed)) || (!!confirm.scalars && confirm.scalars.split(",").includes(/^\w*/.exec(m)![0])) || (lang === "python" && confirm.typed && enumParam(m, confirm.file)))) continue;
     let name: string | undefined;
     if (lang === "python") name = /^\*{0,2}([A-Za-z_]\w*)/.exec(m)?.[1];
     else if (lang === "rust") name = /^(?:mut\s+)?(?:Query|Path|Json|Form)\s*\(\s*(?:mut\s+)?([A-Za-z_]\w*)\s*\)/.exec(m)?.[1] ?? (/^(?:mut\s+)?([A-Za-z_]\w*)\s*:\s*(?:web::)?(?:Query|Path|Json|Form)\b/.exec(m)?.[1]);

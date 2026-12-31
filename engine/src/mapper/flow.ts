@@ -109,6 +109,8 @@ const WORDS: Record<FlowLang, Words> = {
 const WRITES = /(?:^|[^\w$])((?:[\w$@\])!?]+(?:\?|&)?(?:\.|->|::))*)([dD]elete|[rR]emove|[dD]estroy|[iI]nsert|[uU]pdate|[uU]psert|[sS]ave|[dD]rop|[wW]ipe|[pP]urge|[tT]runcate|[tT]ransfer|[cC]harge|[rR]efund|[pP]ublish|[eE]xec|[eE]xecute|[sS]endMail|[sS]end_mail|[dD]eliver_now|[dD]eliver_later|[cC]reate|[bB]ulk_create|[wW]rite_text|[uU]nlink|[rR]mSync)(?:[A-Z_]\w*|!|s)?\s*(?:\(|(?=\s*$))/g;
 const NOT_A_WRITE = /(?:^|\.|->|::)(?:hash|hmac|mac|digest|h|cookies?\(?\)?|headers?|map|cache|params|searchParams|crypto|jwt|logger|log|console|res|response|z|Joi|yup|schema)\w*\)?(?:\.|->|::)$|^(?:hash|hmac|mac|cookies?|headers?|map|cache|crypto|jwt|log(?:ger)?|console)/i;
 const MAKES = /^[cC]reate(?:Client|Server\w*|Hmac|Hash|Context|Logger|Supabase\w*|Route\w*|Schema|Browser\w*|Request\w*|Middleware\w*|Response\w*|Error\w*|Table\w*)|^create_(?:client|app|engine|access_token|logger)/;
+/** a call whose answer nobody takes, with a name that does not say it only prepares: it does something. */
+const ACTS = /^(?:await\s+)?(?!(?:[\w$@]+\??(?:\.|->|::))*\$?\w*(?:[cC]onnect|[iI]nit|[lL]og|[lL]imit|[tT]hrottle|[sS]et|[hH]eader|[pP]arse|[vV]alid|[cC]heck|[vV]erif|[cC]ors|[sS]tatus|[wW]ait|[lL]oad|[gG]et|[rR]ead|[fF]etch|[dD]ebug|[tT]race|[mM]etric|[tT]rack|[sS]tart|[oO]pen|[cC]lose|[lL]ock|[rR]equire|[eE]nsure|[aA]ssert|[aA]uth|[rR]emote|[wW]arn|[iI]nfo|[eE]rror|[pP]rint|[cC]onfig|[dD]ecode|[dD]ecod|[bB]ind|[uU]nmarshal|[aA]bort|[cC]ounter|[eE]nd|[uU]se|[pP]repare|[mM]easure|[sS]pan|[cC]ache|[rR]esponse|[rR]es)\w*\s*[!?]?\s*\()(?:[\w$@]+\??(?:\.|->|::))*\$?[a-zA-Z_]\w*[!?]?\s*\(/;
 /** an early answer that gives nothing away: an error, a redirect, nothing at all. */
 const HARMLESS = /^(?:\(?\s*\)?|null|undefined|nil|None|false|False|err|error)$|\b[45]\d\d\b|\b204\b|[eE]rr(?:or)?\b|[eE]rror|[iI]nvalid|[bB]ad_?[rR]equest|BAD_REQUEST|[rR]edirect|[nN]ot_?[fF]ound|NOT_FOUND|[uU]nauthori[sz]ed|UNAUTHORIZED|[fF]orbid|FORBIDDEN|[uU]nauthenticated|\bValidationProblem\b/;
 const ERR_NAME = /^(?:e|err|error|denied|failure|problem|res|response|resp|failed|reject\w*|unauthori\w+|\w*(?:Err|Error|_err|_error|Response))$/;
@@ -744,7 +746,7 @@ class Walk {
     if (this.mode === "filter" && !ok && this.lang !== "python" && this.lang !== "ruby" && this.pass.test(t)) this.bad = true;
     if (this.mode === "filter" && this.refuses(at, t)) return { ok: true, out: false };
     if (!ok && this.mode === "handler") {
-      if (this.writes(t)) this.bad = true;
+      if (this.writes(t) || (n.fns.length === 0 && ACTS.test(t) && !NOT_A_WRITE.test(/^(?:await\s+)?((?:[\w$@]+\??(?:\.|->|::))*)/.exec(t)![1]!) && !this.refuses(at, t))) this.bad = true;
       this.said = this.refuses(at, t) || (this.said && /^(?:await\s+)?(?:res(?:ponse)?\.(?:end|send)\(\s*\)|(?:console|log\w*|slog)\b)/.test(t));
     }
     return { ok, out: false };

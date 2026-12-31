@@ -90,6 +90,14 @@ const next = (body: string, helper = "") => ({
   bad("more", "answers 401 and goes on", "app.use(items);", "", "if (!req.isAuthenticated()) res.status(401).end();\n  wipe();\n  res.end();");
   bad("more", "only for one method", "app.use(items);", "", "if (req.method === 'DELETE') {\n    if (!req.isAuthenticated()) return res.status(401).end();\n  }\n  wipe();\n  res.end();");
   bad("more", "signature worked out and not used", "app.use(items);", "", "const good = verifySignature(req);\n  wipe();\n  res.end();");
+  badNext("more", "after a write with a name of its own", `const session = await getServerSession();\n  await burnEverything(request);\n  if (!session) ${S401}`);
+  badNext("more", "check and write started together", "await Promise.all([requireUser(request), db.item.deleteMany()]);");
+  badNext("more", "a guest stands in for a missing session", `const session = (await getServerSession()) ?? guest;\n  if (!session) ${S401}\n  await db.item.deleteMany();`);
+  badNext("more", "the work sits in finally", `const session = await getServerSession();\n  try {\n    if (!session) ${S401}\n  } finally {\n    await db.item.deleteMany();\n  }`);
+  badNext("more", "one case of a switch", `const session = await getServerSession();\n  switch (request.headers.get("x-mode")) {\n    case "strict":\n      if (!session) ${S401}\n      break;\n  }\n  await db.item.deleteMany();`);
+  bad("more", "the check stands after the handler", "app.use(items);", "(req, res, next) => { wipe(); res.end(); next(); }, requireAuth, requireAuth");
+  bad("more", "the check is the last argument", "app.use(items);", "above:router.post('/wipe', (req, res) => { wipe(); res.end(); }, requireAuth);");
+  bad("more", "the check is mounted below the routes", "app.use(items);\napp.use(requireAuth);");
   okNext("more", "session looked at first", `const session = await getServerSession();\n  if (!session?.user) ${S401}\n  await db.item.deleteMany();`);
   okNext("more", "session or its user missing", `const session = await getServerSession();\n  if (!session || !session.user) {\n    ${S401}\n  }\n  await db.item.deleteMany();`);
   okNext("more", "session and role", `const session = await getServerSession();\n  if (!session || session.user.role !== "admin") ${S401}\n  await db.item.deleteMany();`);
@@ -144,6 +152,7 @@ const drf = (base: string, own: string, extra = "") => ({
   badD("2", "check_permissions emptied", "Base", "    def check_permissions(self, request):\n        return None\n");
   badD("2", "initial emptied", "Base", "    def initial(self, request, *args, **kwargs):\n        self.format_kwarg = None\n");
   badD("2", "dispatch written again", "LoginRequiredMixin, View", "    def dispatch(self, request, *args, **kwargs):\n        return View.dispatch(self, request, *args, **kwargs)\n");
+  badD("more", "a decorator for the other method only", "View", "    page = 1\n", "from django.utils.decorators import method_decorator\nfrom django.contrib.auth.decorators import login_required\n@method_decorator(login_required, name=\"get\")");
   badD("more", "either permission is enough", "Base", "    permission_classes = [IsAuthenticated | AllowAny]\n");
   badD("more", "the mixin stands after the view", "View, LoginRequiredMixin", "    page = 1\n");
   badD("more", "a test that everyone passes", "UserPassesTestMixin, View", "    def test_func(self):\n        return True\n");
@@ -227,6 +236,8 @@ const grpc = (embed: string, req = "WipeRequest") => ({
   bad("more", "handler: a form check that sounds like a user check", u, "return mux", "me, _ := currentUser(r)\n\tif err := ValidateUsername(r.FormValue(\"n\")); err != nil { http.Error(w, \"no\", 400); return }\n\tif me != nil && me.Banned { http.Error(w, \"no\", 403); return }\n\tdb.Exec(\"delete from items\")");
   badG("more", "gin: 401 without Abort", "if c.GetHeader(\"X-Sid\") == \"\" { c.JSON(401, nil); return }\n\tc.Next()");
   badG("more", "gin: Abort only in production", "if gin.Mode() == gin.ReleaseMode && c.GetHeader(\"X-Sid\") == \"\" { c.AbortWithStatus(401); return }\n\tc.Next()");
+  badG("more", "gin: Use below the route", "if !known(c.GetHeader(\"X-Sid\")) { c.AbortWithStatus(401); return }\n\tc.Next()", "r.POST(\"/wipe\", wipe)\n\tr.Use(requireAuth)\n\tr = gin.New()");
+  bad("more", "handler: the check runs in the background", u, "return mux", "go func() {\n\t\tif currentUser(r) == nil { http.Error(w, \"no\", 401); return }\n\t}()\n\tdb.Exec(\"delete from items\")");
   badG("more", "gin: Use below an if", "if !known(c.GetHeader(\"X-Sid\")) { c.AbortWithStatus(401); return }\n\tc.Next()", "if os.Getenv(\"LOCKED\") != \"\" { r.Use(requireAuth) }");
   badG("more", "gin: a helper that never aborts", "stop(c)\n\tc.Next()\n}\nfunc stop(c *gin.Context) {\n\tif !known(c.GetHeader(\"X-Sid\")) { c.JSON(401, nil) }");
   okG("more", "gin: Abort for every stranger", "if !known(c.GetHeader(\"X-Sid\")) { c.AbortWithStatus(401); return }\n\tc.Next()");
@@ -262,6 +273,7 @@ const laravel = (routes: string, handle = L_OK, body = "Item::query()->delete();
   bad("16", "the group is emptied of its check", "Route::middleware('inside')->withoutMiddleware('member')->group(function () { Route::post('wipe', WipeController::class); });", u, u, "$middleware->alias(['member' => AuthenticateMember::class]); $middleware->group('inside', ['member']);");
   bad("16", "taken off the route again", "Route::middleware('member')->group(function () { Route::post('wipe', WipeController::class)->withoutMiddleware('member'); });");
   bad("16", "taken off by its class", "Route::middleware('member')->group(function () { Route::post('wipe', WipeController::class)->withoutMiddleware(\\App\\Http\\Middleware\\AuthenticateMember::class); });");
+  bad("more", "controller asks for sign-in for other actions only", P, u, "Item::query()->delete();\n  }\n  public function __construct() {\n    $this->middleware('auth')->except('__invoke');");
   bad("16", "named but only for guests", "Route::post('wipe', WipeController::class)->middleware('guest');");
   bad("more", "handler: result ignored", P, u, "Auth::check();\n    Item::query()->delete();");
   bad("more", "handler: after the write", P, u, "Item::query()->delete();\n    if (! Auth::check()) { abort(401); }");
@@ -334,6 +346,7 @@ const rails = (gate: string, filter = "before_action :require_login", action = "
   bad("more", "leaves early for everyone with a header", "    return if request.headers[\"X-Preview\"]\n    head :unauthorized unless current_user");
   bad("more", "refuses only a wrong token", "    token = request.headers[\"Authorization\"]\n    head :unauthorized if token && !current_user");
   bad("more", "refuses a banned user only", "    head :forbidden if current_user && current_user.banned?");
+  bad("more", "filter for another action", G, "before_action :require_login, only: [:index]");
   bad("more", "after_action", G, "after_action :require_login");
   bad("more", "filter with a condition", G, "before_action :require_login, if: :locked?");
   bad("more", "taken off again", G, "skip_before_action :require_login", "", "  before_action :require_login\n");
@@ -372,5 +385,6 @@ const aspnet = (body: string, attr = "", start = "", cls = "") => ({
   bad("more", "AllowAnonymous for all controllers", D, "[Authorize]", "app.MapControllers().AllowAnonymous();");
   bad("more", "Authorize under a compile switch", D, "\n#if LOCKED\n    [Authorize]\n#endif");
   bad("more", "either condition opens it", `if (!(User.Identity.IsAuthenticated || Request.Headers.ContainsKey("X-Open"))) return Unauthorized();\n        ${D}`);
+  bad("more", "a policy that everyone meets", D, "[Authorize(Policy = \"Anyone\")]", "builder.Services.AddAuthorization(o => o.AddPolicy(\"Anyone\", p => p.RequireAssertion(_ => true)));");
   bad("more", "admin worked out, not used", `var isAdmin = User.IsInRole("Admin");\n        ${D}\n        _log.Info(isAdmin);`);
 }

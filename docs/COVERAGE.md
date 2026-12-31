@@ -39,7 +39,7 @@ of safety, because a check that almost guards (a stale variable, an `&&`, a pref
 looks the same in code. Only forms that are safe by their shape say nothing: an argument list with a literal program and
 no shell, a query with parameters, a URL or path with no request input in it.
 A path also counts as having no request input in it when the parameter can only be a number, a UUID or a value of an
-enum in the same file (Python, C#, Java and Kotlin types), and in Python when it comes from a record the input only looked
+enum in the same file (FastAPI, C#, Java and Kotlin types; in Flask and Django the route's own `<int:id>` converter), and in Python when it comes from a record the input only looked
 up (`get_one`, `get_or_404` and the like). One base-folder check is read as safe, in Python and in this exact shape
 only: `p = (base / name).resolve()`, then `if not p.is_relative_to(base): raise`, then the file call on `p` itself.
 When a method of another object hands the path back (`self.service.render(name)`), the route is listed as not fully
@@ -64,8 +64,22 @@ Tested on small apps of our own, each with an unsafe twin that must still read a
 - **Spring:** functional routes in a `@Bean`. A builder the project places itself is listed, because its full path is not
   known.
 
-A guard that runs only sometimes, that lets a caller without a credential through, or whose code is outside the project
-is never counted as sign-in. Such a route reads as "not known", not as open and not as safe.
+### When a check counts
+
+A check counts when every way to the work goes past it. XWatch reads the statements of the handler, middleware, filter or
+dependency for this (`engine/src/mapper/flow.ts`) and says "not known" for a check that
+
+- runs only sometimes: behind a flag, for one method, in a loop or a callback, or joined with another condition;
+- lets a caller without a credential through and refuses only a wrong one;
+- answers 401 and goes on, or whose refusal is caught and forgotten;
+- comes after the write, is not awaited, or looks at another variable or in the wrong direction;
+- is a middleware or helper of the project whose own code does not refuse a stranger, whatever its name.
+
+"Not known" means neither open nor safe. `engine/test/support/unsafe-twins.ts` holds one small app for each.
+
+What it still takes on trust: a check from a package outside the project, by its well-known name; a helper that reads the
+credential and answers yes or no, without proof that the answer is right; and a middleware or dependency that asks only
+that a credential is there. A write whose name does not say so, and whose result is kept, is not seen as a write.
 A POST route that is the way in itself (sign in, sign up, forgot password) is not reported as unprotected.
 
 Also tested:

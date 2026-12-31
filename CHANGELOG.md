@@ -6,6 +6,16 @@
   the whole router (Go), run-time route files and the project's own middleware (Laravel), a guard in front of an Express
   router, a request helper (Next.js) and a sign-in filter (Rails). It also reads grpc-gateway routes, Spring functional
   routes, Django lists and constant prefixes. What it can and cannot decide: docs/COVERAGE.md.
+- Harder to fool: a sign-in check counts only when nobody unknown can get past it. XWatch now reads the statements around
+  the check. A route reads as "not known", never as protected, when the check is joined with another condition, made only
+  for one method or behind a flag, caught and forgotten, not awaited, made after the write, or when it refuses only a wrong
+  credential and lets a missing one through. The same holds for middleware, filters, dependencies and helpers of the
+  project: their code decides, not their name. Every language has small unsafe apps in the tests.
+- A path parameter annotated as a number clears a path finding in FastAPI only. Flask and Django need the route's own
+  converter (`<int:id>`).
+- Spring functional routes: a handler without a path of its own is read, Kotlin's `router { }` block is listed, and all
+  ways a request hands over input are seen.
+- Faster on very large files: thousands of routes, routers, constants or helpers in one file are read in one pass each.
 - Fewer false alarms: a path finding goes away when the parameter can only be a number, a UUID or an enum value, when the
   path comes from a stored record, or behind one exact base-folder check (Python). Sign-in, sign-up and forgot-password
   routes are no longer reported as unprotected.

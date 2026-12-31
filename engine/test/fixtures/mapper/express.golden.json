@@ -33,7 +33,7 @@
           "lit:admin",
           "lit:other"
         ],
-        "guard": "unknown",
+        "guard": "admin",
         "ownerCheck": "unknown",
         "touches": [
           "admin"

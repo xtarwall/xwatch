@@ -857,7 +857,8 @@ function classLevel(pf: PyFile, cls: PyDef, children: PyDef[]): Wrap {
     const blank = (x: string) => x.slice(0, s) + x.slice(s, e).replace(/[^\n]/g, " ") + x.slice(e);
     code = blank(code); masked = blank(masked);
   }
-  const decs = cls.decorators.map((d) => plainWrap(text(pf, d)));
+  // `@method_decorator(login_required, name="get")` guards that one method; only `dispatch` stands in front of them all
+  const decs = cls.decorators.map((d) => { const t = text(pf, d), on = /\bname\s*=\s*["'](\w+)["']/.exec(t.code)?.[1]; return on && on !== "dispatch" ? { ...EMPTY, weak: "auth" } : plainWrap(t); });
   return decs.reduce(addWrap, plainWrap({ code, masked }));
 }
 /** L4: class-level data scoping counts for a handler only through `get_queryset` / `get_object`, and only when the

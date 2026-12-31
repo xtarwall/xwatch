@@ -542,7 +542,7 @@ export function mapDotnet(files: RepoFile[]): NetMapResult {
   }
 
   const validated = new Set<string>();
-  const adminPolicies = new Set<string>();
+  const adminPolicies = new Set<string>(), loosePolicies = new Set<string>();
   let weak = "";
   for (const f of cs) {
     const m = f.src.masked;
@@ -553,6 +553,7 @@ export function mapDotnet(files: RepoFile[]): NetMapResult {
       const nm = args && args.length ? argLiteral(f, args[0]) : null;
       if (nm === null) continue;
       const body = f.src.code.slice(o, f.pair[o] + 1);
+      if (LOOSE_POLICY.test(body) && !/\bRequire(?:AuthenticatedUser|Role|Claim|UserName)\s*\(/.test(body)) loosePolicies.add(nm);
       if (/\bRequireRole\s*\(|\bRequireClaim\s*\(\s*(ClaimTypes\s*\.\s*Role|"role")/.test(body) || /admin|owner|superuser|staff/i.test(nm)) adminPolicies.add(nm);
     }
     // middleware and global filters MAY guard every route: they only block a "none"
@@ -606,7 +607,7 @@ export function mapDotnet(files: RepoFile[]): NetMapResult {
     const facts = netHandlerFacts({
       method, shape, segments, code: handler.code, masked: handler.masked, wrapCode: wrap.code, wrapMasked: wrap.masked,
       weakMasked: weak + o.globalWeak + (wrap.weak ?? "") + (handler.weak ?? ""), cond: !!(wrap.cond || handler.cond),
-      globalGuard: o.globalGuard, baseUnknown: o.baseUnknown, apiController: o.apiController, bodyKnown, params: paramNames(segments), validated, adminPolicies,
+      globalGuard: o.globalGuard, baseUnknown: o.baseUnknown, apiController: o.apiController, bodyKnown, params: paramNames(segments), validated, adminPolicies, loosePolicies,
     }, sig);
     found.push({ file: f.path, line, method, segments, code: handler.code, masked: handler.masked, wrappers: "", imports: f.usings, bodyKnown, facts, lang: "dotnet", ...(anyMethod ? { anyMethod } : {}) });
   };

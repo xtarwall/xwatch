@@ -39,6 +39,8 @@ export interface NetHandler {
   validated: ReadonlySet<string>;
   /** authorization policy names whose definition requires a role / admin. */
   adminPolicies: ReadonlySet<string>;
+  /** policies that ask for no signed-in user (`RequireAssertion(_ => true)`): their name on a route proves nothing. */
+  loosePolicies?: ReadonlySet<string>;
   /** an attribute or convention that may guard this route sits inside an `#if` group: the guard is never claimed
    *  either way (no guard from it, no "none"). */
   cond: boolean;
@@ -164,6 +166,7 @@ export function netHandlerFacts(h: NetHandler, sig: NetSignals): HandlerFacts {
   else if (ADMIN_NAMED.test(attrMasked) || adminAttr(attrMasked, attrCode, h.adminPolicies)
     || (inCheck(h.masked, h.code, (m, c) => (ADMIN_ATTR.test(m) && (ADMIN_STR.test(c) || /\bIsAdmin\b/.test(m)))) && held())) guard = "admin";
   else if (APIKEY_NAMED.test(attrMasked) || (!anon && (names.has("ApiKey") || names.has("RequireApiKey"))) || (inCheck(h.masked, h.code, (m, c) => /(["'])x-api-key\1/i.test(c) || /\bapi_?key\b/i.test(m)) && held())) guard = "api_key";
+  else if (!anon && h.loosePolicies?.size && [...attrCode.matchAll(/\bPolicy\s*=\s*"([^"\n]{1,200})"|\b(?:Authorize|RequireAuthorization)\s*\(\s*"([^"\n]{1,200})"/g)].some((x) => h.loosePolicies!.has(x[1] ?? x[2]!)) && !/\bAuthorize\s*(?:\]|,)/.test(attrMasked)) guard = "unknown";
   else if ((!anon && (names.has("Authorize") || AUTH_CALL.test(attrMasked))) || (!anon && h.globalGuard) || (inCheck(h.masked, h.code, (m) => SESSION_ATTR.test(m)) && held())) guard = "session";
   else if (bodyCheck) guard = "unknown";
   else if (anon && h.bodyKnown && !AUTHISH_BODY.test(bodyMasked) && !weakBlocks) guard = "none";
