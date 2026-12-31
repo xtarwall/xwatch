@@ -1,0 +1,43 @@
+name: Wrong finding or missed finding
+description: XWatch reported something that is fine, or stayed quiet on something that is not.
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Which one?
+      options:
+        - Missed, XWatch said nothing
+        - Wrong, XWatch reported code that is fine
+        - Right finding, wrong line or wrong words
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: The smallest code that shows it
+      description: A few lines are best. Change names and values, leave out secrets. Only code you may share in public.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: stack
+    attributes:
+      label: Language and framework, or file type
+      placeholder: Python with Flask, or Terraform for AWS
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did XWatch say, and what should it say?
+      description: If you know the rule id or the CWE number, add it.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `xwatch --version`.
+    validations:
+      required: true

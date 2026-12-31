@@ -2,7 +2,9 @@
 
 ## Reporting a vulnerability in XWatch
 Found a security issue in XWatch itself? Please report it privately:
-- Open a GitHub security advisory on this repository (Security, then "Report a vulnerability").
+- Write to **security@xtarwall.com**. Say which version, what an attacker could do and how to see it. Please send no real
+  user data and no working secret.
+- If this repository shows "Report a vulnerability" under its Security tab, you can use that instead.
 
 Please do not open a public issue for an unpatched vulnerability. We aim to acknowledge a report within a few
 days and to agree a fix and disclosure timeline with you.

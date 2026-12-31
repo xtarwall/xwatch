@@ -17,6 +17,7 @@
   <a href="#point-it-at-your-app">Quick start</a> ·
   <a href="#how-xwatch-works">How it works</a> ·
   <a href="#github-action">GitHub Action</a> ·
+  <a href="#contribute">Contribute</a> ·
   <a href="https://xtarwall.com/">xtarwall.com</a>
 </p>
 
@@ -236,6 +237,24 @@ Bitbucket Pipelines, Azure Pipelines, AWS CodeBuild, Google Cloud Build, Jenkins
 CircleCI and Bitbucket Pipelines setups were tested on those hosted services on 30 December 2026 with image 0.2.11. The
 other four are setups shown for those systems and have not run there yet. All are checked against the published schema
 where one exists; the GitHub Action below is the one that runs on every pull request here.
+
+## Contribute
+
+XWatch gets better with every app somebody else tries it on, so your help is very welcome, also if this is your first
+open source pull request. What helps most:
+
+- **Tell us where it was wrong.** Code it should have reported, or a finding on code that is fine. A few lines that show
+  it are enough: [report a finding](https://github.com/xtarwall/xwatch/issues/new?template=2-finding.yml).
+- **Fix something small.** Start with a
+  [good first issue](https://github.com/xtarwall/xwatch/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
+  or any [open issue](https://github.com/xtarwall/xwatch/issues).
+- **Add what you know.** A sample app in your framework, a rule for your cloud, a fix for Windows or a clearer sentence in
+  this README.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) takes you from clone to a green test in five commands and shows how a rule is made.
+[docs/CODE_MAP.md](docs/CODE_MAP.md) says what is where. We look at new pull requests within a few days.
+
+Thank you to [everyone who has contributed](https://github.com/xtarwall/xwatch/graphs/contributors).
 
 ## How XWatch works
 
