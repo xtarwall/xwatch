@@ -52,7 +52,7 @@ const WORDS: Record<FlowLang, Words> = {
   },
   go: {
     enforce: NEVER,
-    read: /(?:\b[\w]+\.)*\b(?:[rR]equire(?:Auth|User|Login|Session|APIKey|ApiKey|Admin|Role)\w*|[eE]nsureAuth\w*|[mM]ustAuth\w*|[iI]s(?:Authenticated|Admin|LoggedIn|SignedIn)|[vV]erify(?:Token|JWT|APIKey|Signature|Webhook\w*)|[cC]heck(?:APIKey|Auth|Session|Token)\w*|[vV]alidate(?:APIKey|Token|Session)\w*|[hH]asRole|[rR]equireAnyRole|[aA]uthenticate\w*|\w*(?:UserFrom|userFrom|CurrentUser|currentUser|ClaimsFrom|claimsFrom|IdentityFrom|PrincipalFrom)\w*|\w*(?:[gG]et|[fF]ind|[lL]ookup|[lL]oad|[rR]ead|[vV]erify|[vV]alidate|[pP]arse|[cC]heck)\w*(?:User|Session|Claims|Token|Auth|Identity|Principal|Credential)\w*|jwt\.Parse\w*|jwtauth\.FromContext|ConstructEvent\w*|ConstantTimeCompare|hmac\.Equal|BasicAuth)\s*\(|\.Context\(\)\.Value\s*\(|\b(?:c|ctx)\.(?:Get|MustGet|Locals|Value|GetString|GetInt\w*|GetUint\w*)\s*\(/,
+    read: /(?:\b[\w]+\.)*\b(?:[rR]equire(?:Auth|User|Login|Session|APIKey|ApiKey|Admin|Role)\w*|[eE]nsureAuth\w*|[mM]ustAuth\w*|[iI]s(?:Authenticated|Admin|LoggedIn|SignedIn)|[vV]erify(?:Token|JWT|APIKey|Signature|Webhook\w*)|[cC]heck(?:APIKey|Auth|Session|Token)\w*|[vV]alidate(?:APIKey|Token|Session)\w*|[hH]asRole|[rR]equireAnyRole|[aA]uthenticate\w*|\w*(?:UserFrom|userFrom|CurrentUser|currentUser|ClaimsFrom|claimsFrom|IdentityFrom|PrincipalFrom)\w*|\w*(?:[vV]erify|[vV]alidate|[pP]arse|[cC]heck)\w*(?:Session|Claims|Token|Auth|JWT|Credential)\w*|\w*(?:[gG]et|[fF]ind|[lL]ookup|[lL]oad|[rR]ead|[pP]arse|[cC]heck)\w*(?:User|Session|Claims|Token|Auth|Identity|Principal|Credential)\w*(?=\s*\(\s*(?:w\s*,\s*)?(?:r|req|request|c|ctx)(?:\.Request)?(?:\.Context\(\))?\s*\))|jwt\.Parse\w*|jwtauth\.FromContext|ConstructEvent\w*|ConstantTimeCompare|hmac\.Equal|BasicAuth)\s*\(|\.Context\(\)\.Value\s*\(|\b(?:c|ctx)\.(?:Get|MustGet|Locals|Value|GetString|GetInt\w*|GetUint\w*)\s*\(/,
     self: /^(?:[\w.]*\.(?:Role|IsAdmin)\b)/,
     guest: null,
     raw: /\bHeader\b|\bGetHeader\s*\(|\bCookies?\s*\(|\bBearer|\bAuthorization\b/,
@@ -61,7 +61,7 @@ const WORDS: Record<FlowLang, Words> = {
   },
   php: {
     enforce: /\bdenyAccessUnlessGranted\s*\(|\bGate::authorize\s*\(|->authorize\s*\(|\bWebhook::constructEvent\s*\(|->authenticate\s*\(/,
-    read: /\bAuth::(?:check|user|id|guard|attempt)\s*\(|\bauth\s*\([^()]*\)\s*->\s*(?:check|user|id)\s*\(|->user\s*\(\s*\)|->getUser\s*\(\s*\)|\bGate::(?:allows|check)\s*\(|->(?:can|isGranted|hasRole|isAdmin|hasValid\w*Signature\w*|hasValidSignature)\s*\(|\bhash_equals\s*\(|\bhash_hmac\s*\(|\bverify\w*\s*\(|->(?:tokenCan|check|validate\w*Token)\s*\(/,
+    read: /\bAuth::(?:check|user|id|guard|attempt)\s*\(|\bauth\s*\([^()]*\)\s*->\s*(?:check|user|id)\s*\(|->user\s*\(\s*\)|->getUser\s*\(\s*\)|\bGate::(?:allows|check)\s*\(|->(?:can|isGranted|hasRole|isAdmin|hasValid\w*Signature\w*|hasValidSignature)\s*\(|\bhash_equals\s*\(|\bhash_hmac\s*\(|\bverify\w*(?:Signature|Token|Webhook|Key|Hash|Header)\w*\s*\(|\bpassword_verify\s*\(|->(?:tokenCan|check|validate\w*Token)\s*\(/,
     self: /^(?:\$\w+(?:->\w+)*->(?:is_admin|role)\b|\$user\b|\$_SESSION\b)/,
     guest: /\bAuth::guest\s*\(|\bauth\s*\([^()]*\)\s*->\s*guest\s*\(|\bGate::denies\s*\(|->cannot\s*\(/,
     raw: /->(?:get|query|input)\s*\(\s*['"]\w*(?:key|token|secret|signature)\w*['"]|->header\s*\(|->headers\b|->bearerToken\s*\(|->cookie\s*\(|\$_SERVER\b|->get(?:Password)\s*\(|->input\s*\(\s*['"](?:\w*token|api_?key)/i,
@@ -70,7 +70,7 @@ const WORDS: Record<FlowLang, Words> = {
   },
   jvm: {
     enforce: /\bconstructEvent\s*\(/,
-    read: /\bgetUserPrincipal\s*\(|\bisAuthenticated\s*\(|\bgetAuthentication\s*\(|\bisUserInRole\s*\(|\bprincipal\s*(?:<[^<>\n]{0,200}>)?\s*\(|\bcall\.(?:principal|authentication|sessions)\b|\b(?:verify|validate|check)\w*(?:Token|Signature|Session|Key|Jwt|Webhook)\w*\s*\(|\bconstructEvent\s*\(|\b\w*(?:[cC]urrentUser|[gG]etUser|[aA]uthenticate)\w*\s*\(|\b(?:MessageDigest\.isEqual|hasRole|hasAuthority|isAdmin)\s*\(/,
+    read: /\bgetUserPrincipal\s*\(|\bisAuthenticated\s*\(|\bgetAuthentication\s*\(|\bisUserInRole\s*\(|\bprincipal\s*(?:<[^<>\n]{0,200}>)?\s*\(|\bcall\.(?:principal|authentication|sessions)\b|\b(?:verify|validate|check)\w*(?:Token|Signature|Session|Key|Jwt|Webhook)\w*\s*\(|\bconstructEvent\s*\(|\b\w*(?:[cC]urrentUser|[aA]uthenticate)\w*\s*\(|\bget\w*(?:User|Session|Account)\w*\s*\(\s*(?:request|req|call|exchange)\b|\b(?:MessageDigest\.isEqual|hasRole|hasAuthority|isAdmin)\s*\(/,
     self: /^(?:[\w.]*\b(?:principal|authentication|currentUser|user)\b|[\w.()?]*\b(?:getRole|isAdmin|role)\b)/,
     guest: /\bAnonymousAuthenticationToken\b/,
     raw: /\bgetHeader\s*\(|\bgetCookies\s*\(|\bheaders?\b|\bapi_?key\b|\btoken\b/i,
@@ -79,7 +79,7 @@ const WORDS: Record<FlowLang, Words> = {
   },
   csharp: {
     enforce: /\bConstructEvent\s*\(/,
-    read: /\bIsAuthenticated\b|\bIsInRole\s*\(|\bHasClaim\s*\(|\bFindFirst(?:Value)?\s*\(|\b(?:Verify|Validate|Check)\w*(?:Token|Signature|Session|Key|Webhook)\w*\s*\(|\bConstructEvent\s*\(|\bFixedTimeEquals\s*\(|\bGetUserAsync\s*\(|\bGetUserId\s*\(|\bIsAdmin\b|\bAuthorizeAsync\s*\(/,
+    read: /\bIsAuthenticated\b|\bIsInRole\s*\(|\bHasClaim\s*\(|\bUser\s*[?!]?\.\s*(?:FindFirst|FindFirstValue|Claims)\b|\b(?:Verify|Validate|Check)\w*(?:Token|Signature|Session|Key|Webhook)\w*\s*\(|\bConstructEvent\s*\(|\bFixedTimeEquals\s*\(|\bGetUser(?:Async|Id)\s*\(\s*(?:User|HttpContext)\b|\bUser\.GetUserId\s*\(|\bIsAdmin\b|\bAuthorizeAsync\s*\(/,
     self: /^(?:[\w.?!()]*\bUser\b[\w.?!]*\b(?:IsAuthenticated|IsAdmin|Role)\b|[\w.?!]*\b(?:Role|IsAdmin)\b|[\w.?!]*\bCurrentUser\b)/,
     guest: null,
     raw: /\bHeaders?\b|\bCookies\b|\bapi_?key\b|\btoken\b/i,
@@ -88,7 +88,7 @@ const WORDS: Record<FlowLang, Words> = {
   },
   python: {
     enforce: /\b(?:jwt\.decode|verify_jwt_in_request|require_user|require_login|requires_auth|require_admin|requires_admin|require_api_key|verify_api_key|\w*Webhook\.construct_event|stripe\.\w*construct_event|construct_event)\s*\(/,
-    read: /\b(?:get_current_user|get_current_active_user|current_active_user|get_user|authenticate|get_jwt_identity|get_jwt|decode\w*|jwt\.decode|compare_digest|verify_\w+|validate_\w+|check_\w*(?:auth|key|token|session)\w*|has_role|has_perm\w*|has_permission\w*|\w*(?:current_user|user_from|session_user|get_session|load_session)\w*)\s*\(/,
+    read: /\b(?:get_current_user|get_current_active_user|current_active_user|get_user(?=\s*\(\s*request\b)|authenticate|get_jwt_identity|get_jwt|decode\w*|jwt\.decode|compare_digest|(?:verify|validate|check)_\w*(?:auth|key|token|session|signature|webhook|jwt|credential|header)\w*|has_role|has_perm\w*|has_permission\w*|\w*(?:current_user|user_from|session_user|load_session)\w*)\s*\(/,
     self: /^(?:[\w.]*(?:request\.user|current_user|g\.user|user)\.(?:is_authenticated|is_staff|is_superuser|is_admin|is_active|role\b|has_\w+)|g\.user\b|session\s*(?:\[|\.get\s*\()|[\w.]*\brole\b|[\w.]*\bis_admin\b|request\.auth\b)/,
     guest: /\bis_anonymous\b/,
     raw: /\brequest\.(?:headers|cookies|META)\b|\b(?:token|credentials?|authorization|api_?key|x_api_key|bearer|jwt|sid|session_id|cookie)\b/i,
@@ -97,7 +97,7 @@ const WORDS: Record<FlowLang, Words> = {
   },
   ruby: {
     enforce: /(?<![:\w.])(?:authenticate_[a-z]\w{0,40}!|authenticate!|authenticate_or_request_with_http_\w+|doorkeeper_authorize!|require_\w{1,40}!|ensure_\w{1,40}!|authorize_\w{1,40}!|verify_\w{1,40}!|check_\w{1,40}!)(?![\w:])|\bWebhook\.construct_event\b|\bconstruct_event\b/,
-    read: /(?<![:\w])(?:current_[a-z]\w{0,30}|user_signed_in\?|signed_in\?|logged_in\?|authenticated\?|secure_compare|valid_signature\?|verify_\w{1,40}|valid_\w{0,30}(?:token|key|session)\w{0,10}\?|authenticate_\w{1,40}|find_signed\w*|resume_session|find_session_by_\w+|has_role\?|admin\?|warden)(?![\w:])/,
+    read: /(?<![:\w])(?:current_[a-z]\w{0,30}|user_signed_in\?|signed_in\?|logged_in\?|authenticated\?|secure_compare|valid_signature\?|verify_\w{0,30}(?:token|signature|key|session|webhook|auth)\w{0,10}|valid_\w{0,30}(?:token|key|session)\w{0,10}\?|authenticate_\w{1,40}|find_signed\w*|resume_session|find_session_by_\w+|has_role\?|admin\?|warden)(?![\w:])/,
     self: /^(?:@?current_[a-z]\w*|Current\.(?:user|session|\w+)|session\s*\[|@(?:user|session|current\w*|account|member)\b|[\w.@&]*\b(?:admin\?|is_admin|superuser\?|staff\?|role|is_moderator\??|moderator\?))/,
     guest: null,
     raw: /\brequest\.(?:headers|env|authorization)\b|\bcookies\b|\bparams\s*\[\s*:?["']?\w*(?:token|key)/i,
@@ -142,8 +142,9 @@ function brackets(m: string): Int32Array | null {
 
 class BraceReader {
   n = 0;
+  private readonly semi: boolean;
   readonly m: string; readonly lang: FlowLang; readonly pair: Int32Array;
-  constructor(m: string, lang: FlowLang, pair: Int32Array) { this.m = m; this.lang = lang; this.pair = pair; }
+  constructor(m: string, lang: FlowLang, pair: Int32Array) { this.m = m; this.lang = lang; this.pair = pair; this.semi = lang === "csharp" || (lang === "jvm" && /;[ \t]*(?:\n|$)/.test(m)); }
   private count(depth: number) { if (++this.n > MAX_NODES || depth > MAX_DEPTH) throw new Bail(); }
   private ws(i: number, end: number): number { while (i < end && /[\s;]/.test(this.m[i]!)) i++; return i; }
   private word(i: number): string { const r = /[A-Za-z_]\w*/y; r.lastIndex = i; return r.exec(this.m)?.[0] ?? ""; }
@@ -270,11 +271,10 @@ class BraceReader {
       if (open.length === 0) {
         if (c === ";") break;
         if (c === "\n" && this.lang !== "php" && k > i) {
-          if (/[=,+&|?:(.<]$/.test(m.slice(prevAt, prevAt + 1)) && !/\+\+$/.test(m.slice(Math.max(i, prevAt - 1), prevAt + 1)) || /\b(?:return|await|new)$/.test("") ) continue;
+          if (/[=,+&|?:(.<]$/.test(m.slice(prevAt, prevAt + 1)) && !/\+\+$/.test(m.slice(Math.max(i, prevAt - 1), prevAt + 1))) continue;
           const nx = this.sp(k);
           if (nx < end && /^(?:[.?:|&+=)]|\?\?|&&)/.test(m.slice(nx, nx + 2)) && this.lang !== "go") continue;
-          if ((this.lang === "csharp" || (this.lang === "jvm" && m.slice(i, k).trimEnd().endsWith(")") === false)) && !/[};)]$/.test(m[prevAt]!)) continue;
-          if (this.lang === "csharp") continue; // a C# statement always ends with ";"
+          if (this.semi) continue; // C# and Java end a statement with ";", never with the line
           break;
         }
       }
@@ -470,7 +470,7 @@ class Walk {
     const root = /^[$@]?[A-Za-z_$][\w$]*/.exec(t)?.[0] ?? "";
     if (this.w.guest?.test(t)) return "neg";
     if (this.negs.has(root) && /^[$@]?[\w$]+(?:\??\.\w+)*$/.test(t)) return "neg";
-    if (this.ids.has(root)) return "id";
+    if (this.ids.has(root)) return /\.(?:response|error|err|denied|failure|redirect)$/.test(t) ? "neg" : "id"; // `access.response`: the refusal a helper made
     if (this.w.self.test(c)) return "id";
     if (this.named(t)) return this.lang === "jvm" && /SecurityContextHolder/.test(t) && /isAuthenticated/.test(t) ? null : "id";
     if (this.raws.has(root) || (this.w.raw.test(c) && !/[=<>]/.test(t.replace(/->|=>/g, "")))) {
@@ -545,7 +545,7 @@ class Walk {
       if (c === ")" || c === "]" || c === "}") { d--; continue; }
       if (d !== 0) continue;
       const op = /^(?:===|!==|==|!=|<=|>=|is\s+not\b|is\b(?!\w)|instanceof\b|<(?![\w<])|>(?![\w>=]))/.exec(this.m.slice(k, k + 12))?.[0];
-      if (!op || (/^i/.test(op) && /[\w$]/.test(this.m[k - 1] ?? " ")) || (op === ">" && (this.m[k - 1] === "-" || this.m[k - 1] === "=")) || (op === "is" && this.lang !== "python" && this.lang !== "csharp" && this.lang !== "jvm")) continue;
+      if (!op || (/^i/.test(op) && /[\w$]/.test(this.m[k - 1] ?? " ")) || (/^[<>]$/.test(op) && !/\s/.test(this.m[k - 1] ?? "")) || (op === "is" && this.lang !== "python" && this.lang !== "csharp" && this.lang !== "jvm")) continue;
       const l = { start, end: k }, r = { start: k + op.length, end };
       const lt = this.text(l).trim().replace(/^typeof\s+/, ""), rt = this.text(r).trim();
       const typeofL = /^typeof\b/.test(this.text(l).trim());

@@ -151,6 +151,7 @@ const drf = (base: string, own: string, extra = "") => ({
   okD("2", "the mixin first", "LoginRequiredMixin, View", "    page = 1\n");
   okD("2", "dispatch that goes on to the mixin", "LoginRequiredMixin, View", "    def dispatch(self, request, *args, **kwargs):\n        return super().dispatch(request, *args, **kwargs)\n");
   const none = "request_id: str = ''";
+  bad("more", "a well-known name on code that lets strangers in", "def current_active_user(request: Request):\n    return request.cookies.get('sid')\n", undefined as never, "who=Depends(current_active_user)");
   bad("more", "bearer without auto_error", "bearer = HTTPBearer(auto_error=False)\n", undefined as never, "cred=Depends(bearer)");
   bad("more", "password bearer without auto_error", "scheme = OAuth2PasswordBearer(tokenUrl='t', auto_error=False)\n", undefined as never, "cred=Depends(scheme)");
   bad("more", "not awaited and not looked at", "", "    get_current_user(request)\n    db.execute(\"delete from items\")\n    return {}", none);
@@ -221,9 +222,13 @@ const grpc = (embed: string, req = "WipeRequest") => ({
   bad("more", "handler: checked after the write", u, "return mux", "db.Exec(\"delete from items\")\n\tuser, ok := r.Context().Value(\"user\").(string)\n\tif !ok || user == \"\" { http.Error(w, \"no\", 401); return }");
   bad("more", "handler: refuses only some signed-in users", u, "return mux", "user, _ := r.Context().Value(\"user\").(*User)\n\tif user != nil && user.Banned { http.Error(w, \"no\", 403); return }\n\tdb.Exec(\"delete from items\")");
   ok("more", "handler: refuses and returns", u, "return mux", "user, ok := r.Context().Value(\"user\").(string)\n\tif !ok || user == \"\" { http.Error(w, \"no\", 401); return }\n\tdb.Exec(\"delete from items\")");
+  bad("more", "handler: refuses when the check found NO error", u, "return mux", "err := requireLogin(r)\n\tif err == nil { http.Error(w, \"no\", 401); return }\n\tdb.Exec(\"delete from items\")");
+  bad("more", "handler: looks up someone, not the caller", u, "return mux", "me, _ := currentUser(r)\n\tuser, err := store.GetUser(ctx, r.FormValue(\"id\"))\n\tif err != nil { http.Error(w, \"no\", 404); return }\n\tif me != nil && me.Banned { http.Error(w, \"no\", 403); return }\n\tdb.Exec(\"delete from items\", user.ID)");
+  bad("more", "handler: a form check that sounds like a user check", u, "return mux", "me, _ := currentUser(r)\n\tif err := ValidateUsername(r.FormValue(\"n\")); err != nil { http.Error(w, \"no\", 400); return }\n\tif me != nil && me.Banned { http.Error(w, \"no\", 403); return }\n\tdb.Exec(\"delete from items\")");
   badG("more", "gin: 401 without Abort", "if c.GetHeader(\"X-Sid\") == \"\" { c.JSON(401, nil); return }\n\tc.Next()");
   badG("more", "gin: Abort only in production", "if gin.Mode() == gin.ReleaseMode && c.GetHeader(\"X-Sid\") == \"\" { c.AbortWithStatus(401); return }\n\tc.Next()");
   badG("more", "gin: Use below an if", "if !known(c.GetHeader(\"X-Sid\")) { c.AbortWithStatus(401); return }\n\tc.Next()", "if os.Getenv(\"LOCKED\") != \"\" { r.Use(requireAuth) }");
+  badG("more", "gin: a helper that never aborts", "stop(c)\n\tc.Next()\n}\nfunc stop(c *gin.Context) {\n\tif !known(c.GetHeader(\"X-Sid\")) { c.JSON(401, nil) }");
   okG("more", "gin: Abort for every stranger", "if !known(c.GetHeader(\"X-Sid\")) { c.AbortWithStatus(401); return }\n\tc.Next()");
 }
 
@@ -297,6 +302,15 @@ const spring = (body: string, anno = "", rules = "", args = "HttpServletRequest 
   ok("more", "every request needs sign-in", D, "", "return http.authorizeHttpRequests(a -> a.anyRequest().authenticated()).build();");
 }
 
+const ktor = (body: string) => ({ lang: "java" as const, files: { "build.gradle.kts": 'dependencies {\n  implementation("io.ktor:ktor-server-core:3.0.0")\n}\n', "src/main/kotlin/App.kt": `package shop\nimport io.ktor.server.application.*\nimport io.ktor.server.routing.*\nfun Application.module() {\n  routing {\n    post("/wipe") {\n      ${body}\n    }\n  }\n}\n` }, route: "POST /wipe" });
+{
+  const bad = list(ktor, UNSAFE), ok = list(ktor, SAFE), D = "transaction { Items.deleteAll() }\n      call.respondText(\"ok\")", NO = "return@post call.respond(HttpStatusCode.Unauthorized)";
+  ok("more", "Kotlin: refuses first", `val principal = call.principal<UserPrincipal>()\n      if (principal == null) ${NO}\n      ${D}`);
+  ok("more", "Kotlin: or return", `val principal = call.principal<UserPrincipal>() ?: ${NO}\n      ${D}`);
+  bad("more", "Kotlin: answers and goes on", `val principal = call.principal<UserPrincipal>()\n      if (principal == null) call.respond(HttpStatusCode.Unauthorized)\n      ${D}`);
+  bad("more", "Kotlin: after the write", `${D}\n      val principal = call.principal<UserPrincipal>()\n      if (principal == null) ${NO}`);
+}
+
 /* ------------------------------------------------ Ruby ------------------------------------------------ */
 
 const rails = (gate: string, filter = "before_action :require_login", action = "", app = "") => ({
@@ -323,6 +337,7 @@ const rails = (gate: string, filter = "before_action :require_login", action = "
   bad("more", "after_action", G, "after_action :require_login");
   bad("more", "filter with a condition", G, "before_action :require_login, if: :locked?");
   bad("more", "taken off again", G, "skip_before_action :require_login", "", "  before_action :require_login\n");
+  bad("more", "action: asks a filter that only writes the refusal", G, "", "    require_login\n    Item.delete_all");
   bad("more", "action: after the write", G, "", "    Item.delete_all\n    head :unauthorized unless current_user");
   bad("more", "action: refuses and goes on", G, "", "    head :unauthorized unless current_user\n    Item.delete_all");
   bad("more", "action: only for one method", G, "", "    if request.delete?\n      return head(:unauthorized) unless current_user\n    end\n    Item.delete_all");
