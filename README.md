@@ -1,7 +1,7 @@
-<h1 align="center">XWatch: one command finds the weak spots in your app and writes the fix</h1>
+<h1 align="center">XWatch: open-source security for everything you ship</h1>
 
 <p align="center">
-  Run <code>xwatch check</code>: each weak spot it finds comes with its route, its file and line and the steps to fix it.<br>
+  One command finds the weak spots in your app and writes the fix, with the file and line of each one.<br>
   Checked against 19 frameworks in 9 languages. No setup, no config file, no AI key.<br>
   Free and open source. Runs on your laptop, in CI or inside your coding agent.
 </p>
@@ -79,7 +79,7 @@ XWatch: checking your app (no attacks are run)
 <td width="50%" valign="top"><img src="docs/assets/icon-stack.svg" width="36" height="36" alt=""><br><b>Your stack, checked</b><br>JavaScript / TypeScript, Python, Go, Java, Kotlin, PHP, Ruby, Rust and C#. Each of the 19 frameworks has a test app in this repository with four planted holes and a safe twin: <a href="docs/COVERAGE.md">see the table</a>.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/assets/icon-states.svg" width="36" height="36" alt=""><br><b>Honest labels, no false alarm</b><br>Four states: Confirmed, Suspected, No issue and Not assessed. Only what a test reproduced is called Confirmed. A route XWatch could not read is listed as Not assessed, never passed as clean.</td>
+<td width="50%" valign="top"><img src="docs/assets/icon-states.svg" width="36" height="36" alt=""><br><b>Honest labels</b><br>Four states: Confirmed, Suspected, No issue and Not assessed. Only what a test reproduced is called Confirmed. A route XWatch could not read is listed as Not assessed, never passed as clean.</td>
 <td width="50%" valign="top"><img src="docs/assets/icon-lock.svg" width="36" height="36" alt=""><br><b>Private by default</b><br>Nothing leaves your machine until you say yes once. Then only a coded summary goes out: no code, no file names, no route names. <code>xwatch check --show-payload</code> prints exactly what would be sent.</td>
 </tr>
 <tr>
