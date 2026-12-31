@@ -1,3 +1,12 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/banner-phone-dark.svg">
+    <source media="(max-width: 600px)" srcset="docs/assets/banner-phone-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+    <img src="docs/assets/banner-light.svg" width="880" alt="Everything you ship drawn as one system: code, routes, cloud files, containers and pipelines. A sheet of light named xwatch check passes over all of it. One route lights up red: no sign-in check, vuln/app.js line 9. Then the fix is written and it turns green.">
+  </picture>
+</p>
+
 <h1 align="center">XWatch: open-source security for everything you ship</h1>
 
 <p align="center">
