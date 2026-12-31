@@ -27,7 +27,8 @@ export function readCargo(files: RepoFile[]): Crates {
     if (!/(^|\/)Cargo\.toml$/.test(f.path)) continue;
     let mode: "none" | "deps" | "one" = "none";
     let one = "";
-    for (const l of f.text.split("\n").slice(0, 5000)) {
+    // a CRLF checkout leaves "\r" at the end of every line, which `$` in KEY never matches
+    for (const l of f.text.split(/\r?\n/).slice(0, 5000)) {
       const line = l.replace(/\s#.*$/, "");
       const t = /^\s*\[\[?\s*([^\]]{1,300}?)\s*\]\]?\s*$/.exec(line);
       if (t) {

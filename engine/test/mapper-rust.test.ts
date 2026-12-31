@@ -184,6 +184,18 @@ test("rust mapper: dependency tags only (never crate names or versions); app fac
   for (const t of new Set(Object.values(RS_DEP_TAGS))) assert.ok((WIRE_DEPS as readonly string[]).includes(t) || (DEPS as readonly string[]).includes(t), `tag ${t} is on no list`);
 });
 
+test("rust mapper: a CRLF Cargo.toml reads the same as an LF one", () => {
+  const manifest = ["[package]", 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'axum = "0.7"', 'jsonwebtoken = "9"',
+    'sqlx = { version = "0.8", features = ["runtime-tokio", "postgres"] }', 'async-stripe = { version = "0.30", package = "async-stripe" }', ""].join("\n");
+  const read = (text: string) => mapFiles([{ path: "Cargo.toml", text }, { path: "src/main.rs", text: "fn main() {}\n" }]);
+  const lf = read(manifest);
+  const crlf = read(manifest.replace(/\n/g, "\r\n"));
+  assert.deepEqual(crlf.summary, lf.summary);
+  assert.deepEqual(crlf.coverage, lf.coverage);
+  assert.deepEqual([...lf.summary.deps].sort(), ["jsonwebtoken", "pg", "stripe"]);
+  assert.equal(lf.summary.app.dataStore, "postgres");
+});
+
 test("rust mapper canary: planted secrets, names, comments and identifiers never reach the summary or the payload", async () => {
   const planted = ["sk-" + "live" + "Zq7xP2mN8vB4cL1kJ9hG6fD3", "AKIA" + "QZ7X2M8V4B6N1K9J", "acme-corp-internal", "zebracanary", "wombat-canary", "quokka_canary_handler", "CANARY_COMMENT_ZQX"];
   const dir = repoFrom("rs-canary", null, (d) => {
