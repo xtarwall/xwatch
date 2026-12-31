@@ -67,6 +67,8 @@ interface ImportInfo {
   mods: Map<string, string>;
   /** every module named (for touch hints). */
   all: string[];
+  /** modules imported whole (`from m import *`). */
+  stars: string[];
 }
 interface PyFile { path: string; src: PySource; defs: PyDef[]; imports: ImportInfo; assigns?: Map<string, number> }
 
@@ -116,9 +118,10 @@ function indexFile(f: RepoFile): PyFile {
     for (let guard = 0; guard < 50; guard++) { const dd = decByNext.get(p); if (!dd) break; decorators.unshift(dd); p = dd.start; }
     defs.push({ kind: d[3] as "def" | "class", name: d[4], indent, at, line: lineOf(src, at), paren, body, decorators });
   }
-  const imports: ImportInfo = { from: new Map(), mods: new Map(), all: [] };
+  const imports: ImportInfo = { from: new Map(), mods: new Map(), all: [], stars: [] };
   for (const im of m.matchAll(/^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n]*)/gm)) {
     imports.all.push(im[1]);
+    if (/^\(?\s*\*/.test(im[2])) { imports.stars.push(im[1]); continue; }
     for (const part of im[2].replace(/[()\\]/g, " ").split(",")) {
       const x = /^\s*(\w+)(?:\s+as\s+(\w+))?\s*$/.exec(part);
       if (x) imports.from.set(x[2] ?? x[1], { mod: im[1], name: x[1] });
@@ -170,6 +173,10 @@ function literalList(pf: PyFile, v: Span): string[] | null {
   return out;
 }
 
+interface Lineage { classes: { pf: PyFile; d: PyDef }[]; bases: string; open: boolean }
+/** packages whose base classes never check sign-in unless their name says so (the name stays in the text we read). */
+const KNOWN_BASE_MODS = /^(django|rest_framework|fastapi|starlette|flask|pydantic|typing|typing_extensions|abc|enum|collections)(\.|$)/;
+
 /* ------------------------------------------------------------------ module resolution ------------------------------------------------------------------ */
 
 class Repo {
@@ -207,8 +214,77 @@ class Repo {
     }
     return null;
   }
-  /** a name used in `pf` -> (file, name) where it is defined: same file, `from m import name`, or `mod.name`. */
+  /** a name used in `pf` -> (file, name) where it is defined: same file, `from m import name`, or `mod.name`, through
+   *  packages that only pass it on (`from .base import *`, `from .base import Name` in an `__init__.py`). */
   symbol(pf: PyFile, expr: string): { file: string; name: string } | null {
+    const s = this.symbolHere(pf, expr);
+    return s ? this.passedOn(s.file, s.name, 0) ?? s : null;
+  }
+  private passMemo = new Map<string, { file: string; name: string } | null>();
+  private passedOn(file: string, name: string, depth: number): { file: string; name: string } | null {
+    if (this.def(file, name) || this.assignment(file, name) !== null) return { file, name };
+    const key = `${file}#${name}`;
+    if (this.passMemo.has(key)) return this.passMemo.get(key)!;
+    this.passMemo.set(key, null); // a cycle ends here
+    const pf = this.files.get(file);
+    let out: { file: string; name: string } | null = null;
+    if (pf && depth < 6) {
+      const imp = pf.imports.from.get(name);
+      const f = imp ? this.resolve(file, imp.mod) : null;
+      if (imp && f) out = this.passedOn(f, imp.name, depth + 1);
+      for (const m of out || imp ? [] : pf.imports.stars.slice(0, 40)) { const g = this.resolve(file, m); if (g) out = this.passedOn(g, name, depth + 1); if (out) break; }
+    }
+    this.passMemo.set(key, out);
+    return out;
+  }
+  /** a module-level name set once to a plain string (`prefix = ""`): its value; null when it is anything else. */
+  constant(pf: PyFile, name: string): string | null {
+    const sym = this.symbol(pf, name);
+    const f = sym ? this.files.get(sym.file) : undefined;
+    const at = sym && f ? this.assignment(sym.file, sym.name) : null;
+    if (!sym || !f || at === null) return null;
+    if ([...f.src.masked.matchAll(/^(\w+)[ \t]*(?::[^=\n]{0,200})?=(?!=)/gm)].filter((m) => m[1] === sym.name).length !== 1) return null;
+    const nl = f.src.masked.indexOf("\n", at);
+    return argLiteral(f, { start: at, end: nl < 0 ? f.src.masked.length : nl });
+  }
+  /** a module-level `name = [ ... ]` of this file. */
+  listAt(pf: PyFile, name: string): boolean {
+    const at = this.assignment(pf.path, name);
+    return at !== null && /^\s*\[/.test(pf.src.masked.slice(at, at + 200));
+  }
+  private lineMemo = new Map<string, Lineage>();
+  /** a class and the repo classes it inherits from, nearest first (the class, then each base depth-first); `open` = a base
+   *  the repo does not hold and no framework we know ships, which may check sign-in where we cannot see it. */
+  lineage(pf: PyFile, cls: PyDef): Lineage {
+    const key = `${pf.path}#${cls.at}`;
+    const hit = this.lineMemo.get(key);
+    if (hit) return hit;
+    const out: Lineage = { classes: [], bases: "", open: false };
+    const seen = new Set<string>();
+    const add = (p: PyFile, c: PyDef, depth: number) => {
+      const k = `${p.path}#${c.at}`;
+      if (seen.has(k)) return;
+      if (depth > 8 || out.classes.length >= 24) { out.open = true; return; }
+      seen.add(k);
+      out.classes.push({ pf: p, d: c });
+      if (!c.paren) return;
+      out.bases += p.src.masked.slice(c.paren.start, c.paren.end) + "\n";
+      for (const b of positional(p, pySplitArgs(p.src, c.paren.start) ?? [])) {
+        const name = p.src.masked.slice(b.start, b.end).trim().replace(/\[[\s\S]*$/, "");
+        const sym = /^[\w.]+$/.test(name) ? this.symbol(p, name) : null;
+        const f = sym ? this.files.get(sym.file) : undefined;
+        const d = sym && f ? this.def(sym.file, sym.name, "class") : null;
+        if (d && f) { add(f, d, depth + 1); continue; }
+        const head = name.split(".")[0];
+        const mod = p.imports.from.get(head)?.mod ?? p.imports.mods.get(head) ?? "";
+        if (!KNOWN_BASE_MODS.test(mod) && !/^(object|Exception|ABC|Generic|Protocol)$/.test(name)) out.open = true;
+      }
+    };
+    add(pf, cls, 0);
+    this.lineMemo.set(key, out);
+    return out;
+  }
+  private symbolHere(pf: PyFile, expr: string): { file: string; name: string } | null {
     const parts = expr.trim().split(".");
     if (parts.length === 1) {
       const n = parts[0];
@@ -334,6 +410,21 @@ class Repo {
     this.depMemo.set(key, kind);
     return kind;
   }
+  /** A dependency that refuses a caller with no valid credential: it reads a token, cookie, header or session, answers 401
+   *  (written here, or an exception object this file built with 401), and never comes back empty-handed. */
+  private refuses(f: PyFile, d: PyDef, sig: string, body: string): boolean {
+    if (!/\b(token|credentials?|authorization|jwt)\b|\brequest\.(cookies|headers|session)\b/i.test(sig + "\n" + body)) return false;
+    if (/^[ \t]*return[ \t]*(None|False|""|'')?[ \t]*$/m.test(body) || /\byield\b/.test(body)) return false;
+    const code = f.src.code.slice(d.body.start, d.body.end);
+    const is401 = (x: string) => /\b(401|HTTP_401_UNAUTHORIZED|UNAUTHORIZED)\b/.test(x);
+    for (const m of body.matchAll(/^[ \t]*raise[ \t]+([\w.]+)/gm)) {
+      const nl = code.indexOf("\n\n", m.index!);
+      if (is401(code.slice(m.index!, Math.min(nl < 0 ? code.length : nl, m.index! + 300)))) return true;
+      const at = /^\w+$/.test(m[1]) ? this.assignment(f.path, m[1]) : null;
+      if (at !== null && is401(f.src.code.slice(at, at + 200))) return true;
+    }
+    return false;
+  }
   private resolveDepUncached(file: string, name: string, depth: number): DepKind {
     const f = this.files.get(file)!;
     const at = this.assignment(file, name);
@@ -352,6 +443,7 @@ class Repo {
     if (nested.some((x) => x.kind === "session")) return "session";
     if (nested.some((x) => x.kind === "api_key")) return "api_key";
     const body = f.src.masked.slice(d.body.start, d.body.end);
+    if (this.refuses(f, d, sigM, body)) return "session";
     const plain = nested.every((x) => x.kind === "clear")
       && !/\b(request|Request|HTTPConnection|WebSocket|Header|Cookie|token|Token|credentials|authorization|Authorization|user|User)\b/.test(sigM.replace(/\b(Depends|Security)\s*\([^()]*\)/g, ""))
       && !/\braise\b|\babort\s*\(/.test(body) && !DEP_AUTHISH.test(body);
@@ -488,19 +580,98 @@ interface Holder { key: string; file: string; name: string; kind: string; prefix
 interface Mount { prefix: string | null; wrap: Wrap }
 interface Include { parent: string | null; child: string | null; prefix: string | null | undefined; wrap: Wrap; replaces: boolean }
 
+const ROUTER_CLASS = /^(FastAPI|APIRouter|Flask|Blueprint)$/;
+interface RouterClass { kind: string; wrap: Wrap; prefix: (given: string | null, has: boolean) => string | null }
+/** The repo's own router class (`class AdminRouter(APIRouter)`): what its constructor passes on to the framework's, so a
+ *  sign-in dependency or a prefix set there counts for every route of every such router. */
+function routerClass(repo: Repo, pf: PyFile, expr: string): RouterClass | null {
+  const name = expr.split(".").pop()!;
+  if (!/^[A-Z]/.test(name)) return null;
+  const sym = repo.symbol(pf, expr);
+  const f = sym ? repo.files.get(sym.file) : undefined;
+  const cls = sym && f ? repo.def(sym.file, sym.name, "class") : null;
+  if (!cls || !f) return null;
+  const lin = repo.lineage(f, cls);
+  const kind = /\b(FastAPI|APIRouter|Flask|Blueprint)\b/.exec(lin.bases)?.[1];
+  if (!kind) return null;
+  let wrap = EMPTY;
+  let prefix: RouterClass["prefix"] = (given) => given;
+  const pkey = kind === "Blueprint" ? "url_prefix" : "prefix";
+  for (const c of lin.classes) {
+    const init = childrenOf(c.pf, c.d).find((k) => k.name === "__init__");
+    if (!init) continue;
+    const m = /\bsuper\s*\(\s*\)\s*\.\s*__init__\s*\(/.exec(c.pf.src.masked.slice(init.body.start, init.body.end));
+    if (!m) { wrap = addWrap(wrap, { ...EMPTY, weak: "auth" }); prefix = () => null; break; }
+    const args = pySplitArgs(c.pf.src, init.body.start + m.index! + m[0].length - 1) ?? [];
+    const dk = kwarg(c.pf, args, "dependencies");
+    if (dk) wrap = addWrap(wrap, depWrap(repo, c.pf, dk));
+    const pk = kwarg(c.pf, args, pkey);
+    if (pk) {
+      const lit = argLiteral(c.pf, pk);
+      const passes = c.pf.src.masked.slice(pk.start, pk.end).trim() === pkey;
+      const dflt = init.paren ? new RegExp(`\\b${pkey}\\s*(?::[^=,()]{0,80})?=\\s*(["'])([^"'\\n]{0,200})\\1`).exec(c.pf.src.code.slice(init.paren.start, init.paren.end))?.[2] : undefined;
+      const before = prefix;
+      prefix = lit !== null ? () => lit : passes ? (given, has) => (has ? before(given, has) : dflt ?? null) : () => null;
+    }
+  }
+  return { kind, wrap, prefix };
+}
+
+/** The sign-in a class-based view gives its methods: `@controller(router) class Items(UserController)`, where the class or
+ *  a class it inherits from has `user: User = Depends(get_current_user)`. The nearest class that sets a name wins, as in
+ *  Python. Only a class handed to a decorator together with its router is read this way; any other class around a route
+ *  method may hold a check we do not follow, so it can only block a "none". */
+function classWrap(repo: Repo, pf: PyFile, d: PyDef, isHolder: (expr: string) => boolean): Wrap {
+  let cls: PyDef | null = null;
+  for (const c of pf.defs) if (c.kind === "class" && c.at < d.at && d.at < c.body.end && c.indent < d.indent && (!cls || c.at > cls.at)) cls = c;
+  if (!cls) return EMPTY;
+  const lin = repo.lineage(pf, cls);
+  const bound = cls.decorators.some((x) => { const m = /^@\s*[\w.]+\s*\(\s*([\w.]+)\s*[,)]/.exec(pf.src.masked.slice(x.start, x.end)); return !!m && isHolder(m[1]); });
+  let wrap: Wrap = lin.open ? { ...EMPTY, weak: "auth" } : EMPTY;
+  const seen = new Set<string>();
+  for (const c of lin.classes) {
+    const kids = childrenOf(c.pf, c.d);
+    const init = kids.find((k) => k.name === "__init__");
+    if (init?.paren && !seen.has("__init__")) { seen.add("__init__"); wrap = addWrap(wrap, depWrap(repo, c.pf, init.paren)); }
+    const m = c.pf.src.masked;
+    const ind = /\n([ \t]+)\S/.exec(m.slice(c.d.body.start, c.d.body.end));
+    if (!ind) continue;
+    for (const a of m.slice(c.d.body.start, c.d.body.end).matchAll(/^([ \t]+)(\w+)[ \t]*(?=[:=])[^\n]*/gm)) {
+      if (a[1] !== ind[1] || seen.has(a[2]) || /^(def|class|async|if|for|with|try|else|return)$/.test(a[2])) continue;
+      seen.add(a[2]);
+      const start = c.d.body.start + a.index! + a[1].length;
+      let end = c.d.body.start + a.index! + a[0].length;
+      const p = m.indexOf("(", start);
+      if (p >= 0 && p < end) { const e = pyMatchClose(c.pf.src, p); if (e > end) end = Math.min(e, start + 1000); }
+      const line = m.slice(start, end);
+      if (/\b(Depends|Security)\s*\(|:\s*[A-Z]\w*\s*$/.test(line)) {
+        const w = depWrap(repo, c.pf, { start, end });
+        // `user: Annotated[User, Depends(x)]` through an alias is only seen as a signature
+        const alias = repo.depsIn(c.pf, `(${line.trim()})`).map((x) => x.kind);
+        wrap = addWrap(wrap, w.deps.length || alias.length ? { ...w, deps: w.deps.length ? w.deps : alias } : EMPTY);
+      }
+    }
+  }
+  return bound ? wrap : { ...EMPTY, weak: wrap.masked.trim() || wrap.weak.trim() || wrap.deps.length ? "auth" : "" };
+}
+
 function mapAppRouters(repo: Repo, cover: Cover, emit: Emit, defText: DefText, decText: DefText): void {
   const holders = new Map<string, Holder>();
   for (const pf of repo.files.values()) {
-    for (const m of pf.src.masked.matchAll(/^[ \t]*(\w+)[ \t]*(?::[ \t]*\w+[ \t]*)?=[ \t]*(?:[\w]+\.)?(FastAPI|APIRouter|Flask|Blueprint)[ \t]*\(/gm)) {
+    for (const m of pf.src.masked.matchAll(/^[ \t]*(\w+)[ \t]*(?::[ \t]*\w+[ \t]*)?=[ \t]*((?:[\w]+\.)?([A-Za-z]\w*))[ \t]*\(/gm)) {
+      const own = ROUTER_CLASS.test(m[3]) ? null : routerClass(repo, pf, m[2]);
+      if (!own && !ROUTER_CLASS.test(m[3])) continue;
       const open = m.index! + m[0].length - 1;
       const args = pySplitArgs(pf.src, open) ?? [];
-      const kind = m[2];
+      const kind = own?.kind ?? m[3];
       let prefix: string | null = "";
       const pk = kwarg(pf, args, kind === "Blueprint" ? "url_prefix" : "prefix");
-      if (pk) prefix = argLiteral(pf, pk);
+      if (pk) prefix = routeText(repo, pf, pk);
+      if (own) prefix = positional(pf, args).length ? null : own.prefix(prefix, !!pk);
       const dk = kwarg(pf, args, "dependencies");
       const key = `${pf.path}#${m[1]}`;
-      holders.set(key, { key, file: pf.path, name: m[1], kind, prefix, wrap: dk ? depWrap(repo, pf, dk) : EMPTY });
+      const wrap = dk ? depWrap(repo, pf, dk) : EMPTY;
+      holders.set(key, { key, file: pf.path, name: m[1], kind, prefix, wrap: own ? addWrap(own.wrap, wrap) : wrap });
     }
   }
   const holderOf = (pf: PyFile, expr: string): Holder | null => {
@@ -536,7 +707,7 @@ function mapAppRouters(repo: Repo, cover: Cover, emit: Emit, defText: DefText, d
       const child = holderOf(pf, pf.src.masked.slice(pos[0].start, pos[0].end).trim());
       const pk = kwarg(pf, args, m[2] === "include_router" ? "prefix" : "url_prefix");
       const dk = kwarg(pf, args, "dependencies");
-      includes.push({ parent: parent?.key ?? null, child: child?.key ?? null, prefix: pk ? argLiteral(pf, pk) : undefined, wrap: dk ? depWrap(repo, pf, dk) : EMPTY, replaces: m[2] === "register_blueprint" });
+      includes.push({ parent: parent?.key ?? null, child: child?.key ?? null, prefix: pk ? routeText(repo, pf, pk) : undefined, wrap: dk ? depWrap(repo, pf, dk) : EMPTY, replaces: m[2] === "register_blueprint" });
     }
   }
   // where a router is mounted: memoised per router, a router already being expanded (include cycle, self-include) is
@@ -599,10 +770,10 @@ function mapAppRouters(repo: Repo, cover: Cover, emit: Emit, defText: DefText, d
         }
         const pos = positional(pf, args);
         const pathArg = pos[0] ?? kwarg(pf, args, "path") ?? kwarg(pf, args, "rule");
-        const path = pathArg ? argLiteral(pf, pathArg) : null;
+        const path = pathArg ? routeText(repo, pf, pathArg) : null;
         if (path === null) { cover(pf.path, line, "dynamic_path"); continue; }
         const handler = defText(pf, d);
-        const wrap0 = decText(pf, d);
+        const wrap0 = addWrap(decText(pf, d), classWrap(repo, pf, d, (e) => !!holderOf(pf, e)));
         for (const mnt of mounts(holder.key)) {
           if (mnt.prefix === null) { cover(pf.path, line, "mount_unresolved"); continue; }
           for (const meth of new Set(methods)) {
@@ -663,9 +834,9 @@ function classLevel(pf: PyFile, cls: PyDef, children: PyDef[]): Wrap {
 /** L4: class-level data scoping counts for a handler only through `get_queryset` / `get_object`, and only when the
  *  handler is the framework's (body not read) or calls them: `self.request.user` in perform_create says nothing about a
  *  `get` that loads any row by id. */
-function scoping(pf: PyFile, kids: PyDef[], handlerMasked: string | null): string {
+function scoping(kids: Kid[], handlerMasked: string | null): string {
   if (handlerMasked !== null && !/\bget_(queryset|object)\s*\(/.test(handlerMasked)) return "";
-  return kids.filter((k) => k.name === "get_queryset" || k.name === "get_object").map((k) => pf.src.masked.slice(k.at, k.body.end)).join("\n");
+  return kids.filter((k) => k.d.name === "get_queryset" || k.d.name === "get_object").map((k) => k.pf.src.masked.slice(k.d.at, k.d.body.end)).join("\n");
 }
 function isHandler(pf: PyFile, d: PyDef): boolean {
   return !!VERBS[d.name] || VIEWSET_ACTIONS.some(([a]) => a === d.name) || d.decorators.some((x) => /^@\s*action\b/.test(pf.src.masked.slice(x.start, x.end)));
@@ -674,6 +845,58 @@ function childrenOf(pf: PyFile, cls: PyDef): PyDef[] {
   const inner = pf.defs.filter((d) => d.kind === "def" && d.at > cls.at && d.at < cls.body.end && d.indent > cls.indent);
   const min = Math.min(...inner.map((d) => d.indent));
   return inner.filter((d) => d.indent === min);
+}
+
+interface Kid { pf: PyFile; d: PyDef }
+/** A class view read together with the repo classes it inherits from: the nearest method of each name, every class-level
+ *  text (mixins, `permission_classes`, `dispatch`, `test_func`), and the bases of all of them. A class-level setting the
+ *  nearer class sets again is blanked in the farther ones, so `permission_classes = [AllowAny]` on the view wins over a
+ *  base that asks for sign-in, as it does in Django. */
+function classFamily(repo: Repo, vf: PyFile, cls: PyDef): { kids: Kid[]; wrap: Wrap; bases: string } {
+  const lin = repo.lineage(vf, cls);
+  const kids: Kid[] = [];
+  const names = new Set<string>(), set = new Set<string>();
+  let wrap: Wrap = lin.open ? { ...EMPTY, weak: "auth" } : EMPTY;
+  for (const c of lin.classes) {
+    const own = childrenOf(c.pf, c.d);
+    let w = classLevel(c.pf, c.d, own);
+    const blank = (from: number, to: number) => { const x = (t: string) => t.slice(0, from) + t.slice(from, to).replace(/[^\n]/g, " ") + t.slice(to); w = { ...w, code: x(w.code), masked: x(w.masked) }; };
+    const here: string[] = [];
+    for (const a of w.masked.matchAll(/^[ \t]+(permission_classes|authentication_classes|permission_required|raise_exception|queryset|lookup_field)[ \t]*=(?!=)[ \t]*/gm)) {
+      const s0 = a.index!, v = s0 + a[0].length;
+      here.push(a[1]);
+      if (!set.has(a[1])) continue;
+      const o = w.masked[v], close = o === "[" ? "]" : o === "(" ? ")" : "";
+      let e = w.masked.indexOf(close || "\n", v); if (e < 0) e = w.masked.length;
+      blank(s0, e);
+    }
+    for (const n of here) set.add(n);
+    for (const k of own) {
+      if (!names.has(k.name)) { names.add(k.name); kids.push({ pf: c.pf, d: k }); }
+      // a method the nearer class wrote again does not run: a farther `test_func` / `dispatch` / `get_permissions` is not read
+      else if (/^(test_func|dispatch|get_permissions|has_permission|check_permissions|initial)$/.test(k.name)) { const s0 = (k.decorators[0]?.start ?? k.at) - c.d.at; if (s0 >= 0) blank(s0, k.body.end - c.d.at); }
+    }
+    wrap = addWrap(wrap, w);
+  }
+  return { kids, wrap, bases: lin.bases };
+}
+
+/** The route of a `path(...)`: a literal, a module constant (`path(prefix, include(...))`), or an f-string / `+` made only
+ *  of those (`f"{prefix}admin/"`). A constant that the module may change later is read at the value it starts with. */
+function routeText(repo: Repo, pf: PyFile, a: Span): string | null {
+  const lit = argLiteral(pf, a);
+  if (lit !== null) return lit;
+  const code = pf.src.code.slice(a.start, a.end).trim();
+  if (/^[A-Za-z_]\w*$/.test(code)) return repo.constant(pf, code);
+  const f = /^f(["'])([^"'\\]{0,400})\1$/.exec(code);
+  if (f) {
+    let ok = true;
+    const out = f[2].replace(/\{([^{}]*)\}/g, (_x, n: string) => { const v = /^[A-Za-z_]\w*$/.test(n) ? repo.constant(pf, n) : null; if (v === null) ok = false; return v ?? ""; });
+    return ok ? out : null;
+  }
+  const j = /^([A-Za-z_]\w*)\s*\+\s*(["'])([^"'\\]{0,400})\2$/.exec(code);
+  const c = j ? repo.constant(pf, j[1]) : null;
+  return j && c !== null ? c + j[3] : null;
 }
 
 function mapDjango(repo: Repo, settings: string, cover: Cover, emit: Emit, defText: DefText, decText: DefText): void {
@@ -740,18 +963,16 @@ function mapDjango(repo: Repo, settings: string, cover: Cover, emit: Emit, defTe
     }
   };
   const classView = (vf: PyFile, cls: PyDef, line: number, urlFile: PyFile, path: string) => {
-    const kids = childrenOf(vf, cls);
-    const wrap = classLevel(vf, cls, kids);
-    const bases = cls.paren ? vf.src.masked.slice(cls.paren.start, cls.paren.end) : "";
+    const { kids, wrap, bases } = classFamily(repo, vf, cls);
     const drf = DRF_BASES.test(bases);
-    const explicit = kids.filter((k) => VERBS[k.name]);
+    const explicit = kids.filter((k) => VERBS[k.d.name]);
     if (explicit.length > 0) {
-      for (const k of explicit) { const ht = defText(vf, k); emit(vf, { file: urlFile.path, line }, VERBS[k.name], path, ht, addWrap(wrap, decText(vf, k)), true, drf, undefined, scoping(vf, kids, ht.masked)); }
+      for (const { pf: kf, d: k } of explicit) { const ht = defText(kf, k); emit(kf, { file: urlFile.path, line }, VERBS[k.name], path, ht, addWrap(wrap, decText(kf, k)), true, drf, undefined, scoping(kids, ht.masked)); }
       return;
     }
     const g = GENERIC.find(([re]) => re.test(bases));
     if (!g) { cover(urlFile.path, line, "unparsed_export"); return; }
-    for (const meth of g[1]) emit(vf, { file: urlFile.path, line }, meth, path, EMPTY, wrap, false, drf, (f) => ownerFromQueryset(f, wrap, path), scoping(vf, kids, null));
+    for (const meth of g[1]) emit(vf, { file: urlFile.path, line }, meth, path, EMPTY, wrap, false, drf, (f) => ownerFromQueryset(f, wrap, path), scoping(kids, null));
   };
   const ownerFromQueryset = (f: { ownerCheck: string; guard: string }, wrap: Wrap, path: string) => {
     if (f.ownerCheck !== "unknown" || !/(^|\/):/.test(path) && !path.includes(":")) return;
@@ -762,9 +983,7 @@ function mapDjango(repo: Repo, settings: string, cover: Cover, emit: Emit, defTe
     const vf = sym ? repo.files.get(sym.file) : undefined;
     const cls = sym && vf ? repo.def(sym.file, sym.name, "class") : null;
     if (!cls || !vf) { cover(rf.path, line, "unparsed_export"); return; }
-    const kids = childrenOf(vf, cls);
-    const wrap = classLevel(vf, cls, kids);
-    const bases = cls.paren ? vf.src.masked.slice(cls.paren.start, cls.paren.end) : "";
+    const { kids, wrap, bases } = classFamily(repo, vf, cls);
     const lookup = /\blookup_field\s*=\s*["'](\w+)["']/.exec(vf.src.code.slice(cls.at, cls.body.end))?.[1] ?? "pk";
     const implied = new Set<string>();
     if (/\bModelViewSet\b/.test(bases) && !/ReadOnlyModelViewSet/.test(bases)) VIEWSET_ACTIONS.forEach(([a]) => implied.add(a));
@@ -776,43 +995,45 @@ function mapDjango(repo: Repo, settings: string, cover: Cover, emit: Emit, defTe
     if (/\bDestroyModelMixin\b/.test(bases)) implied.add("destroy");
     let any = false;
     for (const [action, meth, detail] of VIEWSET_ACTIONS) {
-      const k = kids.find((x) => x.name === action);
+      const hit = kids.find((x) => x.d.name === action), k = hit?.d, kf = hit?.pf ?? vf;
       const p = detail ? joinPath(prefix, `:${lookup}`) : joinPath(prefix);
-      if (k) { any = true; const ht = defText(vf, k); emit(vf, { file: vf.path, line: k.line }, meth, p, ht, addWrap(wrap, decText(vf, k)), true, true, undefined, scoping(vf, kids, ht.masked)); }
-      else if (implied.has(action)) { any = true; emit(vf, { file: rf.path, line }, meth, p, EMPTY, wrap, false, true, (f) => ownerFromQueryset(f, wrap, p), scoping(vf, kids, null)); }
+      if (k) { any = true; const ht = defText(kf, k); emit(kf, { file: kf.path, line: k.line }, meth, p, ht, addWrap(wrap, decText(kf, k)), true, true, undefined, scoping(kids, ht.masked)); }
+      else if (implied.has(action)) { any = true; emit(vf, { file: rf.path, line }, meth, p, EMPTY, wrap, false, true, (f) => ownerFromQueryset(f, wrap, p), scoping(kids, null)); }
     }
-    for (const k of kids) {
-      const dec = k.decorators.find((d) => /^@\s*action\b/.test(vf.src.masked.slice(d.start, d.end)));
+    for (const { pf: kf, d: k } of kids) {
+      const dec = k.decorators.find((d) => /^@\s*action\b/.test(kf.src.masked.slice(d.start, d.end)));
       if (!dec) continue;
       any = true;
-      const t = vf.src.masked.slice(dec.start, dec.end);
-      const dline = lineOf(vf.src, dec.start);
-      const args = t.includes("(") ? pySplitArgs(vf.src, dec.start + t.indexOf("(")) ?? [] : [];
-      const mk = kwarg(vf, args, "methods");
-      const methods = mk ? literalList(vf, mk) : ["GET"];
-      if (!methods) { cover(vf.path, dline, "dynamic_method"); continue; }
-      const detail = /^\s*True\b/.test(kwarg(vf, args, "detail") ? vf.src.masked.slice(kwarg(vf, args, "detail")!.start, kwarg(vf, args, "detail")!.end) : "");
-      const up = kwarg(vf, args, "url_path");
-      const seg = up ? argLiteral(vf, up) : k.name;
-      if (seg === null) { cover(vf.path, dline, "dynamic_path"); continue; }
+      const t = kf.src.masked.slice(dec.start, dec.end);
+      const dline = lineOf(kf.src, dec.start);
+      const args = t.includes("(") ? pySplitArgs(kf.src, dec.start + t.indexOf("(")) ?? [] : [];
+      const mk = kwarg(kf, args, "methods");
+      const methods = mk ? literalList(kf, mk) : ["GET"];
+      if (!methods) { cover(kf.path, dline, "dynamic_method"); continue; }
+      const detail = /^\s*True\b/.test(kwarg(kf, args, "detail") ? kf.src.masked.slice(kwarg(kf, args, "detail")!.start, kwarg(kf, args, "detail")!.end) : "");
+      const up = kwarg(kf, args, "url_path");
+      const seg = up ? argLiteral(kf, up) : k.name;
+      if (seg === null) { cover(kf.path, dline, "dynamic_path"); continue; }
       const p = detail ? joinPath(prefix, `:${lookup}`, seg) : joinPath(prefix, seg);
       for (const meth of new Set(methods)) {
-        if (!(METHODS as readonly string[]).includes(meth)) { cover(vf.path, dline, "unsupported_method", meth); continue; }
-        const ht = defText(vf, k);
-        emit(vf, { file: vf.path, line: dline }, meth as Method, p, ht, addWrap(wrap, decText(vf, k)), true, true, undefined, scoping(vf, kids, ht.masked));
+        if (!(METHODS as readonly string[]).includes(meth)) { cover(kf.path, dline, "unsupported_method", meth); continue; }
+        const ht = defText(kf, k);
+        emit(kf, { file: kf.path, line: dline }, meth as Method, p, ht, addWrap(wrap, decText(kf, k)), true, true, undefined, scoping(kids, ht.masked));
       }
     }
     if (!any) cover(rf.path, line, "unparsed_export");
   };
 
   const routerKey = (pf: PyFile, expr: string) => { const s = repo.symbol(pf, expr); return s ? `${s.file}#${s.name}` : null; };
-  const walk = (file: string, prefix: string, depth: number) => {
+  const walk = (file: string, prefix: string, depth: number, list?: string) => {
     const pf = repo.files.get(file);
     if (!pf || depth > MAX_DEPTH || --budget < 0) return;
-    const visitKey = `${file}|${prefix}`;
+    const visitKey = `${file}|${prefix}|${list ?? ""}`;
     if (done.has(visitKey)) return;
     done.add(visitKey);
-    for (const m of pf.src.masked.matchAll(/\burlpatterns\s*\+?=\s*/g)) {
+    // `list`: a module-level list of routes the file includes by name (`path("api/v1/", include(api_urls))`)
+    for (const m of pf.src.masked.matchAll(/^[ \t]*(\w+)[ \t]*(?::[^=\n]{0,200})?\+?=(?!=)\s*/gm)) {
+      if (m[1] !== (list ?? "urlpatterns")) continue;
       // the right-hand side: [ ... ] lists and `x.urls` terms joined by "+"
       let k = m.index! + m[0].length;
       for (let terms = 0; terms < 20; terms++) {
@@ -847,7 +1068,7 @@ function mapDjango(repo: Repo, settings: string, cover: Cover, emit: Emit, defTe
     const args = pySplitArgs(pf.src, open) ?? [];
     const pos = positional(pf, args);
     if (pos.length < 2) { cover(pf.path, line, "unparsed_export"); return; }
-    let route = argLiteral(pf, pos[0]);
+    let route = routeText(repo, pf, pos[0]);
     if (route !== null && call[1] !== "path") route = regexToPath(route);
     const target = pf.src.masked.slice(pos[1].start, pos[1].end).trim();
     if (/^admin\.site\.urls\b/.test(target)) { cover(pf.path, line, "framework_owned"); return; }
@@ -864,7 +1085,9 @@ function mapDjango(repo: Repo, settings: string, cover: Cover, emit: Emit, defTe
       const r = /^([\w.]+)\.urls$/.exec(iText);
       if (r) { const key = routerKey(pf, r[1]); if (key) routerMounts.set(key, [...(routerMounts.get(key) ?? []), full]); else cover(pf.path, line, "mount_unresolved"); return; }
       const f = repo.moduleFile(pf, iText);
-      if (f) walk(f, full, depth + 1); else cover(pf.path, line, "mount_unresolved");
+      if (f) walk(f, full, depth + 1);
+      else if (/^\w+$/.test(iText) && iText !== "urlpatterns" && repo.listAt(pf, iText)) walk(pf.path, full, depth + 1, iText);
+      else cover(pf.path, line, "mount_unresolved");
       return;
     }
     viewRoutes(pf, line, full, target);

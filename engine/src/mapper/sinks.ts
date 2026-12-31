@@ -184,8 +184,23 @@ function callArgs(code: string, masked: string, open: number, table?: Int32Array
 const IDENT = /^[A-Za-z_$][\w$]*$/;
 const NOT_INPUT = new Set(["self", "cls", "request", "req", "res", "response", "db", "session", "w", "r", "c", "ctx", "context", "next", "app", "this", "background_tasks", "state", "conn", "pool", "client", "_"]);
 
+/** A parameter whose declared type alone rules out a path in it: the framework refuses the request when the value is not
+ *  a number, a UUID or a yes / no. A union with str, or a type we do not know, is not one of them. */
+const SCALAR_PARAM: Partial<Record<SinkLang, RegExp>> = {
+  python: /^\w+\s*:\s*(?:int|float|bool|(?:uuid\.)?UUID[1-8]?|(?:Optional\s*\[\s*)(?:int|float|bool|(?:uuid\.)?UUID[1-8]?)\s*\]|(?:int|float|bool|(?:uuid\.)?UUID[1-8]?)\s*\|\s*None)\s*(?:=|$)/,
+  dotnet: /^(?:\[[^\]]*\]\s*)*(?:int|long|short|byte|uint|ulong|bool|double|float|decimal|(?:System\.)?Guid|DateTime|DateTimeOffset)\??\s+[A-Za-z_]\w*\s*(?:=.*)?$/,
+  jvm: /\b(?:int|long|short|boolean|double|float|Integer|Long|Short|Boolean|Double|Float|UUID)\s+[A-Za-z_]\w*$|\b[A-Za-z_]\w*\s*:\s*(?:Int|Long|Short|Boolean|Double|Float|UUID)\??$/,
+};
+/** `file_name: ImageType` where the handler's own file says `class ImageType(StrEnum)`: only the listed values get in. */
+function enumParam(m: string, file: HelperFile | undefined): boolean {
+  const t = /^\w+\s*:\s*([A-Z]\w{0,80})\s*(?:=|$)/.exec(m)?.[1];
+  if (!t || !file) return false;
+  for (const c of file.masked.matchAll(/^class[ \t]+(\w+)[ \t]*\(([^()\n]{0,200})\)[ \t]*:/gm)) if (c[1] === t) return /(?:^|[\s,.])(?:Str|Int)?Enum\s*(?:,|$)/.test(c[2]);
+  return false;
+}
+
 /** Handler parameters a framework fills from the request: FastAPI / Flask path params, Spring @RequestParam etc. */
-function inputParams(code: string, masked: string, lang: SinkLang): string[] {
+function inputParams(code: string, masked: string, lang: SinkLang, confirm?: CutMode["confirmPath"]): string[] {
   // the signature's "(", after any leading annotations (@GetMapping("/x")) or attributes ([HttpGet("x")])
   const lead = /^(?:\s*(?:@[\w.]+(?:\s*\([^()]{0,2000}\))?|\[[^\]]{0,2000}\]))*/.exec(masked)![0].length;
   const open = masked.indexOf("(", lead);
@@ -195,6 +210,7 @@ function inputParams(code: string, masked: string, lang: SinkLang): string[] {
   for (const a of args) {
     const m = a.masked.trim();
     if (/\b(Depends|Security|Inject|Autowired|FromServices)\b|:\s*(Session|AsyncSession|Request|HttpRequest|WebSocket|BackgroundTasks|Response)\b/.test(m)) continue;
+    if (confirm && (SCALAR_PARAM[lang]?.test(m) || (lang === "python" && enumParam(m, confirm.file)))) continue;
     let name: string | undefined;
     if (lang === "python") name = /^\*{0,2}([A-Za-z_]\w*)/.exec(m)?.[1];
     else if (lang === "rust") name = /^(?:mut\s+)?(?:Query|Path|Json|Form)\s*\(\s*(?:mut\s+)?([A-Za-z_]\w*)\s*\)/.exec(m)?.[1] ?? (/^(?:mut\s+)?([A-Za-z_]\w*)\s*:\s*(?:web::)?(?:Query|Path|Json|Form)\b/.exec(m)?.[1]);
@@ -505,20 +521,26 @@ function assignsOf(code: string, masked: string, lang: SinkLang, table: Int32Arr
 /** 0.2.9 item 2: one handler check, shared by every text it reads (templates, helper bodies). sawCut = a compound write
  *  was cut at a bound and the name it writes is not otherwise input (in a text that has input at all); cutIsInput = the
  *  second, shadow reading that takes such names as input, to see whether they reach a sink (handlerSinks). */
-interface CutMode { cutIsInput: boolean; sawCut: boolean }
+interface CutMode { cutIsInput: boolean; sawCut: boolean; confirmPath?: { file?: HelperFile; unread?: boolean } }
 
 function taintedNames(code: string, masked: string, assigns: Assign[], R: Rules, lang: SinkLang, seed?: readonly string[], mode?: CutMode): Set<string> {
   // a helper body (XW8) starts from the parameters its caller fed request input to, never from its own signature
-  const taint = new Set<string>(seed ?? (R.paramsAreInput ? inputParams(code, masked, lang) : []));
+  const taint = new Set<string>(seed ?? (R.paramsAreInput ? inputParams(code, masked, lang, mode?.confirmPath) : []));
   const writes = compoundWrites(code, masked, lang);
   const named = (n: string) => IDENT.test(n) || (lang === "php" && /^\$\w+$/.test(n));
   // a cut write can only hide input when the text has some (a request read, or a name that holds input to start with)
   const cutAsInput = !!mode?.cutIsInput && writes.some((w) => w.cut) && (taint.size > 0 || readsRequest(code, masked, R, lang));
+  const record = lang === "python" && !!mode?.confirmPath;
+  const sameFile = record && mode!.confirmPath!.file?.masked.includes(masked) ? mode!.confirmPath!.file : undefined; // a helper of another file has its own names
   for (let pass = 0; pass < 3; pass++) {
     const before = taint.size;
     for (const w of writes) if (!taint.has(w.lhs) && named(w.lhs) && ((w.cut && cutAsInput) || carries(w.code, w.masked, taint, R, lang))) taint.add(w.lhs);
     for (const a of assigns) {
       if (!a.lhs || !carries(a.rhsCode, a.rhsMasked, taint, R, lang)) continue;
+      if (record && isRecord(a.rhsMasked, sameFile)) continue;
+      // the value a method of another object hands back (`self.service.render(name)`): this reader does not see how the
+      // input is used there, so the path is neither found nor cleared: the route is listed as not fully checked
+      if (record && SERVICE_CALL.test(a.rhsMasked) && wholeCall(a.rhsMasked)) { mode!.confirmPath!.unread = true; continue; }
       const names = a.lhs.startsWith("{") || a.lhs.startsWith("[")
         ? a.lhs.slice(1, -1).split(",").map((p) => p.split("=")[0].split(":").pop()!.replace(/\.\.\./, "").trim())
         : a.lhs.split(",").map((p) => p.trim());
@@ -531,6 +553,41 @@ function taintedNames(code: string, masked: string, assigns: Assign[], R: Rules,
   if (mode && !mode.cutIsInput && writes.some((w) => w.cut && named(w.lhs) && !taint.has(w.lhs))
     && (taint.size > 0 || readsRequest(code, masked, R, lang))) mode.sawCut = true;
   return taint;
+}
+
+/** A stored record looked up by the input (`repo.get_one(item_id)`, `Doc.query.get_or_404(id)`), or a helper of the
+ *  handler's own file that returns one: what the record holds comes from the data store, not from the request. The call
+ *  must be the whole right-hand side; `open_by(id).read()` or a plain helper that builds a name is not a lookup. */
+const LOOKUP = /^\s*(?:await\s+)?[\w.]*(?:\.(?:get_one|get_or_404|first_or_404|one_or_404|find_one|scalar_one|scalar_one_or_none|one_or_none)|(?<![\w.])get_object_or_404)\s*\(/;
+const SERVICE_CALL = /^\s*(?:await\s+)?self\.\w+\.(?!(?:join|joinpath|format|get|pop|path|resolve|strip|replace)\b)\w+\s*\(/;
+function wholeCall(masked: string): boolean {
+  const o = masked.indexOf("(");
+  if (o < 0) return false;
+  let d = 0;
+  for (let i = o; i < masked.length; i++) { if (masked[i] === "(") d++; else if (masked[i] === ")" && --d === 0) return masked.slice(i + 1).trim() === ""; }
+  return false;
+}
+function isRecord(rhsMasked: string, file: HelperFile | undefined): boolean {
+  if (!wholeCall(rhsMasked)) return false;
+  if (LOOKUP.test(rhsMasked)) return true;
+  const h = /^\s*(?:await\s+)?(?:self\.)?([a-z_]\w{0,80})\s*\(/.exec(rhsMasked)?.[1];
+  if (!h || !file) return false;
+  const defs = [...file.masked.matchAll(/^([ \t]*)(?:async[ \t]+)?def[ \t]+(\w+)[ \t]*\(/gm)].filter((d) => d[2] === h);
+  if (defs.length !== 1) return false;
+  // the helper's body: up to the next line that starts at its own depth or further out
+  const at = defs[0].index!, indent = defs[0][1].length;
+  const lines = file.masked.slice(at, at + 8000).split("\n");
+  let n = 1;
+  while (n < lines.length && (!lines[n].trim() || /^[ \t]*/.exec(lines[n])![0].length > indent || /^\s*\)/.test(lines[n]))) n++;
+  const body = lines.slice(1, n).join("\n");
+  const rets = [...body.matchAll(/^[ \t]*return\b[ \t]*([^\n]*)$/gm)].map((m) => m[1].trim());
+  if (rets.length === 0) return false;
+  return rets.every((v) => {
+    if (v === "None" || (LOOKUP.test(v) && wholeCall(v))) return true;
+    if (!IDENT.test(v)) return false;
+    const sets = [...body.matchAll(new RegExp(`^[ \\t]*${v}[ \\t]*(?::[^=\\n]{1,80})?=(?!=)[ \\t]*([^\\n]*)$`, "gm"))].map((m) => m[1]);
+    return sets.length > 0 && sets.every((x) => LOOKUP.test(x) && wholeCall(x));
+  });
 }
 
 function* calls(code: string, masked: string, re: RegExp, table: Int32Array): Generator<Call> {
@@ -758,11 +815,28 @@ class HandlerCtx {
     return best;
   }
 
+  /** Python, one exact shape only: `p = (base / name).resolve()`, then `if not p.is_relative_to(base): raise`, then the
+   *  file call on `p` itself. The check must be the whole condition, stand no deeper than the function body, refuse the
+   *  request, compare with a base that holds no input, and `p` may not be set again. Anything else keeps the finding. */
+  private keptInside(v: string, at: number): boolean {
+    if (this.lang !== "python" || !IDENT.test(v)) return false;
+    const src = this.lastAssign(v, at);
+    if (!src || src.lhs !== v || !/\.resolve\(\s*\)\s*$/.test(src.rhsMasked) || (this.byName.get(v)?.length ?? 0) !== 1) return false;
+    const between = this.masked.slice(src.rhsAt, at);
+    const m = new RegExp(`^([ \\t]*)if[ \\t]+not[ \\t]+${v}\\.is_relative_to\\([ \\t]*([\\w.]+(?:\\.resolve\\(\\s*\\))?)[ \\t]*\\)[ \\t]*:[ \\t]*\\n[ \\t]*(?:raise\\b|abort\\s*\\()`, "m").exec(between);
+    if (!m || this.carries({ code: m[2], masked: m[2] })) return false;
+    const ls = this.masked.lastIndexOf("\n", src.index) + 1;
+    const own = /^[ \t]*/.exec(this.masked.slice(ls, src.rhsAt))![0].length;
+    const body = /\n([ \t]+)\S/.exec(this.masked.slice(this.masked.indexOf(":\n") + 1))?.[1].length ?? 0;
+    return m[1].length === own && own === body;
+  }
+
   /** Path traversal for one call argument: null only when the argument carries no request input at all. A file-name
    *  call (basename...) or a base-folder check makes the hit weak, never silent. */
   pathHit(a: { code: string; masked: string }, at: number): SinkHit | null {
     if (!this.carries(a)) return null;
     this.readyPath();
+    if (this.mode.confirmPath && this.keptInside(a.masked.trim(), at)) return null;
     const stripped = stripClean(a);
     const direct = readsRequest(stripped.code, stripped.masked, this.R, this.lang);
     const used = usedTaint(stripped.code, stripped.masked, this.taint, this.lang).filter((v) => { const s = this.lastAssign(v, at); return !(s && this.cleanAssign.has(s)); });
@@ -956,6 +1030,18 @@ export function handlerSinks(code: string, masked: string, lang: SinkLang, file?
   const mode: CutMode = { cutIsInput: false, sawCut: false };
   const own = sinksOnce(code, masked, lang, undefined, 0, mode);
   const res = file ? followHelpers(own, code, masked, lang, file) : own.res;
+  // a path finding is read a second time with what the types and the data store already settle; it goes away only when
+  // that reading is complete and quiet
+  const pathAt = res.hits.findIndex((h) => h.kind === "path_traversal");
+  if (pathAt >= 0 && (lang === "python" || lang === "dotnet" || lang === "jvm")) {
+    const m2: CutMode = { cutIsInput: false, sawCut: false, confirmPath: { file } };
+    const again = sinksOnce(code, masked, lang, undefined, 0, m2);
+    const r2 = file ? followHelpers(again, code, masked, lang, file) : again.res;
+    if (!m2.sawCut && (!r2.skipped || r2.skipped === res.skipped) && !r2.hits.some((h) => h.kind === "path_traversal")) {
+      res.hits.splice(pathAt, 1);
+      if (m2.confirmPath!.unread && !res.skipped) res.skipped = "calls_unread";
+    }
+  }
   if (!mode.sawCut || res.skipped) return res;
   // 0.2.9 item 2: a compound write cut at the line / char cap leaves the name it writes unsure. A second, shadow
   // reading takes such names as input (fixed extra cost: the same linear reading once more, only when a cut was seen);
