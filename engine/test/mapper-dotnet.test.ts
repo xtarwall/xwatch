@@ -311,6 +311,17 @@ test("dotnet mapper: app-wide guards, [AllowAnonymous] precedence, middleware, u
   assert.deepEqual([...am.handles.values()].map((t) => `${t.method} ${t.path}`), ["POST /any"]);
 });
 
+test("dotnet mapper: nested generic type arguments in a convention chain do not hide the calls after them", () => {
+  const map = (program: string) => mapFiles([
+    { path: "App.csproj", text: `<Project Sdk="Microsoft.NET.Sdk.Web"></Project>` }, { path: "Program.cs", text: program }]);
+  const guardOf = (r: MapResult, path: string) => { const [h] = [...r.handles].find(([, t]) => t.path === path)!; return r.summary.routes.find((x) => x.h === h)!.guard; };
+  const r = map(`var app = WebApplication.CreateBuilder(args).Build();\n`
+    + `app.MapPost("/admin/nested", () => "ok").AddEndpointFilter<Outer<Inner>>().RequireAuthorization();\n`
+    + `app.MapPost("/open/nested", () => "ok").AddEndpointFilter<Outer<Inner>>();\n`);
+  assert.equal(guardOf(r, "/admin/nested"), "session");
+  assert.equal(guardOf(r, "/open/nested"), "none");
+});
+
 test("dotnet mapper: a wide repo (1,500 handler files, method-group endpoints) stays fast", { timeout: 30_000 }, () => {
   const n = 1500;
   const files = [{ path: "App.csproj", text: `<Project Sdk="Microsoft.NET.Sdk.Web"></Project>` },

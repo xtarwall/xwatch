@@ -138,6 +138,18 @@ function argLiteral(f: CsFile, a: { start: number; end: number }): string | null
   return L.value;
 }
 
+/** The `>` closing the generic argument list opened at `lt`, counting nested `<…>`; -1 when it does not close
+ *  within 200 characters. */
+function angleEnd(m: string, lt: number): number {
+  let depth = 0;
+  const lim = Math.min(m.length, lt + 201);
+  for (let k = lt; k < lim; k++) {
+    if (m[k] === "<") depth++;
+    else if (m[k] === ">" && --depth === 0) return k;
+  }
+  return -1;
+}
+
 /** Endpoint-convention calls chained after the call whose ")" is at `close`: `.RequireAuthorization().WithName(...)`. */
 function chainAfter(f: CsFile, close: number): { end: number; wrap: Wrap } {
   const m = f.src.masked;
@@ -149,7 +161,7 @@ function chainAfter(f: CsFile, close: number): { end: number; wrap: Wrap } {
     const id = /^\w+/.exec(m.slice(j, j + 200));
     if (!id) break;
     j = skipWs(m, j + id[0].length);
-    if (m[j] === "<") { const gt = m.indexOf(">", j); if (gt < 0 || gt - j > 200) break; j = skipWs(m, gt + 1); }
+    if (m[j] === "<") { const gt = angleEnd(m, j); if (gt < 0) break; j = skipWs(m, gt + 1); }
     if (m[j] !== "(" || f.pair[j] < 0) break;
     k = f.pair[j] + 1;
   }
