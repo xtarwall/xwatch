@@ -208,7 +208,8 @@ export function classifyMw(name: string, aliases: Map<string, string>): MwKind {
   const param = colon < 0 ? "" : name.slice(colon + 1);
   const short = base.split("\\").pop()!;
   const aliased = aliases.get(base);
-  if (aliased !== undefined) return classifyClass(aliased.split("\\").pop()!, param);
+  const ofClass = (cls: string): MwKind => (aliases.get(READ_CLASS + cls) as MwKind | undefined) ?? classifyClass(cls, param);
+  if (aliased !== undefined) return ofClass(aliased.split("\\").pop()!);
   switch (base) {
     case "auth": return /^admin$/i.test(param) ? "admin" : "session";
     case "auth.basic": case "auth.basic.once": case "verified": case "password.confirm": case "abilities": case "ability": return "session";
@@ -221,8 +222,43 @@ export function classifyMw(name: string, aliases: Map<string, string>): MwKind {
     case "guest": case "web": case "api": case "bindings": case "cache.headers": case "precognitive": case "auth.session": case "json": return "clear";
     case "signed": return "maybe";
   }
-  if (/^[A-Z]/.test(short)) return classifyClass(short, param);
+  if (/^[A-Z]/.test(short)) return ofClass(short);
   return "maybe";
+}
+
+/** key prefix in the alias map for what the app's own middleware class was read to do (its code beats its name). */
+const READ_CLASS = "\u0000class:";
+const NO_USER = /\bHTTP_UNAUTHORIZED\b|\b401\b|\bAuthenticationException\b|->unauthenticated\s*\(/;
+/** What the app's own middleware does in `handle()`: "session" when every way to `$next` passes a 401 for a caller who is
+ *  not known (`abort_unless($request->user(), 401)`; an earlier way in only behind a checked signature), "maybe" when a
+ *  class with a sign-in name lets callers through without one. undefined = nothing read: the name decides as before. */
+export function readMiddleware(cls: string, masked: string, code: string): MwKind | undefined {
+  const h = /\bfunction\s+handle\s*\(/.exec(masked);
+  if (!h) return undefined;
+  const open = masked.indexOf("{", h.index);
+  if (open < 0) return undefined;
+  let d = 0, end = open;
+  for (; end < masked.length && end < open + 16_384; end++) { if (masked[end] === "{") d++; else if (masked[end] === "}" && --d === 0) break; }
+  if (d !== 0) return undefined;
+  const named = /Auth|Login|SignedIn|Session|Member/.test(cls);
+  let checked = false, depth = 0, passes = 0;
+  const conds: string[] = [];
+  for (const t of masked.slice(open + 1, end).matchAll(/[{}]|\$next\s*\(|\bparent::handle\s*\(|\babort_(?:unless|if)\s*\(|\babort\s*\(|\bthrow\b|\breturn\s+response\b/g)) {
+    const at = open + 1 + t.index!;
+    if (t[0] === "{") { const ls = Math.max(masked.lastIndexOf(";", at), masked.lastIndexOf("}", at), masked.lastIndexOf("{", at - 1)); conds.push(masked.slice(ls + 1, at)); depth++; continue; }
+    if (t[0] === "}") { conds.pop(); depth--; continue; }
+    if (t[0].startsWith("parent")) return undefined;
+    if (t[0].startsWith("$next")) {
+      passes++;
+      if (!checked && !(depth === 1 && /^\s*if\s*\([^!]*\bhasValid\w*Signature\w*\s*\(/.test(conds[0]))) return named ? "maybe" : undefined;
+      continue;
+    }
+    const semi = masked.indexOf(";", at);
+    if (!NO_USER.test(code.slice(at, semi < 0 ? end : Math.min(semi, end)))) continue;
+    if (depth === 0 && !/^abort\s*\(/.test(t[0])) checked = checked || /user\s*\(|\bAuth::|\bauth\s*\(|===|hash_equals|->get\s*\(|header\s*\(|bearerToken/.test(masked.slice(at, semi));
+    else if (depth === 1 && /^\s*if\s*\(\s*!|^\s*if\b[^=]*===?\s*null|Auth::guest/.test(conds[0]) && /user\b|[tT]oken|Auth::|auth\s*\(|[kK]ey/.test(conds[0])) checked = true;
+  }
+  return checked && passes > 0 ? "session" : named && passes > 0 ? "maybe" : undefined;
 }
 
 /** middleware names in an argument: literals, arrays, X::class, X::class.':param'; anything else is "?". */
@@ -448,6 +484,16 @@ export function mapPhp(files: RepoFile[]): PhpMapResult {
         if (gname && args[1]) groups.set(gname, [...(groups.get(gname) ?? []), ...mwNames(boot, args[1])]);
       }
     }
+    // what the app's own middleware classes do, read from their code
+    const twice = new Set<string>();
+    for (const pf of pfs.values()) {
+      if (!/\/Middleware\//.test(pf.path)) continue;
+      const cls = pf.path.split("/").pop()!.replace(/\.php$/, "");
+      const k = readMiddleware(cls, pf.src.masked, pf.src.code);
+      if (twice.has(cls)) aliases.delete(READ_CLASS + cls); // two classes of one name: neither is used
+      else if (k) aliases.set(READ_CLASS + cls, k);
+      twice.add(cls);
+    }
     if (globalNames.some((n) => { const k = classifyMw(n, aliases); return k !== "clear" && k !== "rate"; })) sig.globalWeak = true;
     const groupGuards = (name: string): Guards => {
       let g = applyNames(NO_GUARDS, groups.get(name) ?? [], aliases);
@@ -467,12 +513,25 @@ export function mapPhp(files: RepoFile[]): PhpMapResult {
     const includeTarget = (pf: PhpFile, s: Span): string | null => {
       const t = pf.src.code.slice(s.start, s.end).trim().replace(/;$/, "").trim();
       let m = /^base_path\s*\(\s*(['"])([^'"\n]{1,300})\1\s*\)$/.exec(t);
-      if (m) return normPath(root + m[2]);
+      if (m && !(m[1] === '"' && m[2].includes("$"))) return normPath(root + m[2]);
       m = /^(dirname\s*\(\s*)?__DIR__\s*\)?\s*\.\s*(['"])([^'"\n]{1,300})\2$/.exec(t);
       if (m) return normPath((m[1] ? dirOf(dirOf(pf.path)) : dirOf(pf.path)) + "/" + m[3]);
       return null;
     };
 
+    /** route files whose name is put together at run time (`base_path(sprintf('routes/%s.base.php', $type))`,
+     *  `base_path("routes/{$type}.php")`): every file of the repo's routes/ folder the fixed parts fit. The parts must name
+     *  the folder and the ending, with one word in each gap; the group's prefix and middleware are the ones written here. */
+    const includePattern = (pf: PhpFile, s: Span): string[] => {
+      const t = pf.src.code.slice(s.start, s.end).trim();
+      const f = /^base_path\s*\(\s*(?:sprintf\s*\(\s*'([^'\n]{1,200})'\s*,[^()]*\)|"([^"\n]{1,200})"|'([^'\n]{1,200})'\s*\.\s*\$\w+\s*\.\s*'([^'\n]{1,200})')\s*\)$/.exec(t);
+      if (!f) return [];
+      const shape = f[1] !== undefined ? f[1].replace(/%s/g, "\u0001") : f[2] !== undefined ? f[2].replace(/\{\$\w+\}|\$\w+/g, "\u0001") : `${f[3]}\u0001${f[4]}`;
+      const parts = shape.split("\u0001");
+      if (parts.length < 2 || parts.length > 4 || !/^\/?routes\//.test(parts[0]) || !/\.php$/.test(parts[parts.length - 1])) return [];
+      const re = new RegExp(`^${parts.map((x) => x.replace(/^\//, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\w-]+")}$`);
+      return [...pfs.keys()].filter((p) => p.startsWith(root + "routes/") && re.test(p.slice(root.length))).slice(0, 16);
+    };
     /** false = not walked (not in the repo, a cycle, or too deep): the caller lists the include. */
     const walkFile = (path: string, ctx: Ctx): boolean => {
       const pf = pfs.get(path);
@@ -748,6 +807,8 @@ export function mapPhp(files: RepoFile[]): PhpMapResult {
         }
         if (/^\s*(?:static\s+)?fn\b/.test(bt)) { walk(pf, body.start, body.end, { ...ctx, depth: ctx.depth + 1 }); return; }
         const target = includeTarget(pf, body);
+        const several = target ? [] : includePattern(pf, body);
+        if (several.length) { for (const p of several) if (!walkFile(p, { ...ctx, depth: ctx.depth + 1 })) cover(pf.path, line, "mount_unresolved"); return; }
         if (!target || !walkFile(target, { ...ctx, depth: ctx.depth + 1 })) cover(pf.path, line, "mount_unresolved");
         return;
       }
