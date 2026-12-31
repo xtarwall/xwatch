@@ -31,6 +31,6 @@ def assist(prompt: Prompt, user=Depends(get_current_user)):
     return {"text": out.choices[0].message.content}
 
 
-@router.get(f"/{VERSION}/export")  # @route  the path is built at run time
+@router.get(f"/{VERSION.lower()}/export")  # @route  the path is built at run time
 def export():
     return []
