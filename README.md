@@ -1,7 +1,9 @@
-<h1 align="center">XWatch: open-source app security that alerts only on a proven exploit</h1>
+<h1 align="center">XWatch: one command finds the weak spots in your app and writes the fix</h1>
 
 <p align="center">
-  No exploit, no alert. Runs on your laptop, in any CI, or inside your coding agent.
+  Run <code>xwatch check</code>: each weak spot it finds comes with its route, its file and line and the steps to fix it.<br>
+  Checked against 19 frameworks in 9 languages. No setup, no config file, no AI key.<br>
+  Free and open source. Runs on your laptop, in CI or inside your coding agent.
 </p>
 
 <p align="center">
@@ -13,20 +15,122 @@
 </p>
 
 <p align="center">
+  <a href="#your-first-result-in-under-a-minute">First result</a> ·
   <a href="#install">Install</a> ·
-  <a href="#point-it-at-your-app">Quick start</a> ·
+  <a href="#what-you-get">What you get</a> ·
   <a href="#how-xwatch-works">How it works</a> ·
   <a href="#github-action">GitHub Action</a> ·
   <a href="#contribute">Contribute</a> ·
   <a href="https://xtarwall.com/">xtarwall.com</a>
 </p>
 
-**XWatch is a free, open-source security check for your app and every change you make to it.** Ask your coding agent to check your app, or run `xwatch check`: with no setup and no AI key, XWatch maps your app, finds the weak spots and writes the fix your coding agent can apply. It raises an alert only when a test actually reproduced the problem: no exploit, no alert. Everything else is a Suspected finding, shown with its fix. It runs on your laptop, in CI, or inside any coding agent that can run a local MCP server (setup below for Claude Code, Codex and Cursor). The client is open source; its brain is a free Xtarwall service that receives a coded summary of your app, never your code ([How XWatch works](#how-xwatch-works)).
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/hero-phone-dark.svg">
+    <source media="(max-width: 600px)" srcset="docs/assets/hero-phone-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
+    <img src="docs/assets/hero-light.svg" width="880" alt="A real run of xwatch check on the Express test app in this repository: 8 routes understood, 5 suspected weak spots. The first is POST /admin/role at vuln/app.js line 9, a route that changes sensitive data with no sign-in check, followed by the two steps to fix it.">
+  </picture>
+</p>
+
+<p align="center"><sub>Real output of XWatch 0.2.13 on the Express test app in this repository (<code>engine/test/fixtures/stranger/express</code>). The run goes on to list 5 weak spots; the picture shows the first ones.</sub></p>
+
+**XWatch is a free, open-source security check for your app and every change you make to it.** Ask your coding agent to check your app, or run `xwatch check`: with no setup and no AI key, XWatch maps your app, finds the weak spots and writes the fix your coding agent can apply. It is honest about what it knows. What it reads from your code is a **Suspected** finding, shown with its fix. A finding is called **Confirmed** only when a test reproduced it, and tests run only against a target you name and give consent for: no exploit, no alert. It runs on your laptop, in CI or inside any coding agent that can run a local MCP server (setup below for Claude Code, Codex and Cursor). The client is open source; its brain is a free Xtarwall service that receives a coded summary of your app, never your code ([How XWatch works](#how-xwatch-works)).
+
+## Your first result in under a minute
+
+One command, from your home folder, with the path of your app (Node.js 22.6 or newer and git are needed):
+
+```bash
+cd ~ && npx -y @xtarwall/xwatch check --repo /path/to/your/app
+```
+
+You get the report in the picture above: what XWatch understood of your app, then each suspected weak spot with its route, its file and line and the steps to fix it. Nothing is attacked and nothing leaves your machine. To keep it, [install it](#install) and [add it to your coding agent](#add-it-to-your-coding-agent). Why from your home folder: see [Install](#install).
+
+<details>
+<summary>Read the start of that output as text</summary>
+
+```text
+XWatch: checking your app (no attacks are run)
+
+1. Understood your app
+   Express 4 · no known sign-in library found · 8 routes
+   0 touch money or credits · 0 call an AI model · 4 read customer data
+   Checked: 8 routes · Not understood: 0
+
+2. Offline: public checks only. The free Xtarwall brain checks more.
+
+3. Suspected weak spots: 5  (4 high, 1 medium)
+   [high]  POST /admin/role   vuln/app.js:9
+           This route changes sensitive data and has no sign-in check. (CWE-306)
+           Fix:
+             1. Check for a signed-in user at the top of the handler and return 401 when there is none.
+             2. Then check that this user may change this record (owner or role) before writing.
+           Ask me to apply it.
+```
+
+</details>
+
+## What you get
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/assets/icon-find.svg" width="36" height="36" alt=""><br><b>Findings you can act on</b><br>Every finding names the route, the file and line, the weakness (CWE) and numbered steps to fix it. Your coding agent can apply them when you ask.</td>
+<td width="50%" valign="top"><img src="docs/assets/icon-stack.svg" width="36" height="36" alt=""><br><b>Your stack, checked</b><br>JavaScript / TypeScript, Python, Go, Java, Kotlin, PHP, Ruby, Rust and C#. Each of the 19 frameworks has a test app in this repository with four planted holes and a safe twin: <a href="docs/COVERAGE.md">see the table</a>.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/assets/icon-states.svg" width="36" height="36" alt=""><br><b>Honest labels, no false alarm</b><br>Four states: Confirmed, Suspected, No issue and Not assessed. Only what a test reproduced is called Confirmed. A route XWatch could not read is listed as Not assessed, never passed as clean.</td>
+<td width="50%" valign="top"><img src="docs/assets/icon-lock.svg" width="36" height="36" alt=""><br><b>Private by default</b><br>Nothing leaves your machine until you say yes once. Then only a coded summary goes out: no code, no file names, no route names. <code>xwatch check --show-payload</code> prints exactly what would be sent.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/assets/icon-branch.svg" width="36" height="36" alt=""><br><b>Every change, not only the first scan</b><br>It scans staged, unstaged and untracked changes against <code>HEAD</code> or a base branch. The <a href="#github-action">GitHub Action</a> comments on the pull request and uploads SARIF to code scanning.</td>
+<td width="50%" valign="top"><img src="docs/assets/icon-terminal.svg" width="36" height="36" alt=""><br><b>Where you already work</b><br>A command line, six tools for your coding agent over MCP, a GitHub Action, a container image and single executable files that need no Node.js. Setups for seven more CI systems are in <a href="ci/">ci/</a>.</td>
+</tr>
+</table>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/proof-phone-dark.svg">
+    <source media="(max-width: 600px)" srcset="docs/assets/proof-phone-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/proof-dark.svg">
+    <img src="docs/assets/proof-light.svg" width="880" alt="XWatch in numbers: 9 languages, 19 frameworks with one test app each, 76 of 76 planted holes found, 0 high findings on the 19 safe twins, 1,559 tests all green on 1 Jan 2027, 0.33 seconds for one check of an 8-route app on an Apple M5. The same numbers are in the table below.">
+  </picture>
+</p>
+
+<details>
+<summary>The numbers as text, and how to check each one yourself</summary>
+<br>
+
+| Number | What it counts | Check it yourself |
+|---|---|---|
+| **9** | languages `xwatch check` reads: JavaScript / TypeScript, Python, Go, Java, Kotlin, PHP, Ruby, Rust and C# | the table in [docs/COVERAGE.md](docs/COVERAGE.md) |
+| **19** | frameworks, each with its own test app | `ls engine/test/fixtures/stranger` |
+| **76 of 76** | planted holes named: the same 4 in each of the 19 test apps | `node --experimental-strip-types --test engine/test/stranger-fixtures.test.ts` |
+| **0** | high findings on the 19 safe twins | the same test |
+| **1,559** | tests in `npm test`, all green on 1 Jan 2027 | `npm install && npm test` |
+| **0.33 s** | one `xwatch check` (0.2.13, offline) of the 8-route Express test app: median of 5 runs on an Apple M5, 1 Jan 2027 | `time xwatch check` in a copy of `engine/test/fixtures/stranger/express` |
+
+These are test apps we wrote, with holes we planted. They show what XWatch reads, not a promise for every app: [what it doesn't cover yet](#what-it-doesnt-cover-yet).
+
+</details>
+
+### How it works
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/how-phone-dark.svg">
+    <source media="(max-width: 600px)" srcset="docs/assets/how-phone-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-dark.svg">
+    <img src="docs/assets/how-light.svg" width="880" alt="How XWatch works in four steps. 1 Map: XWatch reads your routes, what guards them and what they touch, on your machine. 2 Check: public checks and code checks run offline; say yes once and the free brain adds more, from a coded summary only. 3 Report: every weak spot comes with its route, file and line, how severe it is and the steps to fix it. 4 Fix: your coding agent applies the steps; run the check again.">
+  </picture>
+</p>
+
+The details, and exactly what leaves your machine: [How XWatch works](#how-xwatch-works).
 
 | At a glance | |
 |---|---|
 | **What it is** | A security check for your app and every change you make to it. It maps the app, finds the weak spots and writes the fix; only a problem a test actually reproduced is an alert. |
-| **Where it runs** | On your laptop (the `xwatch` command), in CI (a [GitHub Action](#github-action) is ready-made) or inside any coding agent that can run a local MCP server (setup shown for Claude Code, Codex and Cursor as examples). It reads JavaScript and TypeScript apps, from 0.2.4 Python apps (FastAPI, Flask and Django, checked against test apps), and from 0.2.5 Java and Kotlin apps (Spring Boot / Spring MVC with Spring Security, and Ktor, checked against test apps), Go apps (net/http, chi, gin, echo and fiber, checked against test apps), PHP apps (Laravel route files and Symfony `#[Route]` attributes, checked against test apps), Rust apps (axum and actix-web, checked against test apps), C# apps on ASP.NET Core (minimal APIs and controllers, checked against test apps) and Ruby apps (Rails routes and controller callbacks, Sinatra routes and filters, checked against test apps); more languages and cloud setup files are being added. |
+| **Where it runs** | On your laptop (the `xwatch` command), in CI (a [GitHub Action](#github-action) is ready-made) or inside any coding agent that can run a local MCP server (setup shown for Claude Code, Codex and Cursor as examples). It reads apps in nine languages, each checked against test apps: [languages and frameworks](#what-xwatch-check-finds-per-language-offline-tested). |
 | **What leaves your machine** | Nothing until you allow it once. Then only a coded summary of your app's map, with a random install id and a repository tag that cannot identify the repository: no code, no file names, no route names. The optional expert path calls the AI provider you choose, with your own key. Details: [How XWatch works](#how-xwatch-works). |
 | **Licence** | AGPL-3.0 for the client in this repository. Its brain is a free Xtarwall service. |
 | **Cost** | Free. The brain has daily limits; over them, XWatch runs its offline checks. |
@@ -41,78 +145,29 @@
 
 ### What `xwatch check` finds, per language (offline, tested)
 
-Each row is a small test app in this repo (`engine/test/fixtures/stranger/<stack>/`) with the same four holes, plus a
-safe twin (sign-in check, allow-listed URL, argument list instead of a shell, owner-scoped query) that must have no
-high finding.
-Run offline, with no AI key and no brain: every finding below comes from the public checks and the local code checks on
-your machine. Findings are **Suspected** (read from the code, never attacked).
+`xwatch check` reads nine languages. Every framework below has a small test app in this repo
+(`engine/test/fixtures/stranger/<stack>/`) with the same four holes and a safe twin. Offline, with no AI key and no
+brain, XWatch names all four holes in every one of the 19 test apps and reports no high finding on any safe twin.
 
-| Language | Framework tested | Unauthenticated admin change (CWE-306) | Command injection (CWE-78) | SSRF (CWE-918) | Unauthenticated read of a person's record by id (CWE-306) | Safe twin |
-|---|---|---|---|---|---|---|
-| JavaScript / TypeScript | Express | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| Python | Flask | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| Python | FastAPI | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| Go | net/http | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| Go | Gin | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| Java | Spring | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| PHP | Laravel | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| Ruby | Sinatra | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| Rust | Axum | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| C# | ASP.NET Core (minimal API) | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| Go | chi | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| Go | Echo | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| Go | Fiber | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| Python | Django | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| PHP | Symfony | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| Kotlin | Ktor | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| Rust | actix-web | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| Ruby | Rails | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
-| C# | ASP.NET Core (controllers) | found | found | found | found | 0 high; 1 Possible (the allow-listed fetch) |
+| Language | Frameworks tested |
+|---|---|
+| JavaScript / TypeScript | Express |
+| Python | Flask, FastAPI, Django |
+| Go | net/http, Gin, chi, Echo, Fiber |
+| Java | Spring |
+| Kotlin | Ktor |
+| PHP | Laravel, Symfony |
+| Ruby | Sinatra, Rails |
+| Rust | Axum, actix-web |
+| C# | ASP.NET Core (minimal API and controllers) |
 
-**"Possible" findings.** When a local code check sees a guard-like check in the handler (an allow-list check before a
-fetch, a `basename` or a base-folder check before a file read), it does not decide for you whether that check really
-covers the call. It reports the finding as medium, never high, and says *"Possible: a check was seen at <file:line>;
-confirm it covers this call."* Look at that line: if it guards the call, you are done. A check is never taken as proof
-of safety, because a check that almost guards (a stale variable, an `&&`, a prefix that also matches a sibling folder)
-looks the same in code. Only forms that are safe by their shape say nothing: an argument list with a literal program and
-no shell, a query with parameters, a URL or path with no request input in it.
+The four holes: an unauthenticated admin change (CWE-306), command injection (CWE-78), SSRF (CWE-918) and an
+unauthenticated read of a person's record by id (CWE-306). Findings are **Suspected** (read from the code, never
+attacked).
 
-Also tested:
-- **Path traversal (CWE-22):** request input used as a file path, on JavaScript / TypeScript and Python handlers. With a
-  `normalize`, `realpath`, `basename` or base-folder check in the handler it is reported as Possible.
-- **SQL built from request input (CWE-89):** on JavaScript / TypeScript handlers, and on Python, Go, PHP, Ruby,
-  Java / Kotlin, C# and Rust handlers also when the text is built over several statements: `sql +=`, PHP `.=`, Ruby
-  `<<`, a concatenation spread over several lines, StringBuilder / StringBuffer / strings.Builder / `push_str` / a list
-  of parts fed piece by piece, and text built with f-strings, `format`, `Sprintf`, `String.format` or `format!` before
-  the query call. Placeholders with a separate parameter list stay quiet.
-- **Request input handed to a helper function in the same file** (`run_ping(host)`, `fetchPreview(url)`,
-  `$this->lookup($id)`): the helper is read with those parameters as input, on every pack, and its own helper calls are
-  followed up to 3 deep and 8 helper bodies per handler. Past that budget the route is listed under "Not assessed"
-  with why, never passed. An allow-list check in the handler still makes a helper's SSRF finding Possible. Ruby methods
-  defined without parentheses are not followed. Helpers in other files of the project: see "What it doesn't cover yet"
-  below for the languages and import forms that are followed.
-- **Command injection (CWE-78), more forms:** an explicit shell with `-c` on every pack (`spawn("sh", ["-c", x])`,
-  `subprocess.run(["sh", "-c", x])`, Ruby `system("sh", "-c", x)`), `require("child_process").exec(..)` and a
-  promisified `execAsync(..)`; Kotlin `ProcessBuilder(..)`, `URL(x).readText()` and `File(..)` (no `new`) are read too;
-  a program name taken from the request (`spawn(req.query.p, ..)`, `subprocess.run([h, ..])`, `exec.Command(p, ..)`,
-  `new ProcessBuilder(p, ..)`, `Process.Start(cmd)`), a .NET `new ProcessStartInfo { FileName = "bash", Arguments = .. }`
-  and Ruby `%w[..].push(h).join(" ")` are flagged.
-- **SSRF (CWE-918), more Java forms:** `URI.create(x).toURL().openStream()`, `new URI(x)` then `u.toURL().openStream()`
-  and `new HttpGet(URI.create(x))`; a URI only parsed for its host (`URI.create(x).getHost()`) is not a request.
-- **Not fooled by look-alike guards:** a deny-list check (`DISALLOWED_HOSTS`, `unsafeHosts`) does not even lower SSRF to
-  Possible; a handler's own name (`verifyWebhook`, `validate_api_key`) is never read as a sign-in check in Python or Java.
-- **Handlers in another file:** an Express / Hono / Fastify handler exported by another file of the repo
-  (`app.get("/x", ctrl.ping)`, `require("./ctrl").ping`) is followed one step for these checks; a handler they cannot
-  read at all is listed under "Not assessed" with why.
-- The same command, SSRF, path and SQL patterns run on the Go, Java / Kotlin, PHP, Ruby, Rust and C# handlers too; only
-  the rows and forms above count as tested claims.
-- **Routes that answer every method are checked as POST routes,** not skipped, and the finding says so: Go
-  `HandleFunc` / `Handle` without a method, Django function views, Spring `@RequestMapping` without a method, axum
-  `any`, Next.js Pages API handlers with no method check, Laravel `Route::any`, ASP.NET Core `Map`, Rails
-  `match ..., via: :all` and actix `web::resource(..).to(h)` / `web::route().to(h)`. chi `Mount`, a middleware branch
-  (`app.Map("/x", b => b.Run(..))`) and fallbacks stay listed under "Not assessed".
-- A handler the local checks could not read (over 256 KB, or a call in it that never closes) is listed under "Not
-  assessed", never passed as clean.
+The full table row by row, what a "Possible" finding means and every other form that is tested (path traversal, SQL
+built from request input, helper functions, handlers in another file): **[docs/COVERAGE.md](docs/COVERAGE.md)**.
+
 
 ### The engine behind it, measured
 
@@ -133,7 +188,7 @@ Definitions, pinned versions and misses: [how we measured](https://xtarwall.com/
 
 ## Try it: one command, a real proof
 
-The [demo](https://github.com/xtarwall/xwatch/tree/main/demo) boots a fictional vulnerable app, attacks it, and checks that the safe version of each feature stays quiet. Offline, no AI key, no spend.
+The [demo](https://github.com/xtarwall/xwatch/tree/main/demo) boots a fictional vulnerable app, attacks it and checks that the safe version of each feature stays quiet. Offline, no AI key, no spend.
 
 ```bash
 git clone https://github.com/xtarwall/xwatch
@@ -192,7 +247,7 @@ PyPI is an unrelated project.
 
 ### Point it at your app
 
-1. Ask your agent to check your app (the `xtarwall_check_app` tool), or run `xwatch check` in the app's folder. XWatch finds the app's routes and weak spots itself, with no config file (it reads JavaScript, TypeScript and Python apps, for example Next.js, Express, FastAPI or Django); the first time, it asks once before anything leaves your machine ([How XWatch works](#how-xwatch-works)).
+1. Ask your agent to check your app (the `xtarwall_check_app` tool), or run `xwatch check` in the app's folder. XWatch finds the app's routes and weak spots itself, with no config file (it reads apps in nine languages, for example Express, FastAPI, Django, Spring, Laravel or Rails: [the list](#what-xwatch-check-finds-per-language-offline-tested)); the first time, it asks once before anything leaves your machine ([How XWatch works](#how-xwatch-works)).
 2. Expert path: describe exactly what to check yourself with `DH_CANDIDATES` (your candidate list) and `DH_TARGET` (the target your grants name).
 3. To allow active tests on that one target: a live scope grant in `DH_GRANTS`, and `DH_MCP_ACTIVE_CONSENT` set to exactly `DH_TARGET`, confirming written authorisation ([CONSENT.md](CONSENT.md)).
 
@@ -203,7 +258,7 @@ Every variable is in [Environment](#environment) below.
 Starting with 0.2.5, every version also ships in two forms that need no Node.js on the machine:
 
 - **Container image** `ghcr.io/xtarwall/xwatch:<version>` (and `:0`), for Linux x64 and arm64. It runs as a non-root
-  user, works with a read-only root file system, and needs no network for `check` or `scan`:
+  user, works with a read-only root file system and needs no network for `check` or `scan`:
 
   ```bash
   docker run --rm --read-only --tmpfs /tmp --network none --user "$(id -u):$(id -g)" -v "$PWD:/repo" ghcr.io/xtarwall/xwatch:0 check
@@ -254,7 +309,19 @@ open source pull request. What helps most:
 [CONTRIBUTING.md](CONTRIBUTING.md) takes you from clone to a green test in five commands and shows how a rule is made.
 [docs/CODE_MAP.md](docs/CODE_MAP.md) says what is where. We look at new pull requests within a few days.
 
-Thank you to [everyone who has contributed](https://github.com/xtarwall/xwatch/graphs/contributors).
+### Thank you
+
+XWatch is better because of these people. Each of them found something real and fixed it:
+
+<table>
+<tr>
+<td align="center" valign="top" width="50%"><a href="https://github.com/Istiak-ahamed"><img src="https://avatars.githubusercontent.com/u/118664877?v=4&s=128" width="64" height="64" alt="Istiak Ahamed"><br><b>Istiak Ahamed</b></a><br>Made XWatch work on Windows: line endings, the list of allowed folders and the path of your own candidate list (<a href="https://github.com/xtarwall/xwatch/pull/73">#73</a>, <a href="https://github.com/xtarwall/xwatch/pull/74">#74</a>, <a href="https://github.com/xtarwall/xwatch/pull/76">#76</a>).</td>
+<td align="center" valign="top" width="50%"><a href="https://github.com/Vishalattri2110"><img src="https://avatars.githubusercontent.com/u/76685276?v=4&s=128" width="64" height="64" alt="Vishal Attri"><br><b>Vishal Attri</b></a><br>Made the readers for Express, Rust and .NET apps more exact: relative router mounts, <code>Cargo.toml</code> with Windows line endings and nested generic types (<a href="https://github.com/xtarwall/xwatch/pull/77">#77</a>, <a href="https://github.com/xtarwall/xwatch/pull/78">#78</a>, <a href="https://github.com/xtarwall/xwatch/pull/79">#79</a>).</td>
+</tr>
+</table>
+
+Thank you, and thank you to [everyone who has contributed](https://github.com/xtarwall/xwatch/graphs/contributors). The next place here can be yours: pick a
+[good first issue](https://github.com/xtarwall/xwatch/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22).
 
 ## How XWatch works
 
@@ -274,8 +341,8 @@ XWatch has two parts. The client in this repository is open source; its brain is
 XWatch is one of four Xtarwall products, each with its own job:
 
 - **XWatch: Detect.** This repository, free. Maps your app, finds suspected weak spots and writes the fix.
-- **XGuard: Prove.** Runs the real attack on a short-lived copy of your app (never production), on every push, and keeps a signed, hash-chained record of each finding that you can re-check.
-- **XShield: Protect.** A wall around your live app: known attacks blocked, repeat sources slowed, decoy keys that alert when touched, alerts at any hour, and a signed evidence pack after an incident. Starts in observe mode; blocking is your switch.
+- **XGuard: Prove.** Runs the real attack on a short-lived copy of your app (never production), on every push and keeps a signed, hash-chained record of each finding that you can re-check.
+- **XShield: Protect.** A wall around your live app: known attacks blocked, repeat sources slowed, decoy keys that alert when touched, alerts at any hour and a signed evidence pack after an incident. Starts in observe mode; blocking is your switch.
 - **XDefeat: Defeat.** The trap layer inside your own app: whoever gets past the wall is slowed by tarpits, cut off by your own app's hooks and put on the record. Every trap action is off until you switch it on. It never contacts or attacks the attacker's machine.
 
 XGuard, XShield and XDefeat are separate hosted products, in early access: [xtarwall.com/pricing](https://xtarwall.com/pricing/).
@@ -286,7 +353,7 @@ XWatch finds weak spots; [XDefend](https://www.npmjs.com/package/@xtarwall/xdefe
 
 Ask your coding agent to "add XDefend to this app" (the `xtarwall_add_xdefend` tool), or run `xwatch defend`. XWatch maps the app on your machine, detects the framework and returns the install command, the exact lines for it in observe mode and the file they go in, how to switch to block later, two or three decoys picked from your app's map (an unlinked admin-looking route that none of your routes serves, a canary key you configure only by its sha256, a honey record on a route that reads customer data) and what XDefend does not cover. XWatch never edits your code and makes no network call for this; your agent applies the steps after you ask.
 
-XDefend guards JavaScript servers: it has ready-made middleware for Express-style servers (Express, Connect, `node:http`) and a fetch handler for Cloudflare Workers, and any other framework calls the guard's public `decide()` from a hook or middleware (the steps do this for Fastify and Hono on those runtimes). Next.js is not a documented XDefend runtime: the steps say so, use its middleware (`proxy.ts` from Next.js 16) and list what that setup misses. For a framework XWatch does not recognise, it says so instead of guessing.
+The steps XWatch writes today are for JavaScript servers (for Python, Go, Java / Kotlin, PHP, Ruby, .NET and Rust, XDefend has its own packages: follow the [XDefend README](https://github.com/xtarwall/xdefend#install)). For JavaScript, XDefend has ready-made middleware for Express-style servers (Express, Connect, `node:http`) and a fetch handler for Cloudflare Workers, and any other framework calls the guard's public `decide()` from a hook or middleware (the steps do this for Fastify and Hono on those runtimes). Next.js is not a documented XDefend runtime: the steps say so, use its middleware (`proxy.ts` from Next.js 16) and list what that setup misses. For a framework XWatch does not recognise, it says so instead of guessing.
 
 ## Infrastructure as code (read on your machine, shown in full)
 
@@ -372,7 +439,7 @@ is listed as surface only, not as possible. Nothing about it is sent to the brai
 
 ## What it doesn't cover yet
 
-XWatch is not the full engine: no hosted checks on every push, no live protection, and its findings output is redacted (no proof-of-concept, only a digest prefix). The harness behind the numbers above and the ledger verifier are not public yet. None of those results come from a customer's app. [All stated gaps](https://xtarwall.com/#not-yet).
+XWatch is not the full engine: no hosted checks on every push, no live protection and its findings output is redacted (no proof-of-concept, only a digest prefix). The harness behind the numbers above and the ledger verifier are not public yet. None of those results come from a customer's app. [All stated gaps](https://xtarwall.com/#not-yet).
 
 The app check (`xwatch check`) reads each route handler's own code and the helper functions it hands request input to
 (a fixed budget), including helpers in **other files of the same project**, up to 2 file hops from the handler, when
@@ -401,7 +468,7 @@ the helper is reached through:
 
 A project import that cannot be read (a missing file, a value or lambda the reader cannot line up, a `@/` alias no
 config resolves, a non-dependency package name when the tsconfig itself cannot be read) is listed under "Not assessed"
-(calls_unread) when the call carries request input; so is a call that a wildcard, a Go dot import, or a PHP / Ruby
+(calls_unread) when the call carries request input; so is a call that a wildcard, a Go dot import or a PHP / Ruby
 required file missing from the repository may define (language built-ins such as `len`, `trim` or `puts`, and the
 Composer autoloader, are not listed). A chain past 2 file hops, or past the scan's cross-file budget (256 files,
 16 MB), is listed as over_budget. A class from another file whose constructor (`constructor`, `__init__`,
@@ -467,7 +534,7 @@ Configs written for 0.1.x that run `xtarwall-watch mcp` keep working: the alias 
 
 | MCP tool | A2A skill | What it does |
 |---|---|---|
-| `xtarwall_check_app` | (MCP only) | The zero-config app check: maps the app on your machine, asks once before the free brain is used, and returns the report (suspected weak spots with fixes, what was not assessed). Argument: `repoPath`. The same check as `xwatch check`. |
+| `xtarwall_check_app` | (MCP only) | The zero-config app check: maps the app on your machine, asks once before the free brain is used and returns the report (suspected weak spots with fixes, what was not assessed). Argument: `repoPath`. The same check as `xwatch check`. |
 | `xtarwall_add_xdefend` | (MCP only) | The steps to add XDefend (free, open source) to this app in observe mode, with decoys picked from the app's map. Edits nothing itself. Argument: `repoPath`. The same as `xwatch defend`. |
 | `xtarwall_scan_changes` | `scan_changes` | Lists staged, unstaged and untracked changes in a **local** repo (against `HEAD` or the merge-base of `baseRef`), finds which configured candidates the change reaches, assesses them and returns four-state findings plus the signed-ledger check. Arguments: `repoPath` (absolute local path), `baseRef?`, `paths?`, `active?`. |
 | `xtarwall_get_findings` | `get_findings` | The last scan's findings, redacted: no PoC, no target, no evidence; only a 16-hex-character prefix of the proof digest. |
@@ -491,7 +558,7 @@ target, grants, candidates and keys come only from the environment you set.
 
 Repo access is confined: `repoPath` must be an absolute local path in a git work tree (URLs and `git@host:` remotes
 are refused), symlinks that leave the repo are dropped, and `DH_MCP_ALLOWED_ROOTS` narrows which folders may be
-scanned. Git runs without a shell, with hooks, fsmonitor, filters, textconv and global config off, and a timeout.
+scanned. Git runs without a shell, with hooks, fsmonitor, filters, textconv and global config off and a timeout.
 
 ## Your own AI key
 
@@ -698,7 +765,7 @@ runners. It errs on the side of leaving a finding open, never of hiding a real o
   (`GITHUB_SHA` / `CI_COMMIT_SHA`); `workflow_run`, `issue_comment`, `merge_group`, `external_pull_request_event` and
   any other event never close, not even with `--close-fixed`;
 - `xwatch scan --upload` never closes anything (a scan reads only the changed paths), and neither does `--only-proven`;
-- nothing is closed when any finding of this run failed to import, when the run checked no routes, or when the AI
+- nothing is closed when any finding of this run failed to import, when the run checked no routes or when the AI
   surface reader failed or stopped at a cap;
 - a finding stays open when its file is "Not assessed" (or not understood by the AI reader) in this run, or when it
   came from the brain and this run was offline.
@@ -804,7 +871,7 @@ products from [xtarwall.com](https://xtarwall.com/products/), in early access:
 - **XGuard (Prove):** starts a short-lived copy of your app on every push, runs the real attack against it and raises
   an alert only when the attack gets through. You get the proof and the fix. Never production.
 - **XShield (Protect):** XGuard plus a wall around your live app. Known attacks are blocked once you switch blocking on
-  (it starts in observe mode), decoy keys alert when touched, and after an incident you hold a signed evidence pack.
+  (it starts in observe mode), decoy keys alert when touched and after an incident you hold a signed evidence pack.
 - **XDefeat (Defeat):** XShield plus the trap layer inside your own app. Whoever gets past the wall is slowed by
   tarpits, cut off by your app's own hooks and put on the record. Every trap action is off until you switch it on.
 
