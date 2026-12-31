@@ -23,11 +23,14 @@ const CALL_RE = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*\.\s*(get|post|put|patch|delete
 
 type Kind = "root" | "router" | "param";
 
-interface Mount { ownerKey: string; prefix: string[]; targetKey: string }
+interface Mount { ownerKey: string; prefix: string[]; targetKey: string; wrap?: string; file?: string; pos?: number }
+/** a `.use(mw)` without a path, as a plain statement: it runs before every route added to the same router after it. */
+interface OwnUse { file: string; pos: number; text: string }
 
 interface PendingRoute {
   ownerKey: string;
   route: Omit<FoundRoute, "segments"> & { path: string[] };
+  pos?: number;
 }
 
 /** mount-prefix expansion bounds: each key's distinct prefixes stop at LIMITS.maxRoutes; one route's extra
@@ -36,7 +39,9 @@ interface PendingRoute {
 const MAX_EXPANDED = LIMITS.maxRoutes * 2;
 const MAX_MOUNT_STEPS = 50_000;
 
-interface PrefixResult { list: string[][] | null; overflow: boolean; cyclic: boolean }
+/** `wrap`: the text of the middleware in front of the mount, all the way up. */
+interface Prefix { segs: string[]; wrap: string }
+interface PrefixResult { list: Prefix[] | null; overflow: boolean; cyclic: boolean }
 
 export interface NodeSignals { globalGuard: boolean; globalRateLimit: boolean }
 
@@ -44,7 +49,7 @@ function splitPath(p: string): string[] {
   return p.split("/").filter((s) => s !== "");
 }
 
-function resolveSpec(fromFile: string, spec: string, paths: Set<string>): string | null {
+export function resolveSpec(fromFile: string, spec: string, paths: Set<string>): string | null {
   let base: string;
   if (spec.startsWith(".")) base = normalize(join(dirname(fromFile), spec));
   else if (spec.startsWith("@/") || spec.startsWith("~/")) base = spec.slice(2);
@@ -58,6 +63,23 @@ function resolveSpec(fromFile: string, spec: string, paths: Set<string>): string
   return null;
 }
 
+/** is the statement at `at` inside an if / loop / switch / callback of its function? Walks out through the open braces
+ *  (bounded); a `{` that follows `)` or `=>` of a plain function is where the search ends. */
+function conditionalAt(s: string, at: number): boolean {
+  let d = 0;
+  for (let k = at - 1, steps = 0; k >= 0; k--) {
+    if (++steps > 20_000) return true;
+    const c = s[k];
+    if (c === "}") d++;
+    else if (c === "{") {
+      if (d > 0) { d--; continue; }
+      const line = s.slice(Math.max(s.lastIndexOf("\n", k) + 1, k - 300), k);
+      return !(/^\s*$/.test(line) || /\bfunction\b|=>\s*$/.test(line)) || /\b(?:if|for|while|switch|else|catch)\b/.test(line);
+    }
+  }
+  return false;
+}
+
 export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Discovery & { signals: NodeSignals } {
   const paths = new Set(files.map((f) => f.path));
   const byPath = new Map(files.map((f) => [f.path, f]));
@@ -67,6 +89,7 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
   const pending: PendingRoute[] = [];
   const uncovered: CoverageEntry[] = [];
   const signals: NodeSignals = { globalGuard: false, globalRateLimit: false };
+  const ownUses = new Map<string, OwnUse[]>();
   const useTexts: { text: string; targetKey: string | null; scoped: boolean }[] = [];
 
   for (const f of files) {
@@ -92,14 +115,30 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
     while ((mm = instRe.exec(s))) local.set(mm[1], /Router/.test(mm[2]) ? "router" : "root");
     const exportDef = /\bexport\s+default\s+([A-Za-z_$][\w$]*)\s*;?/.exec(s) ?? /\bmodule\.exports\s*=\s*([A-Za-z_$][\w$]*)/.exec(s);
     if (exportDef && local.has(exportDef[1])) aliases.set(`${f.path}#default`, `${f.path}#${exportDef[1]}`);
+    // a function that builds a router and returns it: `app.use(createApiRouter())`, `const r = await createApiRouter()`
+    for (const [v, kind] of local) {
+      if (kind !== "router" || !new RegExp(`\\breturn\\s+${v.replace(/\$/g, "\\$")}\\s*[;\\n}]`).test(s)) continue;
+      const at = new RegExp(`\\b(?:const|let|var)\\s+${v.replace(/\$/g, "\\$")}\\b`).exec(s)?.index ?? 0;
+      const fns = [...s.slice(0, at).matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(|\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\([^()]*\)\s*(?::[^=;\n]{0,200})?=>/g)];
+      const last = fns[fns.length - 1];
+      if (last) aliases.set(`${f.path}#fn:${last[1] ?? last[2]}`, `${f.path}#${v}`);
+    }
 
     const keyFor = (recv: string): string => {
       if (local.has(recv)) { kinds.set(`${f.path}#${recv}`, local.get(recv)!); return `${f.path}#${recv}`; }
       kinds.set(`${f.path}#default`, kinds.get(`${f.path}#default`) ?? "param");
       return `${f.path}#default`;
     };
-    const targetKey = (ident: string): string | null => {
+    const targetKey = (ident: string, depth = 0): string | null => {
       if (local.has(ident)) return `${f.path}#${ident}`;
+      const made = depth > 0 ? null : /^(?:await\s+)?([A-Za-z_$][\w$]*)\s*\([^()]*\)$/.exec(ident)
+        ?? (/^[A-Za-z_$][\w$]*$/.test(ident) ? new RegExp(`\\b(?:const|let|var)\\s+${ident.replace(/\$/g, "\\$")}\\s*=\\s*(?:await\\s+)?(?!require\\b|import\\b)([A-Za-z_$][\\w$]*)\\s*\\(`).exec(s) : null);
+      if (made) {
+        const im = imports.find((i) => i.names.includes(made[1]) || i.def === made[1]);
+        const file = im ? resolveSpec(f.path, im.spec, paths) : f.path;
+        if (file) return `${file}#fn:${made[1]}`;
+      }
+      if (!/^[A-Za-z_$][\w$]*$/.test(ident)) return null;
       for (const im of imports) {
         const file = resolveSpec(f.path, im.spec, paths);
         if (!file) continue;
@@ -178,7 +217,7 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
         if (!bodyKnown) { const far = importedBody(text, last.start + (s.slice(last.start, last.end).length - s.slice(last.start, last.end).trimStart().length)); if (far) { sinkCode = far.code; sinkMasked = far.masked; sinkFile = far.file; } }
       }
       const wrappers = mid.map((a) => src.code.slice(a.start, a.end)).join("\n");
-      pending.push({ ownerKey, route: { file: f.path, line, method: method as Method, path: pathLit, code, masked, wrappers, imports: importSpecs, bodyKnown, ...(sinkCode !== undefined ? { sinkCode, sinkMasked, sinkFile } : {}) } });
+      pending.push({ ownerKey, pos: callIdx, route: { file: f.path, line, method: method as Method, path: pathLit, code, masked, wrappers, imports: importSpecs, bodyKnown, ...(sinkCode !== undefined ? { sinkCode, sinkMasked, sinkFile } : {}) } });
     };
     const pathOf = (a: { start: number; end: number } | undefined): string[] | null => {
       if (!a) return null;
@@ -243,9 +282,14 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
         const p = args.length >= 2 ? pathOf(args[0]) : null;
         const rest = p ? args.slice(1) : args;
         const texts = rest.map((a) => src.code.slice(a.start, a.end));
-        for (const t of texts) {
-          const k = p ? targetKey(t.trim()) : null;
-          if (p && k) mounts.push({ ownerKey, prefix: p, targetKey: k });
+        // a path that is there but not plain (`app.use(base + "/x", r)`) is no mount we can place
+        const plain = p !== null || args.every((a) => !/^\s*["'`+]|["'`]/.test(s.slice(a.start, a.end)));
+        const keys = texts.map((t) => (plain ? targetKey(t.trim()) : null));
+        const statement = /(?:^|[;{}\n])\s*$/.test(s.slice(Math.max(0, mm.index - 40), mm.index)) && !conditionalAt(s, mm.index);
+        for (const [i, t] of texts.entries()) {
+          const k = keys[i];
+          if (k) mounts.push({ ownerKey, prefix: p ?? [], targetKey: k, wrap: texts.slice(0, i).filter((_, j) => !keys[j]).join("\n"), file: f.path, pos: mm.index });
+          if (!p && plain && statement) { const l = ownUses.get(ownerKey) ?? []; l.push({ file: f.path, pos: mm.index, text: t }); ownUses.set(ownerKey, l); }
           useTexts.push({ text: t, targetKey: k, scoped: !!p || !isRoot });
         }
       } else if (verb === "register") {
@@ -280,13 +324,17 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
     const k = canon(m.targetKey);
     byTarget.set(k, [...(byTarget.get(k) ?? []), m]);
   }
+  /** the plain `.use(mw)` texts of a router that stand before `pos` in the same file (mounted routers are not middleware). */
+  const usesBefore = (key: string, file: string | undefined, pos: number | undefined): string =>
+    file === undefined || pos === undefined ? "" : (ownUses.get(key) ?? []).filter((u) => u.file === file && u.pos < pos && !mounts.some((m) => m.file === u.file && m.pos === u.pos && canonOwners.has(canon(m.targetKey)))).map((u) => u.text).join("\n");
+  const canonOwners = new Set([...pending.map((p) => canon(p.ownerKey)), ...mounts.map((m) => canon(m.ownerKey))]);
   // memoized per (key, depth); a result that touched a cycle depends on the walk's stack, so it is not memoized
   const memo = new Map<string, PrefixResult>();
   let steps = 0;
   const prefixes = (key: string, depth: number, stack: Set<string>): PrefixResult => {
     const k = canon(key);
     const ms = byTarget.get(k);
-    if (!ms || ms.length === 0) return { list: kinds.get(k) === "router" ? null : [[]], overflow: false, cyclic: false };
+    if (!ms || ms.length === 0) return { list: kinds.get(k) === "router" ? null : [{ segs: [], wrap: "" }], overflow: false, cyclic: false };
     if (depth > 6) return { list: null, overflow: false, cyclic: false };
     if (stack.has(k)) return { list: null, overflow: false, cyclic: true };
     const mk = `${depth}|${k}`;
@@ -294,20 +342,24 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
     if (hit) return hit;
     if (++steps > MAX_MOUNT_STEPS) return { list: null, overflow: true, cyclic: true };
     stack.add(k);
-    const out: string[][] = [];
-    const seen = new Set<string>();
+    const out: Prefix[] = [];
+    const seen = new Map<string, Prefix>();
     let overflow = false, cyclic = false;
     for (const m of ms) {
       const up = prefixes(m.ownerKey, depth + 1, stack);
       overflow ||= up.overflow; cyclic ||= up.cyclic;
       if (!up.list) continue;
       for (const u of up.list) {
-        const segs = [...u, ...m.prefix];
+        const segs = [...u.segs, ...m.prefix];
+        const wrap = [u.wrap, usesBefore(m.ownerKey, m.file, m.pos), m.wrap ?? ""].filter(Boolean).join("\n").slice(0, 16_384);
         const id = segs.join("\0");
-        if (seen.has(id)) continue;
+        const old = seen.get(id);
+        // the same place reached twice behind different middleware: neither set is certain, so it only blocks a "none"
+        if (old) { if (old.wrap !== wrap) old.wrap = "authMaybe()"; continue; }
         if (out.length >= LIMITS.maxRoutes) { overflow = true; break; }
-        seen.add(id);
-        out.push(segs);
+        const one = { segs, wrap };
+        seen.set(id, one);
+        out.push(one);
       }
     }
     stack.delete(k);
@@ -329,9 +381,11 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
     if (!pre.list) { uncovered.push({ file: rest.file, line: rest.line, reason: "mount_unresolved", method: rest.method }); continue; }
     // the first mount always counts; extra combinations only while the finder is under MAX_EXPANDED
     let cut = pre.overflow;
+    const own = usesBefore(p.ownerKey, rest.file, p.pos);
     pre.list.forEach((u, i) => {
       if (i > 0 && found.length >= MAX_EXPANDED) { cut = true; return; }
-      found.push({ ...rest, segments: [...u, ...path] });
+      const wrap = [u.wrap, own].filter(Boolean).join("\n");
+      found.push({ ...rest, ...(wrap ? { wrappers: `${rest.wrappers}\n${wrap}` } : {}), segments: [...u.segs, ...path] });
     });
     if (cut) uncovered.push({ file: rest.file, line: rest.line, reason: "mount_unresolved", method: rest.method });
   }

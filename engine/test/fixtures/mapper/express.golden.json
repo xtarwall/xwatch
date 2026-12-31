@@ -16,7 +16,7 @@
           "lit:other",
           "lit:other"
         ],
-        "guard": "unknown",
+        "guard": "session",
         "ownerCheck": "unknown",
         "touches": [
           "personal_data"

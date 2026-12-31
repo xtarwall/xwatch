@@ -37,6 +37,7 @@ import { prepareCs } from "./lang/dotnet/source.ts";
 import { prepareRust } from "./lang/rust/source.ts";
 import { mapRust } from "./lang/rust/index.ts";
 import type { RepoSignals } from "./facts.ts";
+import { helperGuard } from "./jsguard.ts";
 import type { CoverageEntry, FoundRoute, HandleEntry } from "./types.ts";
 import type { AppSummary, RouteFacts } from "./summary-v1.ts";
 import { DEPS, LIMITS, METHODS } from "./summary-v1.ts";
@@ -108,6 +109,9 @@ export function packFramework(files: RepoFile[], pack: "python" | "jvm" | "go" |
 }
 
 export class MapperInvariantError extends Error {}
+
+/** a path that ENDS in a way in; anything after it (`/login/history`, `/users/register-device`) is a route like any other. */
+const WAY_IN = /\/(?:log-?in|sign-?in|sign-?up|register|forgot-?password|password\/(?:forgot|email)|reset-?password|password\/reset)\/?$/i;
 
 function skippedToCoverage(s: SkippedFile): CoverageEntry {
   return { file: s.path, line: 0, reason: s.reason };
@@ -203,9 +207,19 @@ export function mapFiles(allFiles: RepoFile[], skipped: SkippedFile[] = [], list
   };
 
   // facts, then a stable order: (file, line, method)
+  const jsByPath = new Map(files.map((f) => [f.path, f]));
+  const jsPaths = new Set(jsByPath.keys());
   const rows = found.map((r) => {
     const shape = shapeOf(r.segments);
     const facts = r.facts ?? handlerFacts({ method: r.method, shape, code: r.code, masked: r.masked, wrappers: r.wrappers, imports: r.imports, bodyKnown: r.bodyKnown, segments: r.segments }, sig);
+    // sign-in checked by a helper of the repo the handler calls first (JS / TS only)
+    if (!r.facts && r.bodyKnown && (facts.guard === "none" || facts.guard === "unknown")) {
+      const h = helperGuard(r, jsByPath, jsPaths, cache);
+      if (h === "session") facts.guard = "session";
+      else if (h === "maybe") facts.guard = "unknown";
+    }
+    // the way in itself (sign in, sign up, "I forgot my password") cannot ask for a sign-in: never called unprotected
+    if (facts.guard === "none" && r.method === "POST" && WAY_IN.test("/" + r.segments.join("/"))) facts.guard = "unknown";
     return { r, shape: shape.slice(0, LIMITS.maxTagsPerRoute), facts };
   });
   rows.sort((a, b) => (a.r.file < b.r.file ? -1 : a.r.file > b.r.file ? 1 : 0) || a.r.line - b.r.line
