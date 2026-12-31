@@ -84,7 +84,7 @@ jobs:
 
               $SENTENCE
 
-          One signature covers all your contributions. You keep ownership of your work. Questions: licensing@xtarwall.com" >/dev/null
+          You do this only once: one signature covers this and all your later pull requests. You keep ownership of your work. Questions: licensing@xtarwall.com" >/dev/null
           fi
           status failure "Please sign the contributor agreement (see the comment)"
           exit 1

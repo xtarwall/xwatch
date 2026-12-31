@@ -83,7 +83,7 @@ There is no formatter and no linter. Write like the lines around yours and do no
 - **A good pull request** does one thing, has a test that fails without the change and says what was wrong and how you checked it. It leaves the files under [Do not edit by hand](docs/CODE_MAP.md#do-not-edit-by-hand) alone.
 - If a user would notice the change, add one line under `## Unreleased` in `CHANGELOG.md`.
 - **Checks:** on your first pull request the checks wait until one of us starts them. That is a GitHub safety setting and says nothing about your change.
-- **Answer:** we look at new pull requests within a few days.
+- **Answer:** we look at new pull requests within a few days, and every issue gets an answer or a fix within 15 days.
 
 Report a security problem in XWatch privately, as [SECURITY.md](SECURITY.md) describes, never in a public issue.
 
