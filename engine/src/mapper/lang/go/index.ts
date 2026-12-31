@@ -388,7 +388,7 @@ export function mapGo(files: RepoFile[]): GoMapResult {
     const { code, masked } = text(fn.gf, { start: fn.params.start, end: fn.body.end });
     if (masked.length > BODY_CAP) return false;
     const gin = /\bgin\.(?:Context|HandlerFunc)\b/.test(masked.slice(0, fn.body.start - fn.params.start)) ;
-    const enforce = new Set<string>(), read = new Set<string>(), distrust = new Set<string>(), seen = new Set<string>();
+    const enforce = new Set<string>(), read = new Set<string>(), distrust = new Set<string>(), seen = new Set<string>(), refuses = new Set<string>();
     if (depth < 3) for (const c of masked.slice(fn.body.start - fn.params.start).matchAll(/(?<![\w.])(?:([A-Za-z_]\w*)\.)?([A-Za-z_]\w*)\s*\(/g)) {
       const name = c[2]!;
       if (seen.has(c[0]) || /^(?:if|for|switch|return|func|string|len|append|make|panic)$/.test(name)) continue;
@@ -397,10 +397,11 @@ export function mapGo(files: RepoFile[]): GoMapResult {
       const ds = c[1] && c[1] === fn.recvName && fn.recv ? methodsOf(fn.gf, fn.recv, name) : c[1] ? [] : funcsFor(fn.gf, name);
       if (ds.length !== 1 || ds[0]!.key === fn.key) continue;
       const d = ds[0]!, b = d.gf.src.masked.slice(d.body.start, Math.min(d.body.end, d.body.start + BODY_CAP));
-      if (gin && gateHolds(d, depth + 1)) enforce.add(name);
+      if (/^\s*\{\s*[\w.]*Abort\w*\s*\([^{}]*\)\s*\}?\s*$/.test(b)) refuses.add(name);
+      else if (gin && gateHolds(d, depth + 1)) enforce.add(name);
       else if (d.result.trim() && (/\bHeader\b|\bGetHeader\s*\(|\bCookies?\s*\(|\bBasicAuth\s*\(/.test(b) || SAYS_401.test(b))) { if (/^\s*\{\s*return\s+(?:true|nil)\s*\}?\s*$/.test(b)) distrust.add(name); else read.add(name); }
     }
-    const out = holds(code, masked, "go", gin ? "filter" : "gate", { enforce, read, distrust, presence: true, ...(gin ? { refuse: /\bAbort\w*\s*\(/ } : {}) });
+    const out = holds(code, masked, "go", gin ? "filter" : "gate", { enforce, read, distrust, refuses, presence: true, ...(gin ? { refuse: /\bAbort\w*\s*\(/ } : {}) });
     gateMemo.set(fn.key, out);
     return out;
   };

@@ -361,18 +361,21 @@ function emit(ctx: Ctx, at: { file: string; line: number }, method: Method, segs
 
 const DEF_KIND = new WeakMap<Def, GuardKind>();
 /** what a filter / helper def amounts to, worked out once per def. */
-function defKind(d: Def): GuardKind {
+function defKind(d: Def, find?: Find): GuardKind {
   let k = DEF_KIND.get(d);
-  if (k === undefined) { k = bodyKind(defText(d), namedKind(d.name)); DEF_KIND.set(d, k); }
+  if (k === undefined) { DEF_KIND.set(d, "maybe"); k = bodyKind(defText(d), namedKind(d.name), find); DEF_KIND.set(d, k); }
   return k;
 }
 /** A filter, callback or helper body decides (review items 7 and 8): an identity check gives its kind; a conventional
  *  guard name counts only when the body refuses the request or defers to `super`; a body that refuses without saying
  *  who is "maybe" (never "clear"); a stub or a body that never refuses is never a guard ("maybe" when guard-named). */
-function bodyKind(t: { code: string; masked: string }, named: GuardKind | null): GuardKind {
+function bodyKind(t: { code: string; masked: string }, named: GuardKind | null, find?: Find): GuardKind {
   const body = classifyText(t.masked, t.code);
   // the name of the check is there; it counts when nobody unknown gets past the filter (flow.ts)
-  const held = holds(t.code, t.masked, "ruby", "filter");
+  // a filter that first asks another one (`require_member` calls `require_login`): that one is read too
+  const enforce = new Set<string>();
+  if (find && body !== "clear") for (const x of [...t.masked.matchAll(/^[ \t]*([a-z_]\w{0,60}[?!]?)(?=[ \t]*(?:$|\())/gm)].slice(0, 40)) { const d = find(x[1]!); if (d && d !== "ambiguous" && STRENGTH[defKind(d, find)] >= STRENGTH.session) enforce.add(x[1]!); }
+  const held = holds(t.code, t.masked, "ruby", "filter", enforce.size ? { enforce } : {});
   if (STRENGTH[body] >= STRENGTH.session) return held ? body : "maybe";
   // `redirect_to "/login"`: the address is a string, so it is read in the text that keeps strings
   const refuses = REFUSE.test(t.masked) || /(?<![\w.])redirect_to\s*\(?\s*["']\/?(?:[\w-]+\/){0,3}(?:log_?in|sign_?in|session\/new|sessions\/new)["']/.test(t.code);
@@ -384,7 +387,7 @@ function bodyKind(t: { code: string; masked: string }, named: GuardKind | null):
 /** guard helpers a body calls (bare `name` / `name!` / `name(...)` calls resolved through `find`); clear helpers are
  *  folded into the extra text (strong params, loaders). A guard helper called under a modifier or inside an `if` /
  *  `unless` / `case` block is weak. One level deep, capped. */
-function helperCalls(src: { code: string; masked: string }, find: Find, self: string): { guards: RbGuard[]; code: string; masked: string } {
+function helperCalls(src: { code: string; masked: string }, find: Find, self: string, action = false): { guards: RbGuard[]; code: string; masked: string } {
   const masked = src.masked;
   const nested = nestedIn(src.code);
   const guards: RbGuard[] = [];
@@ -398,9 +401,11 @@ function helperCalls(src: { code: string; masked: string }, find: Find, self: st
     const d = find(n);
     if (!d) continue;
     if (d === "ambiguous") { guards.push(MAYBE); continue; }
-    const k = defKind(d);
+    const k = defKind(d, find);
+    // a helper that only writes the refusal (`head :unauthorized`) does not stop the action that called it
+    const stops = !action || /[!]$/.test(n) || /\b(?:raise|throw|halt)\b/.test(defText(d).masked) || /\bperformed\?/.test(masked);
     if (k === "clear") { const t = defText(d); code += "\n" + t.code; mk += "\n" + t.masked; }
-    else guards.push({ kind: k, weak: k === "maybe" || !certainAt(masked, m.index!, n.length) || nested(m.index!) });
+    else guards.push({ kind: k, weak: k === "maybe" || !stops || !certainAt(masked, m.index!, n.length) || nested(m.index!) });
   }
   return { guards, code, masked: mk };
 }
@@ -510,11 +515,11 @@ function chainFor(ctx: Ctx, cls: ClassInfo, action: string, root: string): Chain
   for (const [name, a] of active) {
     let kind: GuardKind;
     if (a.kind) kind = a.kind;
-    else if (a.inline) kind = bodyKind(a.inline, null);
+    else if (a.inline) kind = bodyKind(a.inline, null, find);
     else {
       const d = find(name);
       if (d) {
-        kind = defKind(d);
+        kind = defKind(d, find);
         if (kind === "clear") { const t = defText(d); extraCode += "\n" + t.code; extraMasked += "\n" + t.masked; }
       } else kind = namedKind(name) ?? (CLEAR_CALLBACKS.test(name) ? "clear" : "maybe");
     }
@@ -553,7 +558,7 @@ function memoFor(ctx: Ctx, cls: ClassInfo, action: string, root: string): Memo {
     const chain = chainFor(ctx, cls, action, root);
     const d = chain.find(action);
     const body = d ? defText(d) : { code: "", masked: "" };
-    m = { chain, body, bodyKnown: !!d, ...(d ? { file: d.file.path } : {}), hc: d ? helperCalls(body, chain.find, action) : { guards: [], code: "", masked: "" } };
+    m = { chain, body, bodyKnown: !!d, ...(d ? { file: d.file.path } : {}), hc: d ? helperCalls(body, chain.find, action, true) : { guards: [], code: "", masked: "" } };
     byAction.set(action, m);
   }
   return m;

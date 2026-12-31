@@ -419,7 +419,7 @@ class Repo {
     const def = sym && f ? this.def(sym.file, sym.name, "def") : null;
     if (!def || !f) return false;
     if (d.kind === "maybe" || d.kind === "clear") return true;
-    return /admin|superuser|role/i.test(d.name) && !/role|admin|superuser|staff|scope|perm/i.test(f.src.masked.slice((def.paren?.end ?? def.at), def.body.end));
+    return /admin|superuser|role/i.test(d.name) && !/role|admin|superuser|staff|scope|perm/i.test(f.src.code.slice((def.paren?.end ?? def.at), def.body.end));
   }
   private resolveDep(pf: PyFile, name: string, depth: number): DepKind {
     if (depth > 3) return "maybe";
@@ -569,7 +569,7 @@ export function mapPython(files: RepoFile[]): PyMapResult {
     }, sig, drfView);
     adjust?.(facts);
     // the view lives in another file than its url rule (Django): a Possible finding's check line is looked up there
-    found.push({ file: at.file, line: at.line, method, segments, code: handler.code, masked: handler.masked, wrappers: "", imports: pf.imports.all, bodyKnown, facts, lang: "python", ...(pf.imports.all.some((x) => /^fastapi\b/.test(x)) ? { typed: true } : {}), ...(/<(?:int|float|uuid):/.test(path) ? { scalars: [...path.matchAll(/<(?:int|float|uuid):(\w+)>/g)].map((x) => x[1]).join(",") } : {}), ...(anyMethod ? { anyMethod } : {}), ...(pf.path !== at.file ? { sinkFile: pf.path } : {}) });
+    found.push({ file: at.file, line: at.line, method, segments, code: handler.code, masked: handler.masked, wrappers: "", imports: pf.imports.all, bodyKnown, facts, lang: "python", ...((lay.fastapi && !lay.flask && !lay.django) || pf.imports.all.some((x) => /^fastapi\b/.test(x)) ? { typed: true } : {}), ...(/<(?:int|float|uuid):/.test(path) ? { scalars: [...path.matchAll(/<(?:int|float|uuid):(\w+)>/g)].map((x) => x[1]).join(",") } : {}), ...(anyMethod ? { anyMethod } : {}), ...(pf.path !== at.file ? { sinkFile: pf.path } : {}) });
   };
   const defText = (pf: PyFile, d: PyDef): Wrap => plainWrap(text(pf, { start: d.at, end: d.body.end }));
   const decText = (pf: PyFile, d: PyDef): Wrap => d.decorators.reduce((w, s) => addWrap(w, depWrap(repo, pf, s)), EMPTY);

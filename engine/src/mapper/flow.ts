@@ -22,6 +22,8 @@ export interface FlowOptions {
   distrust?: ReadonlySet<string>;
   /** a credential that is only there counts as a check (a dependency that asks for one). */
   presence?: boolean;
+  /** functions of the repo whose whole work is to refuse (`a.abort401(ctx)`). */
+  refuses?: ReadonlySet<string>;
   /** the only answers that stop the request, where most do not (gin: `Abort...`). */
   refuse?: RegExp;
 }
@@ -37,7 +39,7 @@ interface Span { start: number; end: number }
 const MAX_TEXT = 64 * 1024, MAX_DEPTH = 40, MAX_NODES = 4_000;
 
 interface Words { enforce: RegExp; read: RegExp; self: RegExp; guest: RegExp | null; raw: RegExp; exit: RegExp | null; refuse: RegExp }
-const NEVER = /$^/;
+const NEVER = /(?!)/;
 const WORDS: Record<FlowLang, Words> = {
   js: {
     enforce: /(?<![\w$])(?:auth\.protect|(?:[\w$]+\.)?(?:require(?:Auth|User|Session|Login|Admin|Role|ApiKey|Authentication)|ensure(?:Authenticated|Auth|LoggedIn|Admin)|assert(?:Admin|Auth|Authenticated|User|Session))|jwt\.verify|jwtVerify|(?:[\w$]+\.)*constructEvent(?:Async)?|(?:[\w$]+\.)*webhooks\.unmarshal|(?:wh|webhook|svix)\.verify)\s*\(/,
@@ -50,7 +52,7 @@ const WORDS: Record<FlowLang, Words> = {
   },
   go: {
     enforce: NEVER,
-    read: /(?:\b[\w]+\.)*\b(?:[rR]equire(?:Auth|User|Login|Session|APIKey|ApiKey|Admin|Role)\w*|[eE]nsureAuth\w*|[mM]ustAuth\w*|(?:Is|is)Authenticated|[vV]erify(?:Token|JWT|APIKey|Signature|Webhook\w*)|[cC]heck(?:APIKey|Auth|Session|Token)\w*|[vV]alidate(?:APIKey|Token|Session)\w*|[hH]asRole|[rR]equireAnyRole|[aA]uthenticate\w*|\w*(?:UserFrom|userFrom|CurrentUser|currentUser|ClaimsFrom|claimsFrom|IdentityFrom|PrincipalFrom)\w*|\w*(?:[gG]et|[fF]ind|[lL]ookup|[lL]oad|[rR]ead|[vV]erify|[vV]alidate|[pP]arse|[cC]heck)\w*(?:User|Session|Claims|Token|Auth|Identity|Principal|Credential)\w*|jwt\.Parse\w*|jwtauth\.FromContext|ConstructEvent\w*|ConstantTimeCompare|hmac\.Equal|BasicAuth)\s*\(|\.Context\(\)\.Value\s*\(|\b(?:c|ctx)\.(?:Get|MustGet|Locals|Value|GetString|GetInt\w*|GetUint\w*)\s*\(/,
+    read: /(?:\b[\w]+\.)*\b(?:[rR]equire(?:Auth|User|Login|Session|APIKey|ApiKey|Admin|Role)\w*|[eE]nsureAuth\w*|[mM]ustAuth\w*|[iI]s(?:Authenticated|Admin|LoggedIn|SignedIn)|[vV]erify(?:Token|JWT|APIKey|Signature|Webhook\w*)|[cC]heck(?:APIKey|Auth|Session|Token)\w*|[vV]alidate(?:APIKey|Token|Session)\w*|[hH]asRole|[rR]equireAnyRole|[aA]uthenticate\w*|\w*(?:UserFrom|userFrom|CurrentUser|currentUser|ClaimsFrom|claimsFrom|IdentityFrom|PrincipalFrom)\w*|\w*(?:[gG]et|[fF]ind|[lL]ookup|[lL]oad|[rR]ead|[vV]erify|[vV]alidate|[pP]arse|[cC]heck)\w*(?:User|Session|Claims|Token|Auth|Identity|Principal|Credential)\w*|jwt\.Parse\w*|jwtauth\.FromContext|ConstructEvent\w*|ConstantTimeCompare|hmac\.Equal|BasicAuth)\s*\(|\.Context\(\)\.Value\s*\(|\b(?:c|ctx)\.(?:Get|MustGet|Locals|Value|GetString|GetInt\w*|GetUint\w*)\s*\(/,
     self: /^(?:[\w.]*\.(?:Role|IsAdmin)\b)/,
     guest: null,
     raw: /\bHeader\b|\bGetHeader\s*\(|\bCookies?\s*\(|\bBearer|\bAuthorization\b/,
@@ -62,12 +64,12 @@ const WORDS: Record<FlowLang, Words> = {
     read: /\bAuth::(?:check|user|id|guard|attempt)\s*\(|\bauth\s*\([^()]*\)\s*->\s*(?:check|user|id)\s*\(|->user\s*\(\s*\)|->getUser\s*\(\s*\)|\bGate::(?:allows|check)\s*\(|->(?:can|isGranted|hasRole|isAdmin|hasValid\w*Signature\w*|hasValidSignature)\s*\(|\bhash_equals\s*\(|\bhash_hmac\s*\(|\bverify\w*\s*\(|->(?:tokenCan|check|validate\w*Token)\s*\(/,
     self: /^(?:\$\w+(?:->\w+)*->(?:is_admin|role)\b|\$user\b|\$_SESSION\b)/,
     guest: /\bAuth::guest\s*\(|\bauth\s*\([^()]*\)\s*->\s*guest\s*\(|\bGate::denies\s*\(|->cannot\s*\(/,
-    raw: /->header\s*\(|->headers\b|->bearerToken\s*\(|->cookie\s*\(|\$_SERVER\b|->get(?:Password)\s*\(|->input\s*\(\s*['"](?:\w*token|api_?key)/i,
+    raw: /->(?:get|query|input)\s*\(\s*['"]\w*(?:key|token|secret|signature)\w*['"]|->header\s*\(|->headers\b|->bearerToken\s*\(|->cookie\s*\(|\$_SERVER\b|->get(?:Password)\s*\(|->input\s*\(\s*['"](?:\w*token|api_?key)/i,
     exit: /^(?:abort|exit|die)\b/,
     refuse: /\b40[13]\b|\bHTTP_(?:FORBIDDEN|UNAUTHORIZED)\b|\bredirect\s*\(|[rR]edirect|\bAuthenticationException\b|\bAuthorizationException\b|\bAccessDenied|\bUnauthorized|->unauthenticated\s*\(|->guest\s*\(/,
   },
   jvm: {
-    enforce: NEVER,
+    enforce: /\bconstructEvent\s*\(/,
     read: /\bgetUserPrincipal\s*\(|\bisAuthenticated\s*\(|\bgetAuthentication\s*\(|\bisUserInRole\s*\(|\bprincipal\s*(?:<[^<>\n]{0,200}>)?\s*\(|\bcall\.(?:principal|authentication|sessions)\b|\b(?:verify|validate|check)\w*(?:Token|Signature|Session|Key|Jwt|Webhook)\w*\s*\(|\bconstructEvent\s*\(|\b\w*(?:[cC]urrentUser|[gG]etUser|[aA]uthenticate)\w*\s*\(|\b(?:MessageDigest\.isEqual|hasRole|hasAuthority|isAdmin)\s*\(/,
     self: /^(?:[\w.]*\b(?:principal|authentication|currentUser|user)\b|[\w.()?]*\b(?:getRole|isAdmin|role)\b)/,
     guest: /\bAnonymousAuthenticationToken\b/,
@@ -76,7 +78,7 @@ const WORDS: Record<FlowLang, Words> = {
     refuse: /\b40[13]\b|\bUNAUTHORIZED\b|\bFORBIDDEN\b|Unauthorized|Forbidden|\bsendError\s*\(|\bsendRedirect\s*\(|respondRedirect|redirect:/,
   },
   csharp: {
-    enforce: NEVER,
+    enforce: /\bConstructEvent\s*\(/,
     read: /\bIsAuthenticated\b|\bIsInRole\s*\(|\bHasClaim\s*\(|\bFindFirst(?:Value)?\s*\(|\b(?:Verify|Validate|Check)\w*(?:Token|Signature|Session|Key|Webhook)\w*\s*\(|\bConstructEvent\s*\(|\bFixedTimeEquals\s*\(|\bGetUserAsync\s*\(|\bGetUserId\s*\(|\bIsAdmin\b|\bAuthorizeAsync\s*\(/,
     self: /^(?:[\w.?!()]*\bUser\b[\w.?!]*\b(?:IsAuthenticated|IsAdmin|Role)\b|[\w.?!]*\b(?:Role|IsAdmin)\b|[\w.?!]*\bCurrentUser\b)/,
     guest: null,
@@ -291,6 +293,7 @@ function readPython(m: string): Node[] {
     let k = i, d = 0;
     for (; k < m.length; k++) {
       const c = m[k]!;
+      if ((c === '"' || c === "'") && m[k + 1] === c && m[k + 2] === c) { const e = m.indexOf(c + c + c, k + 3); k = e < 0 ? m.length : e + 2; continue; } // a docstring keeps its line open
       if (c === "(" || c === "[" || c === "{") d++;
       else if (c === ")" || c === "]" || c === "}") d--;
       else if (c === "\n" && d <= 0 && m[k - 1] !== "\\") break;
@@ -472,11 +475,13 @@ class Walk {
     if (this.named(t)) return this.lang === "jvm" && /SecurityContextHolder/.test(t) && /isAuthenticated/.test(t) ? null : "id";
     if (this.raws.has(root) || (this.w.raw.test(c) && !/[=<>]/.test(t.replace(/->|=>/g, "")))) {
       // a yes / no question asked about the credential: `known(token)`, `tokens.has(t)`
-      const f = /([A-Za-z_]\w*)\s*(?:\([\s\S]*\)|\?)$/.exec(t);
+      const f = /([A-Za-z_]\w*)\s*(?:[?!]?\([\s\S]*\)|\?)$/.exec(t);
       const own = f && (this.w.raw.test(f[0].slice(0, f[1]!.length)) || this.w.raw.test(c.slice(0, f.index)) || (f.index > 0 && this.raws.has(root))); // asked of the headers themselves (`headers.has("x")`): only that it is there
       if (f && !own && !RAW_OP.test(f[1]! + "(")) { if (NO_FN.test(f[1]!)) return this.o.presence ? "neg" : null; if (YES_FN.test(f[1]!)) return "id"; return null; }
       return "raw";
     }
+    const ix = /^[\w$.>-]+\[([^\[\]]+)\]$/.exec(t); // `keys[token]`: found by the credential
+    if (ix && !this.w.raw.test(t.slice(0, t.indexOf("["))) && [...ix[1]!.matchAll(/[$@]?[A-Za-z_$][\w$]*/g)].some((x) => this.raws.has(x[0]) || this.ids.has(x[0]))) return "id";
     const f = /^(?:[\w$.>:\\-]*?)([A-Za-z_]\w*)\s*\(([\s\S]*)\)$/.exec(t);
     if (f && !/^(?:await)$/.test(f[1]!)) {
       const a = [...f[2]!.matchAll(/[$@]?[A-Za-z_$][\w$]*/g)].slice(0, 40).map((x) => x[0]);
@@ -588,7 +593,7 @@ class Walk {
     if (!kind) return;
     for (const n of list) {
       if (n === "_" || n === "nil") continue;
-      if (ERR_NAME.test(n) && (list.length > 1 || pattern)) { if (kind === "id" || this.o.presence) this.negs.add(n); }
+      if (ERR_NAME.test(n) && (list.length > 1 || pattern || /^(?:err|error|\w+(?:Err|Error|_err|_error))$/.test(n))) { if (kind === "id" || this.o.presence) this.negs.add(n); }
       else if (list.length > 1 && pattern && !WHO_NAME.test(n)) continue;
       else (kind === "id" ? this.ids : this.raws).add(n);
     }
@@ -695,9 +700,9 @@ class Walk {
         return { ok: ret ? true : a && b, out: !!ret };
       }
       const alt = ret ? [body] : this.split(body, true);
-      if (alt.length === 2) {
-        const v = this.says(alt[0]!), rt = this.text(alt[1]!).trim();
-        if (/^(?:return|raise|throw)\b/.test(rt) || this.w.exit?.test(rt)) { if (v[0]) this.saw = true; return { ok: ok || v[0], out: false }; }
+      if (alt.length >= 2) { // `known || refuse`, `session || token || ask_to_sign_in`
+        const last = alt[alt.length - 1]!, v = this.says({ start: alt[0]!.start, end: alt[alt.length - 2]!.end }), rt = this.text(last).trim();
+        if (/^(?:return|raise|throw)\b/.test(rt) || this.w.exit?.test(rt) || (this.mode === "filter" && this.refuses(last, rt))) { if (v[0]) this.saw = true; return { ok: ok || v[0], out: false }; }
       }
     }
     // PHP: abort_unless(cond, 401), abort_if(cond, 401), throw_unless / throw_if
@@ -713,7 +718,7 @@ class Walk {
     if (thrown) return { ok: true, out: true };
     let e = this.w.enforce.exec(t);
     if (e && this.o.distrust?.has(/([\w$]+)\s*\($/.exec(e[0])?.[1] ?? "")) e = null;
-    const own = this.o.enforce?.size ? [...t.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)].slice(0, 20).find((x) => this.o.enforce!.has(x[1]!)) : undefined;
+    const own = this.o.enforce?.size && this.lang === "ruby" ? [/([a-z_]\w*[?!]?)(?![\w.:])/.exec(t)].find((x) => !!x && !t.slice(0, x.index).trim() && this.o.enforce!.has(x[1]!)) ?? undefined : this.o.enforce?.size ? [...t.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)].slice(0, 20).find((x) => this.o.enforce!.has(x[1]!)) : undefined;
     const hit = own ?? e;
     if (hit) {
       const before = t.slice(0, hit.index!), after = t.slice(hit.index!);
@@ -726,7 +731,7 @@ class Walk {
       const rhs = { start: eqAt + 1, end: at.end };
       const lhs = this.m.slice(at.start, eqAt).replace(/:$/, "");
       // `x = who() ?: throw ...`, `?? throw`, `or raise`, `.orElseThrow(`
-      const rt = this.text(rhs), dead = /(?:\?:|\?\?|\|\||\bor\b)\s*(?:throw|raise|return|abort|halt)\b|\.orElseThrow\s*\(/.exec(rt);
+      const rt = this.text(rhs), dead = /(?:\?:|\?\?|\|\||\bor\b)\s*(?:throw|raise|return|abort|halt)\b|\.orElseThrow\s*\(|!!\s*$/.exec(rt);
       if (!ok && this.writes(rt)) this.bad = true;
       if (dead) { const v = this.says({ start: rhs.start, end: rhs.start + dead.index }); if (v[0]) { ok = true; this.saw = true; } }
       if (this.mode === "gate" && this.pass.test(rt)) { this.passed = true; if (!ok) this.bad = true; }
@@ -744,7 +749,7 @@ class Walk {
     }
     return { ok, out: false };
   }
-  private refuses(s: Span, t: string): boolean { return this.w.refuse.test(t) || (this.lang === "ruby" && this.w.refuse.test(this.c.slice(s.start, s.end))); }
+  private refuses(s: Span, t: string): boolean { return this.w.refuse.test(t) || (!!this.o.refuses?.size && [...t.matchAll(/([A-Za-z_]\w*)\s*\(/g)].slice(0, 8).some((x) => this.o.refuses!.has(x[1]!))) || (this.lang === "ruby" && this.w.refuse.test(this.c.slice(s.start, s.end))); }
 
   /** a value handed back: in a handler unknown callers may get errors only; in a gate only the pass counts. */
   private leaf(s: Span, ok: boolean, returned: boolean, seen?: string): boolean {
@@ -827,7 +832,7 @@ const memo = new Map<string, boolean>();
 /** true = nobody unknown gets to the work (or past the middleware). Anything unread or unsure is false. */
 export function holds(code: string, masked: string, lang: FlowLang, mode: FlowMode = "handler", o: FlowOptions = {}): boolean {
   if (masked.length > MAX_TEXT || code.length !== masked.length) return false;
-  const plain = !o.enforce?.size && !o.read?.size && !o.distrust?.size;
+  const plain = !o.enforce?.size && !o.read?.size && !o.distrust?.size && !o.refuses?.size;
   const key = plain ? `${lang}${mode}${o.presence ? 1 : 0}${o.refuse ? 1 : 0}\0${code}` : "";
   if (plain) { const hit = memo.get(key); if (hit !== undefined) return hit; }
   let res = false;

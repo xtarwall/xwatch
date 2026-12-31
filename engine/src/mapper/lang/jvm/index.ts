@@ -490,7 +490,8 @@ function mapJvmUnsafe(files: RepoFile[]): JvmMapResult {
   };
 
   if (lay.spring) for (const jf of list) mapSpringFile(jf, cover, emit, consumed);
-  if (lay.spring) for (const jf of list) mapSpringFunctional(jf, list, cover, emit);
+  const homes: Homes = { byClass: null, defs: new Map(), types: new Map(), routes: 0 };
+  if (lay.spring) for (const jf of list) mapSpringFunctional(jf, list, homes, cover, emit);
   if (lay.ktor) mapKtor(list.filter((f) => f.kotlin), cover, emit, consumed);
 
   // accounting: every mapping annotation / Ktor verb is a route, coverage or a prefix. Whatever the parser missed
@@ -643,7 +644,9 @@ interface Ext { jf: JFile; name: string; body: Span; callers: number; walked: bo
 /** Spring's functional routes: `@Bean RouterFunction<ServerResponse> r(H h) { return route().GET("/x", h::list).build(); }`,
  *  `route(GET("/x"), h::list).andRoute(...)`, under `.path("/p", b -> ...)` / `.nest(path("/p"), ...)`. A builder in a method
  *  Spring does not publish itself (no `@Bean`) is put somewhere by the repo's own code, so its path is not known: listed. */
-function mapSpringFunctional(jf: JFile, all: JFile[], cover: Cover, emit: Emit): void {
+/** read once per run: the files each class is written in, the methods of a file, the type of a name in a file. */
+interface Homes { byClass: Map<string, JFile[]> | null; defs: Map<JFile, Map<string, number[]>>; types: Map<JFile, Map<string, string>>; routes: number }
+function mapSpringFunctional(jf: JFile, all: JFile[], homes: Homes, cover: Cover, emit: Emit): void {
   if (!jf.imports.some((i) => /^org\.springframework\.web\.(reactive|servlet)\.function\b/.test(i))) return;
   const m = jf.src.masked;
   if (!/\bRouterFunctions?\b/.test(m)) return;
@@ -662,6 +665,20 @@ function mapSpringFunctional(jf: JFile, all: JFile[], cover: Cover, emit: Emit):
     return { spans, end: close };
   };
   const lit = (s: Span): string | null => { const v = literalValues(jf, s); return v && v.length === 1 ? v[0] : null; };
+  const classesOf = () => {
+    if (!homes.byClass) { homes.byClass = new Map(); for (const f of all) for (const n of new Set([...f.src.masked.matchAll(/\bclass[ \t]+(\w+)/g)].map((x) => x[1]!))) homes.byClass.set(n, [...(homes.byClass.get(n) ?? []), f].slice(0, 2)); }
+    return homes.byClass;
+  };
+  const defsOf = (f: JFile) => {
+    let d = homes.defs.get(f);
+    if (!d) { d = new Map(); for (const x of f.src.masked.matchAll(/[\w>\]][ \t\n]+(\w+)[ \t]*\(/g)) { const l = d.get(x[1]!) ?? []; if (l.length < 9) l.push(x.index! + x[0].length - 1); d.set(x[1]!, l); } homes.defs.set(f, d); }
+    return d;
+  };
+  const typesOf = (f: JFile) => {
+    let t = homes.types.get(f);
+    if (!t) { t = new Map(); for (const x of f.src.masked.matchAll(/\b([A-Z]\w*)(?:<[^<>]{0,80}>)?[ \t\n]+(\w+)[ \t]*[,;)=]/g)) if (!t.has(x[2]!)) t.set(x[2]!, x[1]!); homes.types.set(f, t); }
+    return t;
+  };
   // the groups: every route inside the parentheses of one is under its path; one whose path is not plain hides them
   const groups: { at: Span; prefix: string | null }[] = [];
   for (const g of m.matchAll(/(?:\.\s*path|\bnest)\s*\(/g)) {
@@ -677,14 +694,15 @@ function mapSpringFunctional(jf: JFile, all: JFile[], cover: Cover, emit: Emit):
   /** is `at` inside a method that carries @Bean? (the nearest one above whose body holds it) */
   const beans: Span[] = [];
   for (const b of m.matchAll(/@Bean\b/g)) {
-    const brace = m.indexOf("{", m.indexOf(")", b.index!));
-    const sig = m.slice(b.index!, brace < 0 ? b.index! : brace);
-    const e = brace < 0 || !/\bRouterFunction\b/.test(sig) || sig.length > 2000 ? -1 : jvmClose(jf.src, brace);
+    const near = m.slice(b.index!, b.index! + 2_000), par = near.indexOf(")"); // the signature: never more than this is read
+    const br = par < 0 ? -1 : near.indexOf("{", par), brace = br < 0 ? -1 : b.index! + br;
+    const e = brace < 0 || !/\bRouterFunction\b/.test(near.slice(0, br)) ? -1 : jvmClose(jf.src, brace);
     if (e > 0) beans.push({ start: b.index!, end: e });
   }
-  const add = (at: number, method: Method, path: Span | undefined, handler: Span | undefined, bean: Span | undefined) => {
+  const add = (at: number, method: Method, path: Span | null | undefined, handler: Span | undefined, bean: Span | undefined) => {
     const line = lineAt(jf.src, at);
-    const p = path ? lit(path) : null;
+    if (++homes.routes > MAX_EXPANDED) { cover(jf.path, line, "mount_unresolved", method); return; }
+    const p = path === null ? "" : path ? lit(path) : null;
     if (p === null) { cover(jf.path, line, "dynamic_path", method); return; }
     const over = groups.filter((g) => g.at.start < at && at < g.at.end).sort((x, y) => x.at.start - y.at.start);
     if (!bean || over.some((g) => g.prefix === null)) { cover(jf.path, line, "mount_unresolved", method); return; }
@@ -696,12 +714,12 @@ function mapSpringFunctional(jf: JFile, all: JFile[], cover: Cover, emit: Emit):
     if (handler && /->/.test(t)) { emit(jf, line, method, [full], handler, null, true, wrap, meta); return; }
     if (ref) {
       // `this::list` is a method of this file; `h::list` one of the class the parameter or field `h` has
-      const type = ref[1] === "this" ? null : new RegExp(`\\b([A-Z]\\w*)(?:<[^<>]{0,80}>)?\\s+${ref[1]}\\s*[,;)=]`).exec(m)?.[1] ?? (/^[A-Z]/.test(ref[1]) ? ref[1] : undefined);
-      const homes = type === null ? [jf] : type ? all.filter((f) => new RegExp(`\\bclass\\s+${type}\\b`).test(f.src.masked)) : [];
-      if (homes.length === 1) {
-        const h = homes[0], hm = h.src.masked;
-        const defs = [...hm.matchAll(new RegExp(`[\\w>\\]]\\s+${ref[2]}\\s*\\(`, "g"))].map((d) => { const o = d.index! + d[0].length - 1, c = jvmClose(h.src, o); const b = c < 0 ? null : /^\s*(?:throws\s+[\w.,\s]{1,200})?\{/.exec(hm.slice(c, c + 300)); const e = b ? jvmClose(h.src, c + b[0].length - 1) : -1; return e > 0 ? { start: d.index! + 1, end: e, sig: { start: o, end: c } } : null; }).filter((d) => d !== null);
-        if (defs.length === 1) { emit(h, h === jf ? line : lineAt(h.src, defs[0].start + 1), method, [full], defs[0], defs[0].sig, true, wrap, meta); return; }
+      const type = ref[1] === "this" ? null : typesOf(jf).get(ref[1]!) ?? (/^[A-Z]/.test(ref[1]) ? ref[1] : undefined);
+      const at1 = type === null ? [jf] : type ? classesOf().get(type) ?? [] : [];
+      if (at1.length === 1) {
+        const h = at1[0]!, hm = h.src.masked;
+        const defs = (defsOf(h).get(ref[2]!) ?? []).slice(0, 8).map((o) => { const c = jvmClose(h.src, o); const b = c < 0 ? null : /^\s*(?:throws\s+[\w.,\s]{1,200})?\{/.exec(hm.slice(c, c + 300)); const e = b ? jvmClose(h.src, c + b[0].length - 1) : -1; return e > 0 ? { start: hm.lastIndexOf(ref[2]!, o), end: e, sig: { start: o, end: c } } : null; }).filter((d) => d !== null);
+        if (defs.length === 1) { emit(h, h === jf ? line : lineAt(h.src, defs[0].start), method, [full], defs[0], defs[0].sig, true, wrap, meta); return; }
       }
     }
     emit(jf, line, method, [full], { start: at, end: at }, null, false, wrap, meta);
@@ -710,9 +728,17 @@ function mapSpringFunctional(jf: JFile, all: JFile[], cover: Cover, emit: Emit):
   for (const v of m.matchAll(new RegExp(`\\.\\s*(${VERB})\\s*\\(`, "g"))) {
     if (/\bRequestPredicates\s*$/.test(m.slice(Math.max(0, v.index! - 40), v.index!))) continue;
     const a = argsAt(v.index! + v[0].length - 1);
-    if (!a || a.spans.length < 2) continue;
+    if (!a || a.spans.length === 0) continue;
     const at = v.index! + v[0].indexOf(v[1]);
+    // `.GET(h::list)`: a handler alone answers at the path of its group
+    if (a.spans.length === 1) { if (/::|->/.test(m.slice(a.spans[0]!.start, a.spans[0]!.end))) add(at, v[1] as Method, null, a.spans[0], beanOf(at)); continue; }
     add(at, v[1] as Method, a.spans[0], a.spans.slice(1).find((x) => /::|->/.test(m.slice(x.start, x.end))), beanOf(at));
+  }
+  // Kotlin's `router { GET("/x", h::list) }` and `coRouter { "/p".nest { ... } }`: not read, so each verb is listed
+  for (const d of m.matchAll(/(?<![\w.])(?:coRouter|router)\s*\{/g)) {
+    const end = jvmClose(jf.src, d.index! + d[0].length - 1);
+    if (end < 0) continue;
+    for (const v of m.slice(d.index!, end).matchAll(/(?<![\w.])(GET|POST|PUT|PATCH|DELETE)\s*\(/g)) cover(jf.path, lineAt(jf.src, d.index! + v.index!), "mount_unresolved", v[1]);
   }
   for (const v of m.matchAll(/\b(?:route|andRoute)\s*\(/g)) {
     const a = argsAt(v.index! + v[0].length - 1);
