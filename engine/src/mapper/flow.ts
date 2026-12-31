@@ -116,7 +116,9 @@ const HARMLESS = /^(?:\(?\s*\)?|null|undefined|nil|None|false|False|err|error)$|
 const ERR_NAME = /^(?:e|err|error|denied|failure|problem|res|response|resp|failed|reject\w*|unauthori\w+|\w*(?:Err|Error|_err|_error|Response))$/;
 const WHO_NAME = /user|auth|session|claims|token|member|account|principal|identity|payload|^me$|caller|uid|^sub$|profile|admin|viewer|actor|owner|^data$|^ok$|login|^found$|exists|valid|cred/i;
 const NULLISH = /^(?:null|undefined|nil|None|false|False|0|""|''|``|DBNull\.Value|void 0)$/;
-const YES_FN = /^(?:is|has|check|verif|valid|known|allow|exist|match|contain|compare|auth|can|lookup|find|equal|ok|good|include|secure)/i;
+/** what the caller sent, next to a credential the caller sent: equal means nothing. */
+const SENT = /\b(?:req|request|ctx)\b[\w.?>()-]*\b(?:body|query|params|form|args|values|json|input|post)\b|\$_(?:GET|POST|REQUEST)\b|->(?:input|query|post)\s*\(|\bparams\s*\[/i;
+const YES_FN = /^(?!is_?(?:string|array|object|number|function|empty|blank|nil|null|defined|iterable|undefined|instance)\b)(?:is|has|check|verif|valid|known|allow|exist|match|contain|compare|auth|can|lookup|find|equal|ok|good|include|secure)/i;
 const NO_FN = /(?:invalid|bad|missing|empty|blank|unknown|denied|IsNullOrEmpty|IsNullOrWhiteSpace|nil|null)/i;
 const RAW_OP = /(?:^|\.|->|::)(?:trim\w*|split\w*|replace\w*|substr\w*|slice|fields|to_?string|to_?lower\w*|to_?upper\w*|strip|removeprefix|string|str|get|first|at|partition|parts|bearer\w*|header|headers|cookies?|join|cut|explode|startsWith|hasPrefix)\w*\s*\(?[^()]*\)?/i;
 
@@ -565,6 +567,7 @@ class Walk {
         return eq ? v : [v[1], v[0]];
       }
       const kl = this.kind(l), kr = this.kind(r);
+      if ((kl === "raw" || kr === "raw") && SENT.test(this.c.slice(kl === "raw" ? r.start : l.start, kl === "raw" ? r.end : l.end))) return NOTHING;
       const same = kl === "id" || kr === "id" || ((kl === "raw") !== (kr === "raw") && (kl === "raw" || kr === "raw") && !/^["'`]?\s*["'`]?$/.test(rt) && !/^["'`]/.test(rt));
       return same ? (eq ? [true, false] : [false, true]) : NOTHING;
     }
@@ -595,7 +598,7 @@ class Walk {
     if (!kind) return;
     for (const n of list) {
       if (n === "_" || n === "nil") continue;
-      if (ERR_NAME.test(n) && (list.length > 1 || pattern || /^(?:err|error|\w+(?:Err|Error|_err|_error))$/.test(n))) { if (kind === "id" || this.o.presence) this.negs.add(n); }
+      if (ERR_NAME.test(n) && (list.length > 1 || pattern || /^(?:err|error|\w+(?:Err|Error|_err|_error))$/.test(n))) { if ((kind === "id" || this.o.presence) && !/\bgetSession\s*\(/.test(t)) this.negs.add(n); } // no session is no error there
       else if (list.length > 1 && pattern && !WHO_NAME.test(n)) continue;
       else (kind === "id" ? this.ids : this.raws).add(n);
     }
@@ -734,7 +737,7 @@ class Walk {
       const lhs = this.m.slice(at.start, eqAt).replace(/:$/, "");
       // `x = who() ?: throw ...`, `?? throw`, `or raise`, `.orElseThrow(`
       const rt = this.text(rhs), dead = /(?:\?:|\?\?|\|\||\bor\b)\s*(?:throw|raise|return|abort|halt)\b|\.orElseThrow\s*\(|!!\s*$/.exec(rt);
-      if (!ok && this.writes(rt)) this.bad = true;
+      if (!ok && (this.writes(rt) || (this.lang === "js" && this.mode === "handler" && /^\s*await\b/.test(rt) && !this.w.read.test(rt) && !/^\s*await\s+(?:[\w$]+\.)*(?:create\w*(?:Client|Context|Server|Supabase)\w*|\w*(?:[cC]lient|[cC]ookies|[pP]arams|[fF]orm[dD]ata|[jJ]son|[tT]ext|[bB]ody|[fF]ind|[qQ]uery|[sS]elect|[cC]ount|[iI]mport))\w*\s*\(/.test(rt) && ACTS.test(rt.trim()) && !this.named(rt.trim().replace(/^await\s+/, ""))))) this.bad = true;
       if (dead) { const v = this.says({ start: rhs.start, end: rhs.start + dead.index }); if (v[0]) { ok = true; this.saw = true; } }
       if (this.mode === "gate" && this.pass.test(rt)) { this.passed = true; if (!ok) this.bad = true; }
       this.learn(lhs, rhs);

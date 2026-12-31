@@ -98,6 +98,10 @@ const next = (body: string, helper = "") => ({
   bad("more", "the check stands after the handler", "app.use(items);", "(req, res, next) => { wipe(); res.end(); next(); }, requireAuth, requireAuth");
   bad("more", "the check is the last argument", "app.use(items);", "above:router.post('/wipe', (req, res) => { wipe(); res.end(); }, requireAuth);");
   bad("more", "the check is mounted below the routes", "app.use(items);\napp.use(requireAuth);");
+  badNext("more", "a write whose answer is kept", `const done = await burnEverything(request);\n  const session = await getServerSession();\n  if (!session) ${S401}\n  log(done);`);
+  badNext("more", "only the error of the session is tested", `const { data, error } = await supabase.auth.getSession();\n  if (error) ${S401}\n  await db.item.deleteMany({ where: { by: data.session?.user.id } });`);
+  bad("more", "one thing the caller sent equals another", "app.use(items);", "", "const verifyToken = 1;\n  if (req.headers.token !== req.body.token) return res.status(401).end();\n  wipe();\n  res.end();");
+  bad("more", "only the shape of the token is tested", "app.use(items);", "", "const verifyToken = 1;\n  const token = req.headers.authorization;\n  if (!isString(token)) return res.status(401).end();\n  wipe();\n  res.end();");
   okNext("more", "session looked at first", `const session = await getServerSession();\n  if (!session?.user) ${S401}\n  await db.item.deleteMany();`);
   okNext("more", "session or its user missing", `const session = await getServerSession();\n  if (!session || !session.user) {\n    ${S401}\n  }\n  await db.item.deleteMany();`);
   okNext("more", "session and role", `const session = await getServerSession();\n  if (!session || session.user.role !== "admin") ${S401}\n  await db.item.deleteMany();`);
