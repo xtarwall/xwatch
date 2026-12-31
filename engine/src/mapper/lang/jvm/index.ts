@@ -489,6 +489,7 @@ function mapJvmUnsafe(files: RepoFile[]): JvmMapResult {
   };
 
   if (lay.spring) for (const jf of list) mapSpringFile(jf, cover, emit, consumed);
+  if (lay.spring) for (const jf of list) mapSpringFunctional(jf, list, cover, emit);
   if (lay.ktor) mapKtor(list.filter((f) => f.kotlin), cover, emit, consumed);
 
   // accounting: every mapping annotation / Ktor verb is a route, coverage or a prefix. Whatever the parser missed
@@ -637,6 +638,90 @@ const KTOR_SOCKETS = /^(webSocket|webSocketRaw|sse)$/;
 const KTOR_SCOPES = /^(if|else|run|apply|also|let|with|when|try)$/;
 
 interface Ext { jf: JFile; name: string; body: Span; callers: number; walked: boolean }
+
+/** Spring's functional routes: `@Bean RouterFunction<ServerResponse> r(H h) { return route().GET("/x", h::list).build(); }`,
+ *  `route(GET("/x"), h::list).andRoute(...)`, under `.path("/p", b -> ...)` / `.nest(path("/p"), ...)`. A builder in a method
+ *  Spring does not publish itself (no `@Bean`) is put somewhere by the repo's own code, so its path is not known: listed. */
+function mapSpringFunctional(jf: JFile, all: JFile[], cover: Cover, emit: Emit): void {
+  if (!jf.imports.some((i) => /^org\.springframework\.web\.(reactive|servlet)\.function\b/.test(i))) return;
+  const m = jf.src.masked;
+  if (!/\bRouterFunctions?\b/.test(m)) return;
+  const VERB = "GET|POST|PUT|PATCH|DELETE";
+  const argsAt = (open: number): { spans: Span[]; end: number } | null => {
+    const close = jvmClose(jf.src, open);
+    if (close < 0) return null;
+    const spans: Span[] = [];
+    let from = open + 1;
+    for (let k = open + 1; k < close - 1; k++) {
+      const c = m[k];
+      if (c === "(" || c === "[" || c === "{") { const e = jvmClose(jf.src, k); if (e < 0) return null; k = e - 1; }
+      else if (c === ",") { spans.push({ start: from, end: k }); from = k + 1; }
+    }
+    if (m.slice(from, close - 1).trim()) spans.push({ start: from, end: close - 1 });
+    return { spans, end: close };
+  };
+  const lit = (s: Span): string | null => { const v = literalValues(jf, s); return v && v.length === 1 ? v[0] : null; };
+  // the groups: every route inside the parentheses of one is under its path; one whose path is not plain hides them
+  const groups: { at: Span; prefix: string | null }[] = [];
+  for (const g of m.matchAll(/(?:\.\s*path|\bnest)\s*\(/g)) {
+    const a = argsAt(g.index! + g[0].length - 1);
+    if (!a || a.spans.length < 2) continue;
+    const first = a.spans[0], t = m.slice(first.start, first.end);
+    const inner = /^\s*(?:RequestPredicates\s*\.\s*)?path\s*\(/.exec(t);
+    const plain = inner ? argsAt(first.start + inner[0].length - 1) : null;
+    const prefix = inner ? (plain && plain.spans.length === 1 && m.slice(plain.end, first.end).trim() === "" ? lit(plain.spans[0]) : null)
+      : /^\s*(?:RequestPredicates\s*\.\s*)?(?:accept|contentType)\s*\([^()]*\)\s*$/.test(t) ? "" : lit(first);
+    groups.push({ at: { start: g.index!, end: a.end }, prefix });
+  }
+  /** is `at` inside a method that carries @Bean? (the nearest one above whose body holds it) */
+  const beans: Span[] = [];
+  for (const b of m.matchAll(/@Bean\b/g)) {
+    const brace = m.indexOf("{", m.indexOf(")", b.index!));
+    const sig = m.slice(b.index!, brace < 0 ? b.index! : brace);
+    const e = brace < 0 || !/\bRouterFunction\b/.test(sig) || sig.length > 2000 ? -1 : jvmClose(jf.src, brace);
+    if (e > 0) beans.push({ start: b.index!, end: e });
+  }
+  const add = (at: number, method: Method, path: Span | undefined, handler: Span | undefined, bean: Span | undefined) => {
+    const line = lineAt(jf.src, at);
+    const p = path ? lit(path) : null;
+    if (p === null) { cover(jf.path, line, "dynamic_path", method); return; }
+    const over = groups.filter((g) => g.at.start < at && at < g.at.end).sort((x, y) => x.at.start - y.at.start);
+    if (!bean || over.some((g) => g.prefix === null)) { cover(jf.path, line, "mount_unresolved", method); return; }
+    const full = joinPath(...over.map((g) => g.prefix!), p);
+    const wrap = { code: "", masked: "", weak: /\.\s*(?:filter|before)\s*\(/.test(m.slice(bean.start, bean.end)) ? "auth" : "", ktorAuth: false } as Parameters<Emit>[7];
+    const meta = { annos: [], classAnnos: [], privateFn: false, anyMethod: false } as unknown as Parameters<Emit>[8];
+    const t = handler ? m.slice(handler.start, handler.end).trim() : "";
+    const ref = /^(\w+)\s*::\s*(\w+)$/.exec(t);
+    if (handler && /->/.test(t)) { emit(jf, line, method, [full], handler, null, true, wrap, meta); return; }
+    if (ref) {
+      // `this::list` is a method of this file; `h::list` one of the class the parameter or field `h` has
+      const type = ref[1] === "this" ? null : new RegExp(`\\b([A-Z]\\w*)(?:<[^<>]{0,80}>)?\\s+${ref[1]}\\s*[,;)=]`).exec(m)?.[1] ?? (/^[A-Z]/.test(ref[1]) ? ref[1] : undefined);
+      const homes = type === null ? [jf] : type ? all.filter((f) => new RegExp(`\\bclass\\s+${type}\\b`).test(f.src.masked)) : [];
+      if (homes.length === 1) {
+        const h = homes[0], hm = h.src.masked;
+        const defs = [...hm.matchAll(new RegExp(`[\\w>\\]]\\s+${ref[2]}\\s*\\(`, "g"))].map((d) => { const o = d.index! + d[0].length - 1, c = jvmClose(h.src, o); const b = c < 0 ? null : /^\s*(?:throws\s+[\w.,\s]{1,200})?\{/.exec(hm.slice(c, c + 300)); const e = b ? jvmClose(h.src, c + b[0].length - 1) : -1; return e > 0 ? { start: d.index! + 1, end: e, sig: { start: o, end: c } } : null; }).filter((d) => d !== null);
+        if (defs.length === 1) { emit(h, h === jf ? line : lineAt(h.src, defs[0].start + 1), method, [full], defs[0], defs[0].sig, true, wrap, meta); return; }
+      }
+    }
+    emit(jf, line, method, [full], { start: at, end: at }, null, false, wrap, meta);
+  };
+  const beanOf = (at: number) => beans.find((b) => b.start < at && at < b.end);
+  for (const v of m.matchAll(new RegExp(`\\.\\s*(${VERB})\\s*\\(`, "g"))) {
+    if (/\bRequestPredicates\s*$/.test(m.slice(Math.max(0, v.index! - 40), v.index!))) continue;
+    const a = argsAt(v.index! + v[0].length - 1);
+    if (!a || a.spans.length < 2) continue;
+    const at = v.index! + v[0].indexOf(v[1]);
+    add(at, v[1] as Method, a.spans[0], a.spans.slice(1).find((x) => /::|->/.test(m.slice(x.start, x.end))), beanOf(at));
+  }
+  for (const v of m.matchAll(/\b(?:route|andRoute)\s*\(/g)) {
+    const a = argsAt(v.index! + v[0].length - 1);
+    if (!a || a.spans.length !== 2) continue;
+    const p = new RegExp(`^\\s*(?:RequestPredicates\\s*\\.\\s*)?(${VERB})\\s*\\(`).exec(m.slice(a.spans[0].start, a.spans[0].end));
+    if (!p) { cover(jf.path, lineAt(jf.src, v.index!), "mount_unresolved"); continue; }
+    const pa = argsAt(a.spans[0].start + p[0].length - 1);
+    add(a.spans[0].start + p[0].indexOf(p[1]), p[1] as Method, pa?.spans[0], a.spans[1], beanOf(v.index!));
+  }
+}
 
 function mapKtor(files: JFile[], cover: Cover, emit: Emit, consumed: Set<string>): void {
   // `fun Route.name()` extensions and how many places call them

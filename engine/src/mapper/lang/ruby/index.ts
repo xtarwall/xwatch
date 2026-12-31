@@ -371,7 +371,8 @@ function defKind(d: Def): GuardKind {
 function bodyKind(t: { code: string; masked: string }, named: GuardKind | null): GuardKind {
   const body = classifyText(t.masked, t.code);
   if (STRENGTH[body] >= STRENGTH.session) return body;
-  const refuses = REFUSE.test(t.masked);
+  // `redirect_to "/login"`: the address is a string, so it is read in the text that keeps strings
+  const refuses = REFUSE.test(t.masked) || /(?<![\w.])redirect_to\s*\(?\s*["']\/?(?:[\w-]+\/){0,3}(?:log_?in|sign_?in|session\/new|sessions\/new)["']/.test(t.code);
   if (named && (refuses || /(?<![\w.:@$])super(?![\w:?!])/.test(t.masked))) return named;
   if (body === "maybe" || refuses || named) return "maybe";
   return "clear";

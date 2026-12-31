@@ -1,6 +1,6 @@
 /**
  * Sign-in a JavaScript / TypeScript handler gets from a helper of the repo: `const { auth, error } = await
- * parseRequest(request); if (error) return error();`. One hop through the handler file's own imports, by what the helper
+ * readRequest(request); if (error) return error();`. One hop through the handler file's own imports, by what the helper
  * does, never by its name alone:
  *
  *   • "session": the helper checks who is calling and answers 401 (or throws it), and the handler stops on that answer;

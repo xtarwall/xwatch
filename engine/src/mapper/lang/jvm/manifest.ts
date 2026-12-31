@@ -114,7 +114,7 @@ export function jvmLayout(names: Set<string>, imports: string[]): JvmLayout {
   const imp = (re: RegExp) => imports.some((s) => re.test(s));
   return {
     spring: has(names, /^org\.springframework\.boot:spring-boot-starter-(web|webflux)$|^org\.springframework:spring-(webmvc|webflux)$/)
-      || imp(/^org\.springframework\.web\.bind\.annotation\b|^org\.springframework\.stereotype\.Controller$/),
+      || imp(/^org\.springframework\.web\.bind\.annotation\b|^org\.springframework\.stereotype\.Controller$|^org\.springframework\.web\.(reactive|servlet)\.function\b/),
     ktor: has(names, /^io\.ktor:ktor-server-/) || imp(/^io\.ktor\.server\.(routing|application|engine)\b/),
     springSecurity: has(names, /^org\.springframework\.boot:spring-boot-starter-(security|oauth2-resource-server|oauth2-client)$|^org\.springframework\.security:/)
       || imp(/^org\.springframework\.security\b/),

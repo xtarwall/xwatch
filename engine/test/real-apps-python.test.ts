@@ -111,3 +111,14 @@ test("Django REST: the view's own AllowAny wins over a base that asks for sign-i
   assert.equal(api(""), "session");
   assert.equal(api("    permission_classes = [AllowAny]\n"), "none");
 });
+
+test("Django: a page that turns away people who are signed in is not behind a sign-in check; the opposite one is", () => {
+  const view = (cond: string) => guards(map("django", {
+    "site/settings.py": 'ROOT_URLCONF = "site.urls"\n',
+    "site/urls.py": 'from django.urls import path\nfrom shop import views\nurlpatterns = [path("join/", views.join)]\n',
+    "shop/views.py": `from django.http import HttpResponseForbidden\ndef join(request):\n    if ${cond}:\n        return HttpResponseForbidden()\n    return make()\n`,
+  }))["POST /join"];
+  assert.equal(view("request.user.is_authenticated"), "unknown");
+  assert.equal(view("closed or request.user.is_authenticated"), "unknown");
+  assert.equal(view("not request.user.is_authenticated"), "session");
+});

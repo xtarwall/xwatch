@@ -519,7 +519,7 @@ export function mapPhp(files: RepoFile[]): PhpMapResult {
       return null;
     };
 
-    /** route files whose name is put together at run time (`base_path(sprintf('routes/%s.base.php', $type))`,
+    /** route files whose name is put together at run time (`base_path(sprintf('routes/%s.main.php', $type))`,
      *  `base_path("routes/{$type}.php")`): every file of the repo's routes/ folder the fixed parts fit. The parts must name
      *  the folder and the ending, with one word in each gap; the group's prefix and middleware are the ones written here. */
     const includePattern = (pf: PhpFile, s: Span): string[] => {

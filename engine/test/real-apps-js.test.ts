@@ -51,3 +51,11 @@ test("a sign-in or forgot-password route is not reported as unprotected; a route
   const r = map("express", { "server.js": 'const express = require("express");\nconst app = express();\nconst h = (req, res) => { save(req.body.email); res.end(); };\napp.post("/forgot-password", h);\napp.post("/login", h);\napp.post("/register/members", h);\n' });
   assert.deepEqual(guards(r), { "POST /forgot-password": "unknown", "POST /login": "unknown", "POST /register/members": "none" });
 });
+
+test("thousands of routes, guards, mounts and class views map in a bounded time", () => {
+  const n = 1500;
+  const timed = (what: string, fn: () => unknown) => { const t = performance.now(); fn(); const ms = performance.now() - t; assert.ok(ms < 4000, `${what} took ${ms.toFixed(0)} ms`); };
+  timed("express", () => map("express", { "server.js": `const express = require("express");\nconst app = express();\n${Array.from({ length: n }, (_, i) => `const r${i} = express.Router();\nr${i}.use(requireAuth);\nr${i}.post("/x", (req, res) => res.end());\napp.use("/p${i}", limit, r${i});`).join("\n")}\n` }));
+  timed("express, one router", () => map("express", { "server.js": `const express = require("express");\nconst app = express();\n${Array.from({ length: n }, (_, i) => `app.use(mw${i});\napp.post("/x${i}", (req, res) => res.end());`).join("\n")}\n` }));
+  timed("python", () => mapFiles([{ path: "requirements.txt", text: "fastapi\n" }, { path: "m.py", text: `from fastapi import APIRouter, Depends, FastAPI\nrouter = APIRouter()\n${Array.from({ length: n }, (_, i) => `@view(router)\nclass C${i}(${i ? `C${i - 1}` : "Base"}):\n    a${i} = Depends(x)\n    @router.post("/x${i}")\n    def x(self):\n        return 1\n`).join("")}` }]));
+});

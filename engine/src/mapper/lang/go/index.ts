@@ -373,7 +373,7 @@ export function mapGo(files: RepoFile[]): GoMapResult {
   const SAYS_401 = /\b401\b|\bStatusUnauthorized\b|\bErrUnauthorized\b|\b\w*[Uu]nauthorized\s*\(/;
   /** lets a caller with no credential through: `if token == "" { next.ServeHTTP(w, r); return }`. */
   const SOFT = /\bif\b[^{\n]*(?:==\s*(?:""|nil)|!\s*(?:ok|found|exists)\b)[^{\n]*\{(?:[^{}]|\{[^{}]*\}){0,1500}?\b(?:[Nn]ext|ServeHTTP)\b(?:[^{}]|\{[^{}]*\}){0,300}?\breturn\b/;
-  /** a middleware whose name says it insists (`RequireClient`, `mustSignIn`), whatever it calls the caller. */
+  /** a middleware whose name says it insists (`RequireMember`, `mustSignIn`), whatever it calls the caller. */
   const INSISTS = /(?:^|\.)(?:[Rr]equire|[Mm]ust|[Ee]nsure|[Oo]nly)[A-Z]\w*$/;
   /** a guard that lets some paths through by looking at the path: not certain for any route. */
   const PATH_SKIP = /\bURL\.Path\b|\bURL\.RawPath\b|\bHasPrefix\s*\(\s*(?!\w*(?:[hH]eader|[tT]oken|[aA]uth|[bB]earer|[vV]alue|[cC]ookie)\w*\s*,)|\bSkipper\b|\bRequestURI\b|\.Path\s*\(\s*\)|\bFullPath\s*\(|\.OriginalURL\s*\(|\bstrings\.Contains\s*\(\s*\w+\.URL/;
@@ -385,7 +385,7 @@ export function mapGo(files: RepoFile[]): GoMapResult {
     if (!t) {
       let b = fn.gf.src.masked.slice(fn.body.start, Math.min(fn.body.end, fn.body.start + BODY_CAP));
       let cut = fn.body.end - fn.body.start > BODY_CAP;
-      // the methods of the same receiver it hands the work to (`a.evaluateOr401(ctx, ...)`): read with it, 3 deep
+      // the methods of the same receiver it hands the work to (`a.checkOr401(ctx, ...)`): read with it, 3 deep
       const seen = new Set([fn.key]);
       let todo = [fn];
       for (let hop = 0; hop < 3 && todo.length && !cut; hop++) {

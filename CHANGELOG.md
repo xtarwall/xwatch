@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `xwatch check` reads sign-in that a route inherits: from a parent class or router class (FastAPI, Django), a group or
+  the whole router (Go), run-time route files and the project's own middleware (Laravel), a guard in front of an Express
+  router, a request helper (Next.js) and a sign-in filter (Rails). It also reads grpc-gateway routes, Spring functional
+  routes, Django lists and constant prefixes. What it can and cannot decide: docs/COVERAGE.md.
+- Fewer false alarms: a path finding goes away when the parameter can only be a number, a UUID or an enum value, when the
+  path comes from a stored record, or behind one exact base-folder check (Python). Sign-in, sign-up and forgot-password
+  routes are no longer reported as unprotected.
 - Claude Code plugin: this repository is now a Claude Code marketplace with one plugin, `xwatch`, which adds the XWatch
   MCP server and limits scans to the project you have open. A test keeps its version equal to the package's.
   The server is one file inside the plugin, started with `node`, so nothing is looked up in the open project.

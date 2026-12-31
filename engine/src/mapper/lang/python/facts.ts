@@ -64,6 +64,10 @@ const ADMIN_ATTR = /\b(is_superuser|is_staff|is_admin)\b|\bhas_role\s*\(/;
 const ADMIN_ROLE = /\brole\b["']?\s*[\])]?\s*(==|!=)\s*(["'])(admin|owner|superadmin)\2/;
 const APIKEY_NAMED = /\b(APIKeyHeader|APIKeyQuery|APIKeyCookie|HasAPIKey|require_api_key|verify_api_key|check_api_key|validate_api_key|api_key_auth|get_api_key)\b/;
 const SESSION_NAMED = /\b(login_required|jwt_required|auth_required|token_required|fresh_jwt_required|verify_jwt_in_request|LoginRequiredMixin|IsAuthenticated|get_current_user|get_current_active_user|current_active_user|require_user|require_login|requires_auth|HTTPBearer|OAuth2PasswordBearer|HTTPBasic|UserPassesTestMixin|user_passes_test)\b|\bfastapi_users\.current_user\s*\(|\bDepends\s*\(\s*(get_)?current_\w*\s*\)/;
+/** the refusal is for people who are NOT signed in. `if closed or request.user.is_authenticated: return 403` (a sign-up
+ *  page) turns away the signed-in ones and guards nothing. */
+const NOT_SIGNED_IN = /\bnot\s+\(?\s*(?:request\.user|current_user)\.is_authenticated\b|\.is_authenticated\s*(?:is|==)\s*False\b/;
+const SIGNED_IN_ASSERT = /^[ \t]*assert[ \t]+(?:request\.user|current_user)\.is_authenticated\b/m;
 const SESSION_ATTR = /\b(request\.user|current_user)\.is_authenticated\b/;
 /** after an if/elif header: the branch denies (abort, raise, 401/403, redirect to sign-in). */
 const DENY = /\babort\s*\(|\braise\b|\bHttpResponseForbidden\b|\bPermissionDenied\b|\bredirect\s*\(|\bredirect_to_login\s*\(|\bHTTP_40[13]\w*|\breturn\b[^\n]*\b40[13]\b/;
@@ -133,7 +137,7 @@ export function pyHandlerFacts(h: PyHandler, sig: PySignals, drfView: boolean): 
   if (SIG.test(gMasked)) guard = "signature";
   else if (ADMIN_NAMED.test(gMasked) || inCheck(gMasked, gScan, (m, c) => ADMIN_ATTR.test(m) || ADMIN_ROLE.test(c)) || permissionMethod(gMasked)) guard = "admin";
   else if (APIKEY_NAMED.test(gMasked) || apiKeyDep || inCheck(gMasked, gScan, (m, c) => /(["'])x-api-key\1/i.test(c) || /\b(x_)?api_?key\b/i.test(m))) guard = "api_key";
-  else if (SESSION_NAMED.test(neutral) || sessionDep || inCheck(gMasked, gScan, (m) => SESSION_ATTR.test(m))
+  else if (SESSION_NAMED.test(neutral) || sessionDep || inCheck(gMasked, gScan, (m) => SESSION_ATTR.test(m) && NOT_SIGNED_IN.test(m)) || SIGNED_IN_ASSERT.test(gMasked)
     || (h.method !== "GET" && /\bIsAuthenticatedOrReadOnly\b/.test(gMasked))) guard = "session";
   else if (ALLOW_ANY.test(h.wrapMasked) && !AUTHISH_BODY.test(body) && !ADMIN_ATTR.test(body) && !sig.globalGuard && !weakBlocks) guard = "none";
   else if (h.bodyKnown && !global && !depMaybe && !ADMIN_ATTR.test(body) && !AUTHISH_WRAP.test(h.wrapMasked) && !weakBlocks

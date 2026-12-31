@@ -38,6 +38,35 @@ confirm it covers this call." Look at that line: if it guards the call, you are 
 of safety, because a check that almost guards (a stale variable, an `&&`, a prefix that also matches a sibling folder)
 looks the same in code. Only forms that are safe by their shape say nothing: an argument list with a literal program and
 no shell, a query with parameters, a URL or path with no request input in it.
+A path also counts as having no request input in it when the parameter can only be a number, a UUID or a value of an
+enum in the same file (Python, C#, Java and Kotlin types), and in Python when it comes from a record the input only looked
+up (`get_one`, `get_or_404` and the like). One base-folder check is read as safe, in Python and in this exact shape
+only: `p = (base / name).resolve()`, then `if not p.is_relative_to(base): raise`, then the file call on `p` itself.
+When a method of another object hands the path back (`self.service.render(name)`), the route is listed as not fully
+checked: neither found nor cleared.
+
+## Sign-in a route inherits
+
+Tested on small apps of our own, each with an unsafe twin that must still read as open (`engine/test/real-apps-*.test.ts`):
+
+- **FastAPI:** a dependency set on a class view or on a class it inherits from, or in the constructor of the project's own
+  router class. A dependency that can come back empty is never a sign-in check.
+- **Django:** mixins, `permission_classes` and methods from a base class in the project. The view's own `AllowAny` wins.
+- **Laravel:** route files loaded by a name put together at run time (`base_path(sprintf('routes/%s.php', $x))`), and the
+  project's own middleware, judged by whether every way through answers 401 to an unknown caller.
+- **Go:** group middleware on a typed variable, judged by what it does (through its own helper methods, 3 deep); a check
+  around the whole router, when that is the router's only way out; grpc-gateway routes, judged by the service method.
+- **Express:** a guard in front of a mounted router or above the route on the same router, routers mounted without a path,
+  and routers a function builds and returns.
+- **Next.js and other JavaScript handlers:** a helper in the project that checks the caller and answers 401, when the
+  handler stops on its answer.
+- **Rails:** a named sign-in filter that sends the caller to the login page.
+- **Spring:** functional routes in a `@Bean`. A builder the project places itself is listed, because its full path is not
+  known.
+
+A guard that runs only sometimes, that lets a caller without a credential through, or whose code is outside the project
+is never counted as sign-in. Such a route reads as "not known", not as open and not as safe.
+A POST route that is the way in itself (sign in, sign up, forgot password) is not reported as unprotected.
 
 Also tested:
 - **Path traversal (CWE-22):** request input used as a file path, on JavaScript / TypeScript and Python handlers. With a

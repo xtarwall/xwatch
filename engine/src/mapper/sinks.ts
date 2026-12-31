@@ -110,7 +110,7 @@ const RULES: Record<SinkLang, Rules> = {
     sqlCalls: /\.(?:where|find_by_sql|execute|exec_query|select_all|order|joins|group|having)\s*\(/g,
   },
   jvm: {
-    source: /\brequest\.getParameter\s*\(|\brequest\.getHeader\s*\(|\bcall\.(parameters|receive\w*|request\.queryParameters)\b/,
+    source: /\brequest\.getParameter\s*\(|\brequest\.getHeader\s*\(|\brequest\.(?:pathVariable|queryParam|bodyToMono|formData)\s*\(|\bcall\.(parameters|receive\w*|request\.queryParameters)\b/,
     paramsAreInput: true,
     cmdCalls: /\bRuntime\.getRuntime\(\)\.exec\s*\(|(?:\bnew\s+|(?<![\w.$]))ProcessBuilder\s*\(/g,
     // exec(String) is split and run; exec(<one whole array>) is argv (the program check reads element 0)

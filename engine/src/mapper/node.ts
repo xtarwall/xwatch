@@ -324,10 +324,21 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
     const k = canon(m.targetKey);
     byTarget.set(k, [...(byTarget.get(k) ?? []), m]);
   }
-  /** the plain `.use(mw)` texts of a router that stand before `pos` in the same file (mounted routers are not middleware). */
-  const usesBefore = (key: string, file: string | undefined, pos: number | undefined): string =>
-    file === undefined || pos === undefined ? "" : (ownUses.get(key) ?? []).filter((u) => u.file === file && u.pos < pos && !mounts.some((m) => m.file === u.file && m.pos === u.pos && canonOwners.has(canon(m.targetKey)))).map((u) => u.text).join("\n");
   const canonOwners = new Set([...pending.map((p) => canon(p.ownerKey)), ...mounts.map((m) => canon(m.ownerKey))]);
+  const mountedAt = new Set(mounts.filter((m) => canonOwners.has(canon(m.targetKey))).map((m) => `${m.file}:${m.pos}`));
+  for (const [key, l] of ownUses) ownUses.set(key, l.filter((u) => !mountedAt.has(`${u.file}:${u.pos}`)).sort((a, b) => a.pos - b.pos)); // a mounted router is not middleware
+  const useMemo = new Map<string, string>();
+  /** the plain `.use(mw)` texts of a router that stand before `pos` in the same file (joined once per router and count). */
+  const usesBefore = (key: string, file: string | undefined, pos: number | undefined): string => {
+    const l = ownUses.get(key);
+    if (!l || file === undefined || pos === undefined || l[0]?.file !== file) return "";
+    let lo = 0, hi = l.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (l[mid].pos < pos) lo = mid + 1; else hi = mid; }
+    const mk = `${key}|${lo}`;
+    let got = useMemo.get(mk);
+    if (got === undefined) { got = l.slice(0, Math.min(lo, 64)).map((u) => u.text.slice(0, 2_000)).join("\n") + (lo > 64 ? "\nauthMaybe()" : ""); useMemo.set(mk, got); }
+    return got;
+  };
   // memoized per (key, depth); a result that touched a cycle depends on the walk's stack, so it is not memoized
   const memo = new Map<string, PrefixResult>();
   let steps = 0;

@@ -19,7 +19,7 @@ export interface RbGuard { kind: GuardKind; weak: boolean }
 const SIG = /\bconstruct_event\b|\bsecure_compare\b|\bverify_(?:webhook\w{0,40}|\w{0,40}signature)\b|\bvalid_signature\?|\bWebhook\.verify\b|\bverify_header\b/;
 const ADMIN_NAMED = /(?<![:\w])(?:authenticate_admin(?:_user)?!|require_admin!?|admin_required!?|admin_only!?|ensure_admin!?|check_admin!?|authorize_admin!?|verify_admin!?|require_superuser!?)(?![\w:])/;
 const APIKEY_NAMED = /(?<![:\w])(?:authenticate_api_key!?|require_api_key!?|verify_api_key!?|check_api_key!?|authenticate_with_api_key!?)(?![\w:])/;
-const SESSION_NAMED = /(?<![:\w])(?:authenticate_[a-z]\w{0,40}!|authenticate!|require_login|require_user!?|require_authentication|login_required|require_signed_in|require_sign_in|ensure_signed_in|ensure_logged_in|require_logged_in|doorkeeper_authorize!|authenticate_or_request_with_http_(?:basic|token|digest)|request_http_basic_authentication)(?![\w:])/;
+const SESSION_NAMED = /(?<![:\w])(?:authenticate_[a-z]\w{0,40}!|authenticate!|require_login|require_user!?|require_authentication|login_required|require_signed_in|require_sign_in|ensure_signed_in|ensure_logged_in|require_logged_in(?:_(?:user|member|account))?|doorkeeper_authorize!|authenticate_or_request_with_http_(?:basic|token|digest)|request_http_basic_authentication)(?![\w:])/;
 const SESSION_HIT = /\b(?:current_[a-z]\w{0,30}|user_signed_in\?|signed_in\?|logged_in\?|authenticated\?|warden)\b|\bCurrent\.(?:user|session)\b|\bsession\s*\[/;
 const ADMIN_HIT = /\badmin\?|\bis_admin\b|\bsuperuser\?|\bstaff\?|\bhas_role\?\s*\(?\s*:(?:admin|owner|superadmin)\b/;
 const ADMIN_ROLE = /\brole\s*==\s*["':](?:admin|owner|superadmin)\b/;
@@ -109,7 +109,7 @@ export function namedKind(name: string): GuardKind | null {
   if (/^(?:authenticate_admin(?:_user)?!?|require_admin!?|admin_required!?|admin_only!?|ensure_admin!?|check_admin!?|authorize_admin!?|verify_admin!?|require_superuser!?)$/.test(name)) return "admin";
   if (/^(?:authenticate_api_key!?|require_api_key!?|verify_api_key!?|check_api_key!?|authenticate_with_api_key!?)$/.test(name)) return "api_key";
   if (/^verify_\w{0,40}signature!?$|^verify_webhook\w{0,40}$/.test(name)) return "signature";
-  if (/^(?:authenticate_[a-z]\w{0,40}!|authenticate!|require_login|require_user!?|require_authentication|login_required|require_signed_in|require_sign_in|ensure_signed_in|ensure_logged_in|require_logged_in|doorkeeper_authorize!)$/.test(name)) return "session";
+  if (/^(?:authenticate_[a-z]\w{0,40}!|authenticate!|require_login|require_user!?|require_authentication|login_required|require_signed_in|require_sign_in|ensure_signed_in|ensure_logged_in|require_logged_in(?:_(?:user|member|account))?|doorkeeper_authorize!)$/.test(name)) return "session";
   return null;
 }
 
