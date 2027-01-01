@@ -54,13 +54,16 @@ Tested on small apps of our own, each with an unsafe twin that must still read a
 - **Django:** mixins, `permission_classes` and methods from a base class in the project. The view's own `AllowAny` wins.
 - **Laravel:** route files loaded by a name put together at run time (`base_path(sprintf('routes/%s.php', $x))`), and the
   project's own middleware, judged by whether every way through answers 401 to an unknown caller.
+- **Laravel groups:** middleware groups the app writes in `bootstrap/app.php` or the kernel, and the group of the API
+  routes where `withRouting(api: ...)` wires it. Not when code changes a group afterwards or a route leaves it.
 - **Go:** group middleware on a typed variable, judged by what it does (through its own helper methods, 3 deep); a check
   around the whole router, when that is the router's only way out; grpc-gateway routes, judged by the service method.
 - **Express:** a guard in front of a mounted router or above the route on the same router, routers mounted without a path,
   and routers a function builds and returns.
 - **Next.js and other JavaScript handlers:** a helper in the project that checks the caller and answers 401, when the
   handler stops on its answer.
-- **Rails:** a named sign-in filter that sends the caller to the login page.
+- **Rails:** a named sign-in filter that sends the caller to the login page, also with an answer for each format
+  (`respond_to`), and a filter that asks another one first (`return unless require_login`).
 - **Spring:** functional routes in a `@Bean`. A builder the project places itself is listed, because its full path is not
   known.
 
@@ -86,6 +89,18 @@ dependency for this (`engine/src/mapper/flow.ts`) and says "not known" for a che
 - looks at a place that code of the project fills with a guess: `req.user = req.headers["x-user"]`, a guest in
   `req.user`, `g.user` or `session[:user_id]`, a `current_user` that ends in `|| User.new`. One such place anywhere in
   the app is enough, wherever it stands;
+- compares an empty place with a value it does not hold: a missing user is not `""`, `false` or 0 and in JavaScript not
+  both `null` and `undefined`. `session.get("user") == ""`, `session === undefined` after `getServerSession()` and
+  `typeof x === undefined` turn nobody away. `!x`, `== null`, `is None`, `nil` and `.nil?` count, and so does `""` in Go
+  where the value is a text and not an `any`;
+- asks only whether a list, a query result or a query is there: `const [rows] = await db.query(...)`, `findMany`,
+  `User.where(...)`. The first row or the number of rows counts. In Go the error of `Query` or gorm's `Find` says
+  nothing, because no row is no error. `QueryRow` and `First` count;
+- takes Spring's anonymous caller for a person: he is not null and `isAuthenticated()` says true. Both have to be asked
+  on the way to the work: somebody is there, and he is no `AnonymousAuthenticationToken`;
+- takes the key of a token out of the token itself (`token.Header["key"]`). Only `kid` and `alg` may pick a key of ours;
+- reads a name in the session that is there before anybody signed in: `oauth_state`, `login_attempts`, `pending_user_id`.
+  Whole names count (`user_id`, `current_user`, `logged_in`), one list for all languages (`engine/src/mapper/known.ts`);
 - looks at an answer that is there for everybody: Clerk's `auth()` and `getAuth()`, `getIronSession()`, the `data` of
   Supabase. Only the part that a signed-in caller has counts (`userId`, `data.user`);
 - compares a person who may be missing with a record that may be missing (`session?.user?.id !== post?.authorId`):
@@ -107,6 +122,49 @@ dependency for this (`engine/src/mapper/flow.ts`) and says "not known" for a che
 
 "Not known" means neither open nor safe. `engine/test/support/unsafe-twins.ts`, `unsafe-twins-more.ts`,
 `unsafe-apps.ts` and `unsafe-apps-more.ts` hold small apps for each.
+
+### What this means on real projects
+
+21 open source projects, read on 1 January 2027, routes counted by what XWatch says about their sign-in:
+
+| Project | Framework | Protected | Open | Not known | Protected in 0.2.13 |
+|---|---|---|---|---|---|
+| BookStack | Laravel | 0 | 0 | 349 | 221 |
+| actual | Express | 4 | 0 | 64 | 13 |
+| changedetection.io | Flask | 0 | 0 | 135 | 3 |
+| firefly-iii | Laravel | 631 | 0 | 16 | 0 |
+| gitea | Go, own router | 0 | 0 | 7 | 0 |
+| linkding | Django | 26 | 7 | 29 | 26 |
+| linkwarden | Next.js | 0 | 0 | 0 | 0 |
+| redmine | Rails | 173 | 0 | 279 | 443 |
+| vikunja | Go echo | 0 | 0 | 182 | 3 |
+| fizzy | Rails | 458 | 0 | 60 | 458 |
+| gotify | Go gin | 35 | 0 | 17 | 0 |
+| halo | Spring | 0 | 0 | 24 | 0 |
+| healthchecks | Django | 85 | 0 | 96 | 0 |
+| jellyfin | ASP.NET Core | 340 | 0 | 45 | 340 |
+| koel | Laravel | 171 | 7 | 23 | 0 |
+| kuma | Express | 0 | 29 | 1 | 0 |
+| lobsters | Rails | 111 | 0 | 95 | 8 |
+| mealie | FastAPI | 251 | 8 | 35 | 1 |
+| memos | Go grpc-gateway | 42 | 0 | 64 | 0 |
+| miniflux | Go net/http | 55 | 6 | 121 | 4 |
+| umami | Next.js | 185 | 8 | 21 | 8 |
+| Sum | | 2567 | 65 | 1663 | 1528 |
+
+Where it got less, and why:
+
+- **BookStack (221 to 0):** its sign-in middleware lets visitors in when the owner turns on public access in the settings.
+  Nothing in the code says whether that is on, so it is not known.
+- **Redmine (443 to 173):** the 173 are the routes behind `require_login` and `require_admin`, which the code proves. The
+  others ask for a permission that the owner can also give to visitors. 0.2.13 called them protected without proof.
+- **actual (13 to 4), vikunja (3 to 0), changedetection.io (3 to 0):** a helper that answers 401 by itself and hands back
+  nothing, a token check with an exception for some paths and a password that is optional. The first is a gap of ours.
+- **linkwarden (0 routes):** its API folder below `apps/web/pages` is not found. The same in 0.2.13.
+
+We read 60 of the 709 answers by hand that 0.2.13 called protected on the first nine projects. 23 were true in every setting, 33
+depend on a setting or a permission and 4 were open. This version still says "protected" for 17 of the 23 and for none of the
+other 37.
 
 ### What can still fool it
 
@@ -133,7 +191,7 @@ XWatch reads text and runs nothing. It takes these on trust, so a route that rea
 It says who may come in, not what each signed-in user may see. That is the owner check, which is judged apart.
 In JavaScript and TypeScript it says "yes" only when the signed-in person stands in the condition that picks the record
 (`where: { id, userId: session.user.id }`), or the record's owner is compared with him and everybody else is turned away,
-and the same record is worked on afterwards. Written or selected fields (`data: { userId }`, `$set`) do not count. In the
+and the same record is worked on afterwards: a delete before the comparison is too late. Written or selected fields (`data: { userId }`, `$set`) do not count. In the
 other languages it still goes by one such expression in the handler: `note.owner_id == current_user.id` counts there even
 when another record is deleted afterwards.
 
@@ -142,7 +200,8 @@ when another record is deleted afterwards.
 A route whose sign-in cannot be proven either way is neither open nor safe. `xwatch check` counts these routes on a line
 of their own ("Sign-in not known: 3 routes") and lists each under "Not assessed". The MCP answer shows the same report. In
 SARIF they are notes of the run (`invocations[].toolExecutionNotifications`) and two counts in the run's properties, never
-results, so they raise no alert. `xwatch scan --json` lists those of the change as `code.signInNotKnown`. Exit codes do
+results, so they raise no alert. `xwatch scan --sarif` writes the same notes for the routes of the change, and
+`xwatch scan --json` lists them as `code.signInNotKnown`. Exit codes do
 not change.
 
 ### Limits
@@ -151,7 +210,7 @@ Every reader stops somewhere. One rule holds for all: what was left unread is ne
 
 | Limit | What happens when it is reached |
 |---|---|
-| A code file over 512 KB, over the file count (4,000 per language, 20,000 listed), a link or a file that cannot be read | It is listed under "Not assessed". No route of that language reads as signed in. In JavaScript no place such as `req.user` is believed any more; a check from a sign-in package still is. Tests, docs, build output, `public`, `static`, `vendor` and migrations do not count |
+| A code file over 512 KB, over the file count (4,000 per language, 20,000 listed), a link or a file that cannot be read | It is listed under "Not assessed". No route of that language reads as signed in, unless the file can have no say: a file of 512 KB to 8 MB is looked through for code that fills the place of the signed-in person, for a function with the name of a check and for routes, middleware and filters (`engine/src/mapper/aside.ts`). When it has none of these, as generated files mostly do, the other answers stay. So they do for a link to a file of the repo that is read. In JavaScript no place such as `req.user` is believed any more; a check from a sign-in package still is. Tests, docs, build output, `public`, `static`, `vendor` and migrations do not count |
 | 400 places that fill `req.user`, `g.user` and the like, or one of them that cannot be followed | Every such name is doubted in that language |
 | A `current_user` of over 2,000 characters, over 200 of them | No Ruby route reads as signed in |
 | Statement reader: 64 KB of text, 40 levels, 4,000 statements, names over 600 characters | The check does not count |

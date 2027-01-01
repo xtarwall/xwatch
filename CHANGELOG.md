@@ -18,8 +18,17 @@
   A role or id the caller sends, a `req.user` that the app fills with a guess, an answer that is there for everybody
   (Clerk, iron-session, Supabase), FastAPI's `HTTPBearer()` and its like alone, an Express check with four parameters
   and a check whose code is not found no longer count. The full list, and what can still fool it: docs/COVERAGE.md.
+- A second attack by somebody who had not seen the rules: 185 small unsafe apps, 17 got through. None does now. An empty
+  place counts only when it is compared with the value it really holds, a list or a query result is not a person because it
+  is there, Spring's anonymous caller is nobody, and a key out of the token itself is no key.
+- Useful again on ordinary projects: on 21 open source projects 2,567 routes read as protected, 1,528 in 0.2.13. Checks
+  written in the handler itself (`if (!req.user)`), Flask's `"user_id" not in session`, gin sessions, Redmine's filters and
+  middleware groups of Laravel apps are followed. Where it got less, docs/COVERAGE.md says why, project by project.
+- One file too large to read no longer puts a whole language in doubt when nothing in it can touch a sign-in check.
+- Two kinds of false finding in Go are gone: SQL with a name that passed a pattern of plain characters, and a request to
+  an address whose host is fixed in the code.
 - "Not known" is shown: routes whose sign-in cannot be proven either way are counted and listed under "Not assessed" in
-  the report, the MCP answer, SARIF (as notes, never alerts) and `scan --json`. Exit codes stay the same.
+  the report, the MCP answer, SARIF of `check` and `scan` (as notes, never alerts) and `scan --json`. Exit codes stay the same.
 - The owner check says "yes" in JavaScript only when the signed-in person stands in the condition that picks the record.
 - Where a limit is reached or a file was not read, nothing that depends on it is called protected.
 - Fastify plugins written in place (`app.register(async (f) => { ... })`) are read. Their routes were lost in silence.
