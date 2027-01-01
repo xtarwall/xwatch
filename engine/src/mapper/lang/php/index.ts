@@ -230,6 +230,8 @@ export function classifyMw(name: string, aliases: Map<string, string>): MwKind {
 
 /** key prefix in the alias map for what the app's own middleware class was read to do (its code beats its name). */
 const READ_CLASS = "\u0000class:";
+/** key prefix for a middleware group of the app and the names in it, one per line (`web` and `api` are read on their own). */
+const GROUP = "\u0000group:";
 /** key prefix for a Gate rule or policy method that is also asked for visitors who are not signed in (`?User $user`). */
 const OPEN_RULE = "\u0000open:";
 function openRules(pf: PhpFile, aliases: Map<string, string>): void {
@@ -253,7 +255,7 @@ export function readMiddleware(cls: string, masked: string, code: string): MwKin
   // Laravel's own `Authenticate` with its refusal written again: an empty `unauthenticated()` lets everybody on
   for (const x of masked.matchAll(/\bfunction\s+(?:unauthenticated|authenticate)\s*\([^(){}]{0,300}\)\s*(?::\s*[\w\\|?]+\s*)?\{/g)) {
     let k = x.index! + x[0].length, d = 1, own = "";
-    for (; k < masked.length && d > 0 && own.length < 16_384; k++) { if (masked[k] === "{") d++; else if (masked[k] === "}") d--; else if (d === 1) own += masked[k]; }
+    for (; k < masked.length && d > 0 && own.length < 16_384; k++) { if (masked[k] === "{") d++; else if (masked[k] === "}") { if (--d === 1) own += "{}"; } else if (d === 1) own += masked[k]; }
     if (!/\bthrow\b|\babort\s*\(|\bparent::\w+\s*\(/.test(own) || /\bif\s*\([^;]*\)\s*(?:throw|abort|parent)/.test(own)) return "maybe";
   }
   const h = /\bfunction\s+handle\s*\(/.exec(masked);
@@ -264,7 +266,17 @@ export function readMiddleware(cls: string, masked: string, code: string): MwKin
   for (; end < masked.length && end < open + 16_384; end++) { if (masked[end] === "{") d++; else if (masked[end] === "}" && --d === 0) break; }
   if (d !== 0) return undefined;
   // nobody unknown gets to `$next`: not past a wrong token only, a flag, a mode, a caught refusal, or after the fact
-  const held = holds(code.slice(h.index, end + 1), masked.slice(h.index, end + 1), "php", "gate");
+  const enforce = new Set<string>(), distrust = new Set<string>();
+  // `$this->authenticate($request, $guards)`: a method of the class itself counts when its own code lets no stranger return
+  for (const x of [...masked.slice(h.index, end).matchAll(/\$this->(\w+)\s*\(/g)].slice(0, 12)) {
+    const m = new RegExp(`\\bfunction\\s+${x[1]}\\s*\\(`).exec(masked), o = m ? masked.indexOf("{", m.index) : -1;
+    if (!m || o < 0) { distrust.add(x[1]!); continue; }
+    let k = o, n = 0;
+    for (; k < masked.length && k < o + 16_384; k++) { if (masked[k] === "{") n++; else if (masked[k] === "}" && --n === 0) break; }
+    (n === 0 && holds(code.slice(m.index, k + 1), masked.slice(m.index, k + 1), "php", "filter") ? enforce : distrust).add(x[1]!);
+  }
+  const held = holds(code.slice(h.index, end + 1), masked.slice(h.index, end + 1), "php", "gate", { enforce, distrust });
+  if (held && enforce.size && !/\bparent::/.test(masked.slice(h.index, end))) return "session";
   // a class whose name alone would be trusted (`Authenticate`) is not, when its own code lets callers through
   const byName = !/^(?:clear|rate|maybe)$/.test(classifyClass(cls, ""));
   const named = /Auth|Login|SignedIn|Session|Member/.test(cls);
@@ -313,7 +325,7 @@ interface Guards { kinds: GuardKind[]; weak: boolean; rate: boolean; rateUnknown
 const NO_GUARDS: Guards = { kinds: [], weak: false, rate: false, rateUnknown: false, policy: false };
 function applyNames(g: Guards, names: string[], aliases: Map<string, string>): Guards {
   const out = { ...g, kinds: [...g.kinds] };
-  for (const n of names) {
+  for (const n of names.flatMap((x) => aliases.get(GROUP + x)?.split("\n") ?? [x])) {
     const k = classifyMw(n, aliases);
     if (k === "rate") out.rate = true;
     else if (k !== "clear") out.kinds.push(k);
@@ -500,7 +512,7 @@ export function mapPhp(files: RepoFile[]): PhpMapResult {
     }
     if (boot) {
       const bm = boot.src.masked;
-      for (const a of bm.matchAll(/->(alias|append|prepend|use|web|api|appendToGroup|prependToGroup|throttleApi)\s*\(/g)) {
+      for (const a of bm.matchAll(/->(alias|append|prepend|use|web|api|group|appendToGroup|prependToGroup|throttleApi)\s*\(/g)) {
         const open = a.index! + a[0].length - 1;
         const args = splitArgs(boot.src, open) ?? [];
         if (a[1] === "throttleApi") { apiThrottle = true; continue; }
@@ -508,8 +520,14 @@ export function mapPhp(files: RepoFile[]): PhpMapResult {
         if (a[1] === "append" || a[1] === "prepend" || a[1] === "use") { for (const x of args) globalNames.push(...mwNames(boot, x)); continue; }
         if (a[1] === "web" || a[1] === "api") { for (const x of args) { const n = named(boot, x); groups.set(a[1], [...(groups.get(a[1]) ?? []), ...mwNames(boot, n ? n[1] : x)]); } continue; }
         const gname = args[0] ? litOf(boot, args[0]) : null;
-        if (gname && args[1]) groups.set(gname, [...(groups.get(gname) ?? []), ...mwNames(boot, args[1])]);
+        if (gname && args[1]) groups.set(gname, [...(a[1] === "group" ? [] : groups.get(gname) ?? []), ...mwNames(boot, args[1])]);
       }
+    }
+    // a group is what these lists say, unless some code changes it at run time
+    const changed = [...pfs.values()].some((pf) => /\b(?:middlewareGroup|removeFromGroup|replaceInGroup|removeMiddlewareFromGroup|flushMiddlewareGroups|setMiddlewareGroups)\s*\(/.test(pf.src.masked));
+    for (const [n, names] of groups) if (!/^(?:web|api)$/.test(n)) {
+      const all = (l: string[], d: number): string[] => l.flatMap((x) => groups.has(x) && !/^(?:web|api)$/.test(x) ? d > 3 ? ["?"] : all(groups.get(x)!, d + 1) : [x]);
+      if (!aliases.has(n)) aliases.set(GROUP + n, changed ? "?" : all(names, 0).join("\n") || "web");
     }
     // what the app's own middleware classes do, read from their code
     const twice = new Set<string>();
