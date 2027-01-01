@@ -8,7 +8,7 @@
   list that contains the text "for" stays a list. Thanks to Istiak Ahamed (#94).
 - `xwatch scan --json` reports `"exitCode": 2` when the ledger does not verify, the same as the process. Thanks to Istiak
   Ahamed (#84).
-- `ajv`, `cross-spawn` and `hono` are updated to versions without known advisories.
+- `ajv`, `cross-spawn` and `hono` are updated to the versions with their published security fixes.
 
 ## 0.2.14 (1 January 2027)
 
