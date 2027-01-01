@@ -90,7 +90,8 @@ dependency for this (`engine/src/mapper/flow.ts`) and says "not known" for a che
   token that is unpacked without its signature (`jwt.decode` in JavaScript, `verify_signature: False`,
   `JWT.decode(token, nil, false)`, `ReadJwtToken`, `insecure_decode`, the middle part read by hand), for a user looked up
   with what stood in such a token, and in Rust for `let _ = decode(...)`,
-  `.unwrap_or_default()`, an `else` that only logs and a result that gets a name and is never asked. `jwt.decode(token,
+  `.unwrap_or_default()`, an `else` or a
+  `match` arm that only logs and a result with a name whose failure refuses nobody. `jwt.decode(token,
   secret)` of the old package jwt-simple does verify; it reads as "not known" because jsonwebtoken's does not;
 - compares two things the caller sent, or unpacks a token without verifying it, or verifies it with a key the caller sent
   (`jwt.verify(token, req.headers["x-key"])`);
@@ -193,7 +194,7 @@ XWatch reads text and runs nothing. It takes these on trust, so a route that rea
 - **a check has a good name and comes from a package XWatch does not know.** For Go, PHP, Java, Ruby and C# the name
   alone decides then. Example: `r.Use(mylib.RequireAuth)`;
 - **the app is written in Rust:** there the name of a check still decides and the statements around it are not followed.
-  Example: `match decode(...) { Ok(_) => {}, Err(_) => {} }` with a refusal for an empty token only;
+  Example: `if verify_token(token) { info!("in") }` with a refusal for an empty token only;
 - **a Rails base class works before its own filter:** `before_action :drop` above `before_action :require_login` in
   `ApplicationController`. In the controller itself such work is seen;
 - **Go hands a token on whose error was only logged:** one middleware logs the error and puts `token.Claims` into the
@@ -239,7 +240,7 @@ Every reader stops somewhere. One rule holds for all: what was left unread is ne
 | Statement reader: 64 KB of text, 40 levels, 4,000 statements, names over 600 characters | The check does not count |
 | JavaScript helpers: 12 per handler, 32 KB each | A helper past that is not trusted for its name |
 | Lists: 200 names or 64 arguments in Ruby, 400 class settings, 32 dependencies or 40 star imports in Python, 40 calls in a Go middleware, 16 route files per pattern or a condition over 2,000 characters in PHP, 20 values per constant in C#, 200 lookups by owner in one Java handler, 500 imports in Rust | No route of that language reads as signed in |
-| 20,000 Go helpers read for a lost error | Every function of the repo counts as one that loses it |
+| 64 MB of Go helpers looked at for a lost error, every look counted | Every function of the repo counts as one that loses it |
 | Go middleware: 64 per router, 16 KB each, 64 KB per function; FastAPI hooks over 16 KB; Spring's `ignoring()` over 50 places; C# files with over 256 `#if` | The check does not count |
 | Mounts and router graphs (8 levels and a fixed number of steps) | The route is listed under "Not assessed" |
 | 500 routes or 128 KB in the summary | The rest is listed under "Not assessed"; the local code checks still read it |

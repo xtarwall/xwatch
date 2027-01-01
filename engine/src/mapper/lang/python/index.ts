@@ -1028,7 +1028,7 @@ function sure(repo: Repo, lin: Lineage, kids: Kid[], wrap: Wrap): Wrap {
     if (d.name === "get_permissions") {
       // every list it can hand back has to ask who is there: one that is empty (`[] if public else [...]`), or that holds only
       // what is not known here, opens the view
-      const lists = [...m.matchAll(/^[ \t]*(?:return\b|(?:self\.)?permission_classes[ \t]*=(?!=))[ \t]*/gm)].flatMap((x) => {
+      const lists = [...m.matchAll(/(?:^|[:;])[ \t]*(?:return\b|(?:self\.)?permission_classes[ \t]*=(?!=))[ \t]*/gm)].flatMap((x) => {
         let e = x.index! + x[0].length, deep = 0;
         const from = e;
         for (; e < m.length && (deep > 0 || m[e] !== "\n"); e++) { if (/[([{]/.test(m[e]!)) deep++; else if (/[)\]}]/.test(m[e]!)) deep--; }

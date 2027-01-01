@@ -319,11 +319,11 @@ export class JsGuards {
     return known !== false;
   }
   /** a handler with a name, of this repo, that answers by itself and never goes on: what stands behind it never runs. */
-  answers(file: string, masked: string): boolean {
+  answers(file: string, masked: string, inside = false): boolean {
     const r = /^\s*(?:([A-Za-z_$][\w$]*)\.)?([A-Za-z_$][\w$]*)\s*$/.exec(masked);
     if (!r) return false;
     const home = this.home(file, r[1] ?? r[2]!), d = home ? this.def(home, r[2]!) : null;
-    return !!d?.fn && !/\bnext\b/.test(d.masked);
+    return !!d?.fn && !/\bnext\b/.test(d.masked) && (!inside || /\b(?:res|response|reply|ctx)\b/.test(d.masked)); // `requireRole(isAdmin)` is handed a question, no handler
   }
   /** does this middleware, or anything in this list of them, make a check behind it too late? A function written in place, a
    *  handler that answers by itself and never goes on, or a middleware of this repo that writes or deletes. One question for
@@ -333,10 +333,10 @@ export class JsGuards {
     if (!m) return false;
     if (depth > 3) return true; // not read: nothing behind it counts
     if (m[0] === "[") { const args = splitArgs(masked, at); return !args || args.length > 32 || args.some((a) => this.late(file, masked.slice(a.start, a.end), depth + 1)); }
-    if (/=>|\bfunction\b/.test(m) || this.answers(file, m)) return true;
+    if (/=>|\bfunction\b/.test(m) || this.answers(file, m, depth > 0)) return true;
     const r = /^(?:([A-Za-z_$][\w$]*)\.)?([A-Za-z_$][\w$]*)\s*(\(|$)/.exec(m);
     if (!r) return false;
-    if (r[3] === "(" && matchClose(m, r[0].length - 1) === m.length && (splitArgs(m, r[0].length - 1) ?? []).slice(0, 8).some((a) => /^\s*[A-Za-z_$][\w$]*\s*$/.test(m.slice(a.start, a.end)) && this.late(file, m.slice(a.start, a.end), depth + 1))) return true;
+    if (r[3] === "(" && matchClose(m, r[0].length - 1) === m.length && (splitArgs(m, r[0].length - 1) ?? []).slice(0, 32).some((a) => this.late(file, m.slice(a.start, a.end), depth + 1))) return true; // `wrap(ctrl.removeItem)`, `wrap([a])`, `wrap(wrap2(a))`
     const home = this.home(file, r[1] ?? r[2]!), d = home ? this.def(home, r[2]!) : null;
     return !!d?.fn && writesSomething(d.code, d.masked, "js");
   }

@@ -57,8 +57,8 @@ interface Scope { fn: FuncDecl; vt: VarTypes }
 const MAX_MOUNTS = 8;
 const MOUNT_BUDGET = 5000;
 const MAX_USES = 64;
-/** helpers read for a lost error, in all rounds together. */
-const MAX_HELPERS = 20_000;
+/** characters of Go helpers looked at for a lost error, every look counted. */
+const MAX_HELPER_TEXT = 64 * 1024 * 1024;
 const PIECE_CAP = 16_384;
 const BODY_CAP = 65_536;
 const MAX_NEST = 16;
@@ -393,20 +393,23 @@ export function mapGo(files: RepoFile[]): GoMapResult {
     if (lossy) return lossy;
     lossy = new Set();
     const ds = gfs.flatMap((g) => g.funcs).filter((d) => d.result.trim());
-    const calls = (d: FuncDecl) => new Set([...d.gf.src.masked.slice(d.body.start, d.body.end).matchAll(/([A-Za-z_]\w*)\s*\(/g)].map((x) => x[1]!));
-    const read = (d: FuncDecl): boolean => { const { code, masked } = text(d.gf, { start: d.params.start, end: d.body.end }); return losesError(code, masked, lossy!); };
-    let fresh = new Set<string>(), steps = 0;
-    for (const d of ds) if (VERIFYING.test(d.gf.src.masked.slice(d.body.start, d.body.end))) { if (++steps > MAX_HELPERS) return (lossy = new Set(byName.keys())); if (read(d)) fresh.add(d.name); }
-    const asks = fresh.size ? ds.map((d) => [d, calls(d)] as const) : [];
-    while (fresh.size) {
-      for (const n of fresh) lossy.add(n);
-      const last = fresh;
-      fresh = new Set();
-      for (const [d, c] of asks) {
-        if (lossy.has(d.name) || ![...last].some((n) => c.has(n))) continue;
-        if (++steps > MAX_HELPERS) return (lossy = new Set(byName.keys()));
-        if (read(d)) fresh.add(d.name);
-      }
+    let left = MAX_HELPER_TEXT;
+    const spend = (d: FuncDecl): boolean => (left -= d.body.end - d.params.start) >= 0;
+    const loses = (d: FuncDecl): boolean => { const { code, masked } = text(d.gf, { start: d.params.start, end: d.body.end }); return losesError(code, masked, lossy!); };
+    const all = (): Set<string> => (lossy = new Set(byName.keys())), todo: string[] = [];
+    const add = (d: FuncDecl) => { if (!lossy!.has(d.name)) { lossy!.add(d.name); todo.push(d.name); } };
+    for (const d of ds) { if (!spend(d)) return all(); if (VERIFYING.test(d.gf.src.masked.slice(d.body.start, d.body.end)) && (spend(d) ? loses(d) : true)) add(d); }
+    if (left < 0) return all();
+    if (!todo.length) return lossy;
+    const callers = new Map<string, FuncDecl[]>(); // who calls a name, read once
+    for (const d of ds) {
+      if (!spend(d)) return all();
+      for (const n of new Set([...d.gf.src.masked.slice(d.body.start, d.body.end).matchAll(/([A-Za-z_]\w*)\s*\(/g)].map((x) => x[1]!))) if (byName.has(n)) { const l = callers.get(n); if (l) l.push(d); else callers.set(n, [d]); }
+    }
+    for (let n = todo.pop(); n !== undefined; n = todo.pop()) for (const d of callers.get(n) ?? []) {
+      if (lossy.has(d.name)) continue;
+      if (!spend(d)) return all();
+      if (loses(d)) add(d);
     }
     return lossy;
   };
