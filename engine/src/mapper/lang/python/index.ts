@@ -7,6 +7,7 @@
  * listed as not understood" holds. Schema v1 has no Python framework names, so the app facts say framework "unknown";
  * the brain's rules fire on route facts, not on the framework.
  */
+import { first, reached } from "../../limits.ts";
 import { holds } from "../../flow.ts";
 import type { RepoFile } from "../../files.ts";
 import type { CoverageEntry, CoverageReason, FoundRoute } from "../../types.ts";
@@ -254,7 +255,7 @@ class Repo {
       const imp = pf.imports.from.get(name);
       const f = imp ? this.resolve(file, imp.mod) : null;
       if (imp && f) out = this.passedOn(f, imp.name, depth + 1);
-      for (const m of out || imp ? [] : pf.imports.stars.slice(0, 40)) { const g = this.resolve(file, m); if (g) out = this.passedOn(g, name, depth + 1); if (out) break; }
+      for (const m of out || imp ? [] : first(pf.imports.stars, 40)) { const g = this.resolve(file, m); if (g) out = this.passedOn(g, name, depth + 1); if (out) break; }
     }
     this.passMemo.set(key, out);
     return out;
@@ -381,7 +382,7 @@ class Repo {
   depsIn(pf: PyFile, masked: string, depth = 0): DepRef[] {
     const out: DepRef[] = [];
     for (const m of masked.matchAll(/\b(Depends|Security)\s*\(\s*([\w.]*)\s*(\(?)/g)) {
-      if (out.length >= 32) break;
+      if (out.length >= 32) { reached(); break; }
       const before = masked.slice(Math.max(0, m.index! - 160), m.index!);
       const param = /(\w+)\s*(?::[^=,()]*)?=\s*$/.exec(before)?.[1] ?? /(\w+)\s*:\s*Annotated\s*\[[^\]=]*$/.exec(before)?.[1] ?? null;
       const own = before.slice(Math.max(before.lastIndexOf(","), before.lastIndexOf("(")) + 1);
@@ -405,7 +406,7 @@ class Repo {
     // `user: CurrentUser` where CurrentUser = Annotated[User, Depends(get_current_user)]
     let tries = 0;
     for (const m of masked.matchAll(/(?:^|[(,])\s*(\w+)\s*:\s*([A-Z]\w*)\s*(?=[,)=]|$)/g)) {
-      if (++tries > 32 || out.length >= 32) break;
+      if (++tries > 32 || out.length >= 32) { reached(); break; }
       const alias = this.aliasDeps(pf, m[2], depth);
       for (const d of alias) out.push({ kind: d.kind, param: m[1], name: d.name, ...(d.scheme ? { scheme: true } : {}) });
     }
@@ -1003,7 +1004,7 @@ function sure(repo: Repo, lin: Lineage, kids: Kid[], wrap: Wrap): Wrap {
   const drop = (re: RegExp) => { const x = (t: string) => t.replace(re, (n) => "x".repeat(n.length)); masked = x(masked); code = x(code); weak = true; };
   if (/\bpermission_classes[ \t]*=(?!=)[^\n]*(?:\||~|\bif\b)/.test(masked) && /\bpermission_classes[ \t]*=(?!=)[^\n]*(?:\bAllowAny\b|ReadOnly\b|~|\bif\b)/.test(masked)) drop(/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/g);
   // `permissions_classes = [IsAuthenticated]`: Django REST framework reads `permission_classes` and no other name
-  for (const a of [...masked.matchAll(/^[ \t]+(\w+)[ \t]*(?::[^=\n]{0,200})?=(?!=)[ \t]*/gm)].slice(0, 400)) {
+  for (const a of first([...masked.matchAll(/^[ \t]+(\w+)[ \t]*(?::[^=\n]{0,200})?=(?!=)[ \t]*/gm)], 400)) {
     if (a[1] === "permission_classes") continue;
     const v = a.index! + a[0].length, o = masked[v], close = o === "[" ? "]" : o === "(" ? ")" : "";
     let e = masked.indexOf(close || "\n", v); if (e < 0) e = masked.length;

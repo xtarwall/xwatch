@@ -4,12 +4,13 @@
  * what the caller wrote or with a guest. The names found are handed to flow.ts, which then no longer takes them for the
  * caller: the routes read "not known". JavaScript has its own reader (jsguard.ts), which follows the statements.
  *
- * Text only. Bounded: files up to 512 KB, 400 places per language, every pattern limited to one line or 2 KB.
+ * Text only. Bounded: files up to 512 KB, 400 places per language, every pattern limited to one line or 2 KB. Past a limit every name
+ * is doubted (limits.ts), never none.
  */
 import type { RepoFile } from "./files.ts";
 import { sentName } from "./flow.ts";
+import { EVERYBODY, NO_APP_CODE } from "./limits.ts";
 
-const NO_APP_CODE = /(?:^|\/)(?:tests?|specs?|features|fixtures|testing|testdata|examples?|docs?|vendor|node_modules|migrations|db\/seeds)\/|(?:^|\/)(?:test_[^/]*|conftest)\.py$|_(?:test|spec)\.(?:py|rb|go)$|Test\.php$/;
 const MAX_FILE = 512 * 1024, MAX_PLACES = 400;
 const KEY = "(?:\\w*(?:user|account|member|auth|admin|login|logged_in|identity|principal)\\w*|uid)";
 /** a value written out in the code: a guest. */
@@ -24,10 +25,12 @@ function empty(value: string, above: string, depth = 0): boolean {
   if (!v || NOTHING.test(v)) return false;
   if (LITERAL.test(v) || byCaller(v)) return true;
   if (/(?:\|\||\?\?|\bor\b|\?:|\belse\b)\s*(?!(?:None|nil|null|false|raise|abort|throw|halt|redirect)\b)[\w"'`:{[]/.test(v) && /guest|anonym|default|demo|\.new\b|["'`{]|\w\(\s*\)/i.test(v.replace(/^[\s\S]*?(?:\|\||\?\?|\bor\b|\?:|\belse\b)/, ""))) return true;
-  if (depth > 2) return false;
-  for (const n of [...v.matchAll(/(?<![.\w"'>])(\$?[a-z_]\w*)(?![\w(])/g)].slice(0, 6)) {
+  const names = [...v.matchAll(/(?<![.\w"'>])(\$?[a-z_]\w*)(?![\w(])/g)];
+  if (v.length >= 300 || names.length > 12) return true; // longer than is read
+  for (const n of names) {
     const name = n[1]!.replace("$", "\\$");
     const last = [...above.matchAll(new RegExp(`(?:^|[\\n;{])[ \\t]*${name}(?:\\s*,\\s*\\w+)?\\s*:?=(?!=)\\s*([^\\n]{1,300})`, "g"))].pop();
+    if (last && depth > 2) return true;
     if (last && empty(last[1]!, above.slice(0, last.index!), depth + 1)) return true;
   }
   return false;
@@ -52,12 +55,13 @@ const MEANS: Record<string, string[]> = { WithValue: ["Value"], Set: ["Get", "Mu
 
 export function filledByCaller(files: readonly RepoFile[], lang: "python" | "ruby" | "php" | "go"): ReadonlySet<string> {
   const ext = { python: ".py", ruby: ".rb", php: ".php", go: ".go" }[lang], out = new Set<string>();
-  const mine = files.filter((f) => f.path.endsWith(ext) && !NO_APP_CODE.test(f.path) && f.text.length <= MAX_FILE);
+  const mine = files.filter((f) => f.path.endsWith(ext) && !NO_APP_CODE.test(f.path));
+  if (mine.some((f) => f.text.length > MAX_FILE)) return new Set([EVERYBODY]);
   let n = 0;
   for (const f of mine) {
     const t = lang === "python" || lang === "ruby" ? f.text.replace(/(^|\n)[ \t]*#[^\n]*/g, "$1") : f.text.replace(/(^|\n)[ \t]*\/\/[^\n]*/g, "$1");
     for (const { head, re } of PLACES[lang]!) for (const m of t.matchAll(re)) {
-      if (++n > MAX_PLACES) return out;
+      if (++n > MAX_PLACES) return new Set([EVERYBODY]);
       const above = since(t, m.index!, head), value = m[m.length - 1]!.replace(/[;)]+\s*$/, "");
       // where people sign in, the name they typed goes into the session after their password was compared
       if (/^(?:session|\$_SESSION)$/.test(m[1]!) && !LITERAL.test(value) && /passw|compare|verif|check|valid|authenticate/i.test(above)) continue;
@@ -77,9 +81,10 @@ function currentUser(files: readonly RepoFile[], out: Set<string>): void {
   for (const f of files) {
     if (!/\bdef[ \t]+(?:current_|logged_in|signed_in|user_signed_in|authenticated)/.test(f.text)) continue;
     for (const m of f.text.matchAll(/(?:^|\n)([ \t]*)def[ \t]+(current_[a-z]\w{0,30}|logged_in\?|signed_in\?|user_signed_in\?|authenticated\?)(?![\w=])([^\n]{0,300})/g)) {
-      if (bodies.length >= 200) break;
+      if (bodies.length >= 200) { out.add(EVERYBODY); return; }
       const from = m.index! + m[0].length, end = f.text.indexOf(`\n${m[1]}end`, from);
-      bodies.push([m[2]!, (m[3]! + f.text.slice(from, end < 0 || end - from > 2_000 ? from + 2_000 : end)).replace(/\n[ \t]*#[^\n]*/g, "")]);
+      if (end < 0 || end - from > 2_000) { out.add(EVERYBODY); return; }
+      bodies.push([m[2]!, (m[3]! + "\n" + f.text.slice(from, end)).replace(/\n[ \t]*#[^\n]*/g, "")]);
     }
   }
   const SEEN = /\bsession\b|\bcookies\.(?:signed|encrypted)\b|\bCurrent\.|\bwarden\b|\bsuper\b|token|jwt|credential|authenticat/i;

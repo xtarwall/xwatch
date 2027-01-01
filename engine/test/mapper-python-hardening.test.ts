@@ -176,7 +176,10 @@ test("H4: a client-supplied user_id (query, path or body) is never an owner chec
     "app = FastAPI()",
     "scheme = OAuth2PasswordBearer(tokenUrl='t')",
     "def current(token: str = Depends(scheme)):",
-    "    return decode(token)",
+    "    user = jwt.decode(token, KEY, algorithms=['HS256'])",
+    "    if not user:",
+    "        raise HTTPException(status_code=401)",
+    "    return user",
     "@app.get('/orders')",
     "def e(user_id: int):",
     "    return db.query(Order).filter_by(user_id=user_id).all()",
@@ -187,7 +190,7 @@ test("H4: a client-supplied user_id (query, path or body) is never an owner chec
   assert.notEqual(factsOf(r, "GET", "/orders").ownerCheck, "yes");
   const one = factsOf(r, "GET", "/orders/:oid");
   assert.equal(one.ownerCheck, "yes");
-  assert.equal(one.guard, "session", "Depends(fn) whose own dependency is a security scheme is a sign-in check");
+  assert.equal(one.guard, "session", "Depends(fn) that verifies the token its security scheme hands over is a sign-in check");
 
   const f = mapFiles(flaskApp(
     "@app.get('/mine')",
@@ -236,7 +239,7 @@ test("M2: optional sign-in is not 'session' (and still never 'none')", () => {
   assert.equal(factsOf(j, "GET", "/feed").guard, "unknown");
 });
 
-test("M3: Depends(oauth2_scheme) is a sign-in check; an unresolved Depends blocks a 'none'; get_db does not", () => {
+test("M3: Depends(oauth2_scheme) alone takes any text for a token, so it is no sign-in check; an unresolved Depends blocks a 'none'; get_db does not", () => {
   const r = mapFiles([req("fastapi"), { path: "main.py", text: lines(
     "from typing import Annotated",
     "from fastapi import FastAPI, Depends",
@@ -274,10 +277,7 @@ test("M3: Depends(oauth2_scheme) is a sign-in check; an unresolved Depends block
     "def dbr(db=Depends(get_db)):",
     "    return 1",
   ) }]);
-  assert.equal(factsOf(r, "GET", "/t").guard, "session");
-  assert.equal(factsOf(r, "GET", "/s").guard, "session");
-  assert.equal(factsOf(r, "GET", "/k").guard, "api_key");
-  assert.equal(factsOf(r, "GET", "/alias").guard, "session");
+  for (const path of ["/t", "/s", "/k", "/alias"]) assert.equal(factsOf(r, "GET", path).guard, "unknown", path);
   assert.equal(factsOf(r, "GET", "/opaque").guard, "unknown");
   assert.equal(factsOf(r, "GET", "/db").guard, "none");
 });

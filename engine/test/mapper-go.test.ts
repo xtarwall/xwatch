@@ -281,6 +281,7 @@ test("echo: the handler comes first and middleware follows it; groups carry thei
       `\tg.GET("/stats", stats)`,
       `\te.Logger.Fatal(e.Start(":1323"))`,
       `}`,
+      `func check(key string, c echo.Context) (bool, error) { return key == os.Getenv("API_KEY"), nil }`,
       `func rotate(c echo.Context) error { return c.NoContent(http.StatusOK) }`,
       `func open(c echo.Context) error { return c.String(http.StatusOK, "hi") }`,
       `func stats(c echo.Context) error { return c.JSON(http.StatusOK, 1) }`,

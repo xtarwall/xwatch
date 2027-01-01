@@ -22,6 +22,7 @@
  * an optional or presence-only check all read "maybe", never "none" and never a certain guard. The pack never throws:
  * `mapRust` falls back to listing the Rust files as coverage.
  */
+import { first } from "../../limits.ts";
 import type { RepoFile } from "../../files.ts";
 import type { CoverageEntry, CoverageReason, FoundRoute } from "../../types.ts";
 import type { AppFacts, Method, Tri } from "../../summary-v1.ts";
@@ -746,7 +747,7 @@ function mapRustUnsafe(files: RepoFile[]): RsMapResult {
 function usesOf(src: RsSource): string[] {
   const out: string[] = [];
   for (const m of src.masked.matchAll(/^[ \t]*(?:pub(?:\([\w\s:]{0,40}\))?\s+)?use\s+([^;]{1,300});/gm)) out.push(m[1].replace(/\s+/g, ""));
-  return out.slice(0, 500);
+  return first(out, 500);
 }
 
 function indexFile(rf: RsFile, byName: Map<string, FnDecl[]>, models: Set<string>, extractors: Map<string, WrapKind>): void {

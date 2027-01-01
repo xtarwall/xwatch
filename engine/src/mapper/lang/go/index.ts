@@ -17,6 +17,7 @@
  * bracket table answers every "where does this close" question, no regex is built from repo text, and the facts are
  * worked out once per handler and once per distinct middleware set.
  */
+import { reached } from "../../limits.ts";
 import { holds } from "../../flow.ts";
 import type { RepoFile } from "../../files.ts";
 import type { CoverageEntry, CoverageReason, FoundRoute } from "../../types.ts";
@@ -393,7 +394,7 @@ export function mapGo(files: RepoFile[]): GoMapResult {
       const name = c[2]!;
       if (seen.has(c[0]) || /^(?:if|for|switch|return|func|string|len|append|make|panic)$/.test(name)) continue;
       seen.add(c[0]);
-      if (seen.size > 40) break;
+      if (seen.size > 40) { reached(); break; } // past it a function's name would be believed unread
       const ds = c[1] && c[1] === fn.recvName && fn.recv ? methodsOf(fn.gf, fn.recv, name) : c[1] ? [] : funcsFor(fn.gf, name);
       if (ds.length !== 1 || ds[0]!.key === fn.key) continue;
       const d = ds[0]!, b = d.gf.src.masked.slice(d.body.start, Math.min(d.body.end, d.body.start + BODY_CAP));
@@ -437,8 +438,37 @@ export function mapGo(files: RepoFile[]): GoMapResult {
     }
     return t;
   };
+  /** Every `return true` of a key check has to hang on a real comparison: what was sent against something that is not
+   *  empty and did not come with the request, or a lookup of it. `key == ""`, `len(key) > 0` and `key != nil` ask nothing. */
+  const saysYesOnlyTo = (body: string, names: string[]): boolean => {
+    const P = `\\b(?:${names.join("|")})\\b`, CALL = `[\\w.]*(?:Compare|Equal|[vV]alid|[vV]erify|[cC]heck|[lL]ookup|[fF]ind|[gG]et|[eE]xist|[mM]atch)\\w*\\s*\\((?=[^{}\\n]{0,300}${P})[^{}\\n]{0,400}?\\)`;
+    const EMPTY = `(?:""|\`\`|nil\\b|\\d|len\\b|true\\b|false\\b|[\\w.]*(?:Request|Query|Header|Param|Form|Cookie)\\w*\\s*\\()`;
+    // names that hold what a lookup answered: `user, ok := store.Find(key)`
+    const got = [...body.matchAll(new RegExp(`(?:^|[\\n;{]|\\bif\\s)\\s*((?:\\w+\\s*,\\s*){0,2}\\w+)\\s*:?=(?!=)\\s*(?:${CALL}|\\w+\\[\\s*${P}\\s*\\])`, "g"))].flatMap((x) => x[1]!.split(",").map((y) => y.trim())).filter((x) => x !== "_");
+    const OK = got.filter((x) => !/^err/i.test(x)).map((x) => `(?<![\\w.!])${x}\\b(?!\\s*[=!]=)|\\b${x}\\s*!=\\s*nil\\b`), ERR = got.filter((x) => /^err/i.test(x));
+    const yes = new RegExp([`(?<!len\\(\\s*)${P}\\s*==\\s*(?!${EMPTY})[\\w"\`]`, `(?<![\\w")\`])(?!${EMPTY})[\\w.]+(?:\\(\\s*"[^"\\n]*"\\s*\\))?\\s*==\\s*${P}`, `(?<![!\\w.])${CALL}(?!\\s*(?:==\\s*0|!=\\s*1))`, ...OK, ...ERR.map((x) => `\\b${x}\\s*==\\s*nil\\b`)].join("|"));
+    const no = new RegExp([`(?<!len\\(\\s*)${P}\\s*!=\\s*(?!${EMPTY})[\\w"\`]`, `(?<![\\w")\`])(?!${EMPTY})[\\w.]+(?:\\(\\s*"[^"\\n]*"\\s*\\))?\\s*!=\\s*${P}`, `!\\s*${CALL}`, `${CALL}\\s*(?:==\\s*0|!=\\s*1)\\b`, ...got.filter((x) => !/^err/i.test(x)).map((x) => `!\\s*${x}\\b|\\b${x}\\s*==\\s*nil\\b`), ...ERR.map((x) => `\\b${x}\\s*!=\\s*nil\\b`)].join("|"));
+    const only = (cond: string) => yes.test(cond) && !/\|\|/.test(cond);
+    let n = 0;
+    for (const r of body.matchAll(/\breturn\s+([^\n;}]*)/g)) {
+      const first = splitTop(r[1]!)[0]!.trim();
+      if (/^false\b/.test(first)) continue;
+      n++;
+      if (first !== "true") { if (only(first)) continue; if (!/^(?:true|ok|valid)$/.test(first) || !got.includes(first)) return false; continue; }
+      const before = body.slice(0, r.index!), open = enclosing(before);
+      const head = open >= 0 ? /\bif\b([^{}]*)$/.exec(before.slice(0, open))?.[1] : undefined;
+      if (head !== undefined && only(head)) continue;
+      // a refusal above it, in the same block or the one around: `if key != secret { return false, nil }`
+      if ([...before.matchAll(/\bif\b([^{}]*)\{[^{}]*\breturn\s+false\b[^{}]*\}/g)].some((x) => no.test(x[1]!) && !/&&/.test(x[1]!))) continue;
+      return false;
+    }
+    return n > 0;
+  };
+  const blockOf = (t: string, open: number): string => { let d = 0, i = open; for (; i < t.length; i++) { if (t[i] === "{") d++; else if (t[i] === "}" && --d === 0) break; } return t.slice(open + 1, i); };
+  const splitTop = (t: string): string[] => { const out: string[] = []; let d = 0, from = 0; for (let i = 0; i < t.length; i++) { const c = t[i]!; if ("([{".includes(c)) d++; else if (")]}".includes(c)) d--; else if (c === "," && d === 0) { out.push(t.slice(from, i)); from = i + 1; } } out.push(t.slice(from)); return out; };
+  const enclosing = (t: string): number => { let d = 0; for (let i = t.length - 1; i >= 0; i--) { if (t[i] === "}") d++; else if (t[i] === "{" && d-- === 0) return i; } return -1; };
   const asksKey = (gf: GoFile, masked: string, sc?: Scope): boolean => {
-    let fn = /\bfunc\s*\(([^()]*)\)[^{]{0,80}\{/.exec(masked), body = fn ? masked.slice(fn.index + fn[0].length) : "", params = fn?.[1] ?? "";
+    let fn = /\bfunc\s*\(([^()]*)\)[^{]{0,80}\{/.exec(masked), body = fn ? blockOf(masked, fn.index + fn[0].length - 1) : "", params = fn?.[1] ?? "";
     if (!fn) {
       const n = /\bValidator\s*:\s*([\w.]+)|(?:KeyAuth|BasicAuth)\s*\(\s*([\w.]+)\s*\)/.exec(masked), name = n?.[1] ?? n?.[2];
       if (!name) return !/\bValidator\s*:/.test(masked); // accounts written out (`gin.Accounts{...}`)
@@ -448,8 +478,7 @@ export function mapGo(files: RepoFile[]): GoMapResult {
     }
     const names = [...params.matchAll(/(?:^|,)\s*(\w+)/g)].map((x) => x[1]!).filter((x) => !/^(?:c|ctx|_)$/.test(x));
     if (!names.length) return false;
-    const P = `\\b(?:${names.join("|")})\\b`;
-    return new RegExp(`${P}\\s*==|==\\s*${P}|(?:Compare|Equal|[vV]alid|[vV]erify|[cC]heck|[lL]ookup|[fF]ind|[gG]et|[eE]xist|[mM]atch)\\w*\\s*\\([^\\n]{0,200}${P}|\\w\\[\\s*${P}`).test(body) && !/^\s*return\s+true\b/.test(body);
+    return saysYesOnlyTo(body, names);
   };
   /** sort one middleware expression: clear, a named guard that certainly rejects (pos), or maybe (weak). */
   const classify = (gf: GoFile, s: Span, sc?: Scope): Pieces => {

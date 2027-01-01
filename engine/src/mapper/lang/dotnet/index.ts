@@ -10,6 +10,7 @@
  * candidate it could not summarise, so the mapper's invariant "every route summarised or listed as not understood"
  * holds. Schema v1 has no .NET framework names, so the app facts say framework "unknown".
  */
+import { first } from "../../limits.ts";
 import type { RepoFile } from "../../files.ts";
 import type { CoverageEntry, CoverageReason, FoundRoute } from "../../types.ts";
 import type { AppFacts, Method } from "../../summary-v1.ts";
@@ -544,7 +545,7 @@ export function mapDotnet(files: RepoFile[]): NetMapResult {
   const validated = new Set<string>();
   const adminPolicies = new Set<string>(), loosePolicies = new Set<string>(), knownPolicies = new Set<string>();
   const constText = new Map<string, string[]>(), constName = new Map<string, string[]>();
-  for (const f of cs) for (const k of f.src.code.matchAll(/\bconst\s+string\s+(\w{1,200})\s*=\s*"([^"\n]{1,200})"/g)) { constText.set(k[1]!, [...(constText.get(k[1]!) ?? []), k[2]!].slice(0, 20)); constName.set(k[2]!, [...(constName.get(k[2]!) ?? []), k[1]!].slice(0, 20)); }
+  for (const f of cs) for (const k of f.src.code.matchAll(/\bconst\s+string\s+(\w{1,200})\s*=\s*"([^"\n]{1,200})"/g)) { constText.set(k[1]!, first([...(constText.get(k[1]!) ?? []), k[2]!], 20)); constName.set(k[2]!, first([...(constName.get(k[2]!) ?? []), k[1]!], 20)); }
   let weak = "";
   for (const f of cs) {
     const m = f.src.masked;

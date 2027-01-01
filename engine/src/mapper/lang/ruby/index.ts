@@ -10,6 +10,7 @@
  * superclass or concern not in the repo, a non-literal `only:`, an `if:` / `unless:` condition, a constraints lambda)
  * blocks a "none" and never gives a guard.
  */
+import { first } from "../../limits.ts";
 import { holds } from "../../flow.ts";
 import type { RepoFile } from "../../files.ts";
 import type { CoverageEntry, CoverageReason, FoundRoute } from "../../types.ts";
@@ -165,12 +166,12 @@ function parseVal(rf: RbFile, a: number, b: number, depth = 0): Val {
   const l = literalAt(rf.src, a) as RbLiteral | null;
   if (l && l.start === a && l.end === b) {
     if (l.hasExpr) return { t: "dyn", raw: head };
-    if (l.kind === "words" || l.kind === "symbols") return { t: "list", v: l.value.split(/\s+/).filter(Boolean).slice(0, 200) };
+    if (l.kind === "words" || l.kind === "symbols") return { t: "list", v: first(l.value.split(/\s+/).filter(Boolean), 200) };
     if (l.kind === "str") return { t: "str", v: l.value };
     return { t: "dyn", raw: head };
   }
   if (m[a] === "[" && m[b - 1] === "]" && depth < 4) {
-    const items = splitTop(m, a + 1, b - 1).slice(0, 200).map((s) => parseVal(rf, s.start, s.end, depth + 1));
+    const items = first(splitTop(m, a + 1, b - 1), 200).map((s) => parseVal(rf, s.start, s.end, depth + 1));
     const out: string[] = [];
     for (const it of items) { if (it.t === "sym" || it.t === "str") out.push(it.v); else return { t: "dyn", raw: head }; }
     return { t: "list", v: out };
@@ -185,7 +186,7 @@ function parseArgs(rf: RbFile, from: number, to: number): Arg[] {
   while (a < to && /\s/.test(m[a])) a++;
   if (m[a] === "(") { const c = closeWithin(m, a, to); if (c > 0 && m.slice(c, to).trim() === "") { a++; to = c - 1; } }
   const out: Arg[] = [];
-  for (const s of splitTop(m, a, to).slice(0, 64)) {
+  for (const s of first(splitTop(m, a, to), 64)) {
     let p = s.start;
     while (p < s.end && /\s/.test(m[p])) p++;
     const head = m.slice(p, Math.min(s.end, p + 80));

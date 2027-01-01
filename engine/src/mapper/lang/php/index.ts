@@ -8,6 +8,7 @@
  * could not summarise, so the invariant "every route summarised or listed as not understood" holds. Schema v1 has no
  * PHP framework names, so the app facts say framework "unknown".
  */
+import { first } from "../../limits.ts";
 import { holds } from "../../flow.ts";
 import type { RepoFile } from "../../files.ts";
 import type { CoverageEntry, CoverageReason, FoundRoute } from "../../types.ts";
@@ -557,7 +558,7 @@ export function mapPhp(files: RepoFile[]): PhpMapResult {
       const parts = shape.split("\u0001");
       if (parts.length < 2 || parts.length > 4 || !/^\/?routes\//.test(parts[0]) || !/\.php$/.test(parts[parts.length - 1])) return [];
       const re = new RegExp(`^${parts.map((x) => x.replace(/^\//, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\w-]+")}$`);
-      return [...pfs.keys()].filter((p) => p.startsWith(root + "routes/") && re.test(p.slice(root.length))).slice(0, 16);
+      return first([...pfs.keys()].filter((p) => p.startsWith(root + "routes/") && re.test(p.slice(root.length))), 16);
     };
     /** false = not walked (not in the repo, a cycle, or too deep): the caller lists the include. */
     const walkFile = (path: string, ctx: Ctx): boolean => {

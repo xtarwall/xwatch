@@ -111,7 +111,7 @@ function makersOf(s: string): Map<string, string> {
   return out;
 }
 
-export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Discovery & { signals: NodeSignals } {
+export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source, gap = false): Discovery & { signals: NodeSignals } {
   const paths = new Set(files.map((f) => f.path));
   const byPath = new Map(files.map((f) => [f.path, f]));
   const kinds = new Map<string, Kind>(); // key file#ident
@@ -121,7 +121,7 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
   const uncovered: CoverageEntry[] = [];
   const signals: NodeSignals = { globalGuard: false, globalRateLimit: false };
   const ownUses = new Map<string, OwnUse[]>();
-  const js = new JsGuards(byPath, paths, cache);
+  const js = new JsGuards(byPath, paths, cache, gap);
   const useTexts: { text: string; targetKey: string | null; scoped: boolean }[] = [];
 
   for (const f of files) {

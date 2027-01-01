@@ -6,6 +6,7 @@
  * Inputs are comment-free code (`*Code`, strings kept) and the same text with strings blanked (`*Masked`). Role names
  * inside annotations (`@PreAuthorize("hasRole('ADMIN')")`) are read from the code text, never copied out.
  */
+import { reached } from "../../limits.ts";
 import { proof, provenKind } from "../../flow.ts";
 import type { AuthKind, Method, Segment, Touch, Tri } from "../../summary-v1.ts";
 import { TOUCHES } from "../../summary-v1.ts";
@@ -122,7 +123,7 @@ function ownerFinderArgs(masked: string): string[] {
       else if (c === "\n" && depth === 1 && k > open + 300) break;
     }
     if (close > 0) out.push(masked.slice(open + 1, close));
-    if (out.length > 200) break;
+    if (out.length > 200) { reached(); break; }
   }
   return out;
 }

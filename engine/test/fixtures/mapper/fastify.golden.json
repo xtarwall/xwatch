@@ -29,7 +29,7 @@
         "shape": [
           "lit:billing"
         ],
-        "guard": "session",
+        "guard": "unknown",
         "ownerCheck": "unknown",
         "touches": [
           "money"
@@ -46,7 +46,7 @@
           "lit:other",
           "param"
         ],
-        "guard": "session",
+        "guard": "unknown",
         "ownerCheck": "yes",
         "touches": [
           "personal_data"

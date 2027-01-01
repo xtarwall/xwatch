@@ -11,6 +11,7 @@
  */
 import { ERR_HELPER, harmless } from "./answer.ts";
 import type { AnswerLang } from "./answer.ts";
+import { EVERYBODY } from "./limits.ts";
 
 /** "jvm" is Java, where a statement ends with ";"; "kotlin" shares its words and ends with the line. */
 export type FlowLang = "js" | "go" | "php" | "jvm" | "kotlin" | "csharp" | "python" | "ruby";
@@ -162,7 +163,9 @@ const PERSON = /^(?:user|userId|user_id|uid|sub|id|session|sessionId|isLoggedIn|
 /** Supabase and iron-session hand back an object whoever asks. */
 const ALWAYS_THERE = /^(?:[\w$]+\??\.)*(?:auth\.(?:getUser|getSession)|getIronSession)\s*(?:<[^<>()]{0,80}>)?\s*\(/;
 /** the places of a request that say who is calling. */
-const PERSON_PLACE = /^(?:user|userId|auth|account|member|principal|currentUser|viewer|identity|role|isAdmin|session|admin|claims|loggedIn|isLoggedIn|isAuthenticated|uid)$/;
+const PERSON_PLACE = /^(?:jwtPayload|user|userId|auth|account|member|principal|currentUser|viewer|identity|role|isAdmin|session|admin|claims|loggedIn|isLoggedIn|isAuthenticated|uid)$/;
+/** checks that prove something by themselves, without looking who was put where. */
+const CHECKS_ITSELF = /verif|jwt|decode|compare|equal|construct|hmac|signature|passw|hash/i;
 /** the names of headers and cookies read in a text. "secret": one of them carries a credential; "person": they only say a
  *  user's id, name or role, which anybody can write; "other": neither; null = no name is written there. */
 const SENT_NAMES = /(?:headers?|cookies?|\bMETA|_SERVER|_COOKIE|environ|\benv)\b[\w.()>-]{0,24}?[\[(]\s*(?:["'`]|:(?=\w))([\w-]{1,80})|\b(?:headers|cookies)\??\.(?!(?:get|has|set|fetch|signed|encrypted|permanent|getFirst|firstHeader|delete|append|entries|keys|values|items)\b)([A-Za-z]\w{0,80})/gi;
@@ -549,7 +552,7 @@ class Walk {
     if (this.negs.has(root) && /^[$@]?[\w$]+(?:\??\.\w+)*$/.test(t)) return "neg";
     // `access.response`: the refusal a helper made; `session.error` says nothing about a session that is missing
     if (this.ids.has(root)) return !REFUSAL_PART.test(t) ? "id" : this.helped.has(root) && !/\?\./.test(t) ? "neg" : null;
-    if (this.lang !== "js" && this.o.doubt?.size && [...c.matchAll(/[$A-Za-z_]\w*[?]?/g)].slice(0, 20).some((x) => this.o.doubt!.has(x[0]))) return null;
+    if (this.lang !== "js" && this.o.doubt?.size && ((this.o.doubt.has(EVERYBODY) && !CHECKS_ITSELF.test(t)) || [...c.matchAll(/[$A-Za-z_]\w*[?]?/g)].some((x) => this.o.doubt!.has(x[0])))) return null;
     if (this.dbSession && root === "session") return null;
     // a name of this function says who it is by what was put into it, not by being called `user`
     if (this.w.self.test(c) && !this.from.has(root) && !this.put.some((x) => c.startsWith(x))) return this.claimed(t, c) ? null : "id";
@@ -581,7 +584,7 @@ class Walk {
     if (CALLER_WROTE.test(c)) return true;
     const role = ROLE_WORD.exec(t);
     if (role && !HAS_PERSON.test(role[1]!) && !(this.lang === "ruby" && !role[1]!.trim())) return true;
-    return !!this.o.doubt?.size && [...c.matchAll(/[A-Za-z_]\w*/g)].slice(0, 20).some((x) => this.o.doubt!.has(x[0])) || (!!this.o.always?.has("getAuth") && /^(?:req|request)\.auth$/.test(t));
+    return !!this.o.doubt?.has(EVERYBODY) || !!this.o.doubt?.size && [...c.matchAll(/[A-Za-z_]\w*/g)].some((x) => this.o.doubt!.has(x[0])) || (!!this.o.always?.has("getAuth") && /^(?:req|request)\.auth$/.test(t));
   }
   /** a header or cookie that names a person and no credential of this function beside it. */
   private plain(t: string, c: string): boolean {
@@ -617,7 +620,7 @@ class Walk {
     return this.kind(s) === "id";
   }
   private fill(name: string, lhs: string, rhs: Span, had: boolean): void {
-    if (this.filled.length > 200) return;
+    if (this.filled.length > 200) { if (this.filled[this.filled.length - 1]!.name !== EVERYBODY) this.filled.push({ name: EVERYBODY, good: false }); return; }
     const t = this.text(rhs), c = this.c.slice(rhs.start, rhs.end);
     // a session is filled where people sign in: what the caller sent goes into it there after his password was compared
     const good = /\bsession\b/.test(lhs) ? !(this.isSent(t, c) && !/passw|compare|verif|hash/i.test(this.c)) && !/^\s*[{["'`\d]/.test(t) && !/(?:\|\||\?\?)\s*[{["'`\d]/.test(t) && !had : this.sure(rhs);
@@ -626,14 +629,15 @@ class Walk {
   /** a comparison of two things proves something only when one of them did not come with the request. */
   private fair(t: string, c: string): boolean {
     if (t.length > 2_000) return false;
+    const nothing = (x: Span) => /^(?:b?(["'`])\1|nil|null|None|undefined|\[\])$/.test(c.slice(x.start, x.end).trim());
     // the arguments of the comparing call itself, wherever it stands in the expression
     const at = /(?:equal|compare|same|match)\w*\s*\(/i.exec(t);
     const parts = at ? this.args(at.index + at[0].length, t.length, t) : [];
-    return parts.length < 2 || parts.some((x) => !this.isSent(t.slice(x.start, x.end), c.slice(x.start, x.end)));
+    return parts.length < 2 || !parts.some(nothing) && parts.some((x) => !this.isSent(t.slice(x.start, x.end), c.slice(x.start, x.end)));
   }
   private isSent(t: string, c: string): boolean {
     if (DIGEST.test(t)) return false;
-    return SENT.test(c) || this.w.raw.test(c) && /[.([]/.test(t) || [...t.matchAll(/(?<![.\w$>])[$@]?[A-Za-z_$][\w$]*/g)].slice(0, 40).some((x) => this.sent.has(x[0]) || this.raws.has(x[0]));
+    return SENT.test(c) || this.w.raw.test(c) && /[.([]/.test(t) || [...t.matchAll(/(?<![.\w$>])[$@]?[A-Za-z_$][\w$]*/g)].some((x) => this.sent.has(x[0]) || this.raws.has(x[0]));
   }
   /** `jwt.decode(token, KEY)` proves a token; without a key, with `verify=False` or with options read elsewhere it only unpacks it. */
   private decodes(c: string): boolean {
@@ -656,7 +660,7 @@ class Walk {
   private named(t: string, c: string, awaited = false): boolean {
     const n = /^(?:[\w$]+\s*(?:\.|->|::)\s*)*([A-Za-z_$][\w$]*)\s*\(/.exec(t)?.[1];
     if (n && this.o.distrust?.has(n)) return false;
-    if (n === "isAuthenticated" && this.o.doubt?.has("user")) return false; // passport only looks whether `req.user` is there
+    if (n === "isAuthenticated" && (this.o.doubt?.has("user") || this.o.doubt?.has(EVERYBODY))) return false; // passport only looks whether `req.user` is there
     if (n && this.coroutine && !awaited && PY_ASYNC.test(n) && !/^[\w.]+\.\w+\s*\(/.test(t)) return false;
     if (atTop(this.w.read, t) || atTop(this.w.enforce, t)) {
       if (this.lang === "python" && /\bjwt\.decode\s*\(/.test(t) && !this.decodes(c)) return false;
@@ -764,7 +768,7 @@ class Walk {
       // `session?.user?.id !== post?.authorId`: nobody equals nothing. The person's side must fail when nobody is there, or
       // the other side must be written out
       if (kl === "id" || kr === "id") { const who = kl === "id" ? l : r, ot = kl === "id" ? r : l; if (!WRITTEN_OUT.test(this.c.slice(ot.start, ot.end).trim()) && !this.failsAlone(who)) return NOTHING; }
-      else if (/\?\.|&\.|\?->/.test(this.text(other2))) return NOTHING;
+      else if (/\?\.|&\.|\?->|\|\||\?\?|\?:|\bor\b/.test(this.text(other2))) return NOTHING; // it may be empty, and so may what the caller sends
       const same = kl === "id" || kr === "id" || ((kl === "raw") !== (kr === "raw") && (kl === "raw" || kr === "raw") && !/^["'`]?\s*["'`]?$/.test(rt) && !/^["'`]/.test(rt));
       return same ? (eq ? [true, false] : [false, true]) : NOTHING;
     }
@@ -790,7 +794,7 @@ class Walk {
     if (/^\s*[\w$@]+(?:\.|->)/.test(lhs)) { const p = lhs.trim(); if (/^@/.test(p) || /user|session|auth/i.test(p)) list = [p.split(/\.|->/)[0]!]; else return; if (!/^@/.test(p)) return; }
     const t = this.text(rhs), c = this.c.slice(rhs.start, rhs.end);
     for (const n of list) { this.boxes.delete(n); this.ids.delete(n); this.negs.delete(n); this.raws.delete(n); this.sent.delete(n); this.helped.delete(n); this.from.set(n, c.slice(0, 1_000)); }
-    if (!DIGEST.test(t) && (SENT.test(c) || [...t.matchAll(/(?<![.\w$>])[$@]?[A-Za-z_$][\w$]*/g)].slice(0, 80).some((x) => this.sent.has(x[0]) && !list.includes(x[0])))) for (const n of list) this.sent.add(n);
+    if (!DIGEST.test(t) && (SENT.test(c) || [...t.matchAll(/(?<![.\w$>])[$@]?[A-Za-z_$][\w$]*/g)].some((x) => this.sent.has(x[0]) && !list.includes(x[0])))) for (const n of list) this.sent.add(n);
     if (this.lang === "js" && /^(?!.*(?:\|\||\?\?))/s.test(t)) {
       const b = this.box(t.trim().replace(/^await\s+/, ""));
       if (b && b.part === null) { // all of it: there for everybody
@@ -978,7 +982,7 @@ class Walk {
     const own = this.o.enforce?.size && this.lang === "ruby" ? [/([a-z_]\w*[?!]?)(?![\w.:])/.exec(t)].find((x) => !!x && !t.slice(0, x.index).trim() && this.o.enforce!.has(x[1]!)) ?? undefined : this.o.enforce?.size ? [...t.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)].slice(0, 20).find((x) => this.o.enforce!.has(x[1]!)) : undefined;
     if (e && this.lang === "ruby" && /http_(?:basic|token|digest)$/.test(e[0])) { // the block says whether the password is right
       const to = this.m.slice(at.start, at.start + 2_000), block = /\bdo\b\s*\|/.test(t) ? to.slice(0, (/\n\s*end\b/.exec(to)?.index ?? 0)) : t;
-      if (!/secure_compare|==|find_by|authenticate|compare|exists|valid|digest|lookup|verif/i.test(block.slice(e.index + e[0].length)) || /\|\s*true\b/.test(block)) e = null;
+      if (!/secure_compare|==\s*(?!["']\s*["']|nil\b|true\b)|find_by|authenticate\b|compare|exists|valid|digest|lookup|verif/i.test(block.slice(e.index + e[0].length)) || /\|\s*true\b|\|\||\bor\b/.test(block.slice(e.index))) e = null;
     }
     const hit = own ?? e;
     if (hit) {

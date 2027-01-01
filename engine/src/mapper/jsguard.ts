@@ -16,6 +16,7 @@ import type { Source } from "./source.ts";
 import { resolveSpec } from "./node.ts";
 import { fills, holds } from "./flow.ts";
 import type { FlowOptions } from "./flow.ts";
+import { EVERYBODY, NO_APP_CODE } from "./limits.ts";
 
 const SAYS_401 = /\b401\b|\b[\w$]*[uU]nauthori[sz]ed[\w$]*\s*\(|\bUnauthori[sz]edError\b/;
 const THROWS_401 = /\bthrow\b[^;\n]{0,200}(?:401|[uU]nauthori[sz]ed)|(?:^|[;{}\n)])\s*(?:unauthorized|redirect)\s*\(/;
@@ -28,6 +29,8 @@ const OFF = /\b(?:skip|no|without|optional|allow|public|anon)[\w$]*\s*:\s*(?!fal
 const CHECK_NAME = /^(?:require(?:Auth|User|Session|Login|Admin|Role|ApiKey|Authentication)|is(?:Authenticated|Admin)|adminOnly|assertAdmin|ensure(?:Admin|Authenticated|Auth|LoggedIn)|checkA(?:dmin|uth)|hasRole|(?:verify|check|validate)ApiKey|apiKey(?:Auth|Guard)|authenticate|withAuth|protect|protectedRoute|verify(?:Token|JWT|Jwt)|auth(?:Middleware|Guard)|requiresAuth|verifySignature|validateSignature|verifyWebhook\w*)$/;
 const MAX_CALLS = 12;
 const MAX_BODY = 32 * 1024;
+const MAX_PLACES = 400;
+const EVERY: ReadonlySet<string> = new Set([EVERYBODY]);
 
 interface Def { code: string; masked: string; fn: boolean }
 /** what a helper turns out to be. "blind": it never looks at the caller at all. "unclear": its code should be in the repo and cannot be
@@ -40,9 +43,7 @@ const ASKS_CALLER = /cookie|header|session|token|auth|\breq\b|request|\bctx\b|co
 /** middleware that comes first in `.use(x, check)` and is no path. */
 const PLAIN_MIDDLEWARE = /^(?:cors|helmet|compression|morgan|logger|cookieParser|csrf|session|cookieSession|(?:express|bodyParser)\.(?:json|urlencoded|text|raw|static)|json|urlencoded|\w*(?:[rR]ate)?[lL]imit\w*|\w*[mM]iddleware|passport\.(?:initialize|session|authenticate))\s*\(/;
 
-/** tests, examples and generated files: what they put into a request never runs in the app. */
-const NO_APP_CODE = /(?:^|\/)(?:tests?|__tests__|__mocks__|mocks?|e2e|spec|fixtures|node_modules|dist|build|\.next)\/|\.(?:test|spec|d)\.[cm]?[jt]sx?$/;
-const PLACES = "user|userId|auth|account|member|principal|currentUser|viewer|identity|role|isAdmin|session|admin|claims|loggedIn|isLoggedIn|uid";
+const PLACES = "jwtPayload|user|userId|auth|account|member|principal|currentUser|viewer|identity|role|isAdmin|session|admin|claims|loggedIn|isLoggedIn|uid";
 const FILLS_ALL = new RegExp(`\\b(req|request|ctx|context|c|res|event)\\b(?:\\s+as\\s[^()\\n]{1,80}\\))?(?:\\??\\.\\w+){0,3}?\\??\\.(${PLACES})\\s*(?:\\|\\||\\?\\?|&&)?=(?![=>])|\\b(?:c|ctx|context)\\.set\\s*\\(|\\bObject\\.assign\\s*\\(\\s*(?:req|request)\\b|\\b(?:req|request)\\s*\\[[^\\]\\n]{1,40}\\]\\s*=(?![=>])`, "g");
 const FILLS = new RegExp(FILLS_ALL.source);
 const FOUR_PARAMETERS = /(?:\bfunction\b[^(){}]{0,80}|^[^(){}]{0,120}|[=>(:,]\s*(?:async\s*)?)\(\s*[\w$]+[^(),]{0,80}(?:,\s*[\w$]+[^(),]{0,80}){3,}\)\s*(?::[^=(){};]{0,120})?(?:=>|\{)/;
@@ -72,8 +73,10 @@ export class JsGuards {
   private named: Set<string> | null = null;
   private gates = new Map<string, boolean | null>();
   private doubts: Set<string> | null = null;
+  private building = false;
+  private readonly gap: boolean;
   private decorated: Map<string, { file: string; at: number; end: number } | null> | null = null;
-  constructor(byPath: ReadonlyMap<string, RepoFile>, paths: Set<string>, cache: (f: RepoFile) => Source) { this.byPath = byPath; this.paths = paths; this.cache = cache; }
+  constructor(byPath: ReadonlyMap<string, RepoFile>, paths: Set<string>, cache: (f: RepoFile) => Source, gap = false) { this.gap = gap; this.byPath = byPath; this.paths = paths; this.cache = cache; }
 
   /** the file a name used in `file` is written in: the one it is imported from, else the file itself; null = a package. */
   private home(file: string, name: string): string | null {
@@ -114,25 +117,41 @@ export class JsGuards {
   /** places such as `req.user` that code of this repo fills with something nobody has checked: a header, a field of the
    *  body, a guest. Wherever that code stands, finding somebody there proves nothing any more. Read once for the repo. */
   doubt(): ReadonlySet<string> {
+    if (this.building) return EVERY; // a helper read while this is being found out: nothing it finds there is believed
     if (this.doubts) return this.doubts;
-    const out = this.doubts = new Set<string>();
+    const out = new Set<string>();
+    if (this.gap) { out.add(EVERYBODY); this.doubts = out; return out; } // code of the app was not read
+    this.building = true;
+    try { this.fillings(out); } finally { this.building = false; }
+    // what helpers and gates were said to be while the set was being built was said without it
+    this.helpers.clear(); this.gates.clear();
+    this.doubts = out;
+    return out;
+  }
+  /** adds every doubted place; `EVERYBODY` when a limit is reached or a place cannot be followed. */
+  private fillings(out: Set<string>): void {
     let n = 0;
     for (const [path, f] of this.byPath) {
       if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(path) || NO_APP_CODE.test(path) || !FILLS.test(f.text)) continue;
-      const src = this.cache(f), s = src.masked, done = new Set<number>();
+      const src = this.cache(f), s = src.masked, found = new Map<number, { to: number; places: number }>();
       for (const m of s.matchAll(FILLS_ALL)) {
-        if (++n > 400) { out.add("user"); return out; } // more places than are read: none of them is believed
-        const name = m[2] ?? "user", fn = functionAround(s, m.index!, m[1] ?? "req");
-        if (!fn) { out.add(name); continue; } // `(req, res, next) => (req.user = x, next())` and the like
-        if (done.has(fn.from)) continue;
-        done.add(fn.from);
-        const code = src.code.slice(fn.from, fn.to), masked = s.slice(fn.from, fn.to);
-        const got = fills(code, masked, "js", { ...this.flowOf({ file: path, masked }, false).flow, always: this.always(path) });
-        if (!got || !got.length) { out.add(name); continue; }
+        if (++n > MAX_PLACES) { out.add(EVERYBODY); return; }
+        if (!m[1] && /\.set\s*\($/.test(m[0])) { // `c.set("requestId", x)` says nothing about the caller
+          const lit = literalAt(src, m.index! + m[0].length + /^\s*/.exec(s.slice(m.index! + m[0].length))![0].length);
+          if (lit && !new RegExp(`^(?:${PLACES})$`).test(lit.value)) continue;
+        }
+        const fn = functionAround(s, m.index!, m[1] ?? /^\w+/.exec(m[0].replace(/^Object\.assign\s*\(\s*/, ""))![0]);
+        if (!fn) { out.add(EVERYBODY); return; } // `(req, res, next) => (req.user = x, next())` and the like
+        const had = found.get(fn.from);
+        if (had) had.places++; else found.set(fn.from, { to: fn.to, places: 1 });
+      }
+      for (const [from, { to, places }] of found) {
+        const code = src.code.slice(from, to), masked = s.slice(from, to);
+        const got = fills(code, masked, "js", this.flowOf({ file: path, masked }).flow);
+        if (!got || got.length < places) { out.add(EVERYBODY); return; } // not followed, or only in part
         for (const x of got) if (!x.good) out.add(x.name);
       }
     }
-    return out;
   }
   /** `app.decorate("authenticate", fn)` of Fastify: where the function of that name is written. null = written twice. */
   private decorator(name: string): { file: string; at: number; end: number } | null | undefined {
@@ -203,7 +222,7 @@ export class JsGuards {
     if (d?.fn && body) {
       const read = new Set([...d.masked.matchAll(WHO_NAMES)].slice(0, 40).map((x) => x[1]!));
       const who = WHO.test(d.masked.slice(name.length)), says = SAYS_401.test(d.masked);
-      out = THROWS_401.test(d.masked) && !/\breturn\b[^;\n]{0,200}(?:\b401\b|[uU]nauthori[sz]ed)/.test(d.masked) && holds(body.code, body.masked, "js", "filter", { read, always: this.always(home) }) ? "enforce"
+      out = THROWS_401.test(d.masked) && !/\breturn\b[^;\n]{0,200}(?:\b401\b|[uU]nauthori[sz]ed)/.test(d.masked) && holds(body.code, body.masked, "js", "filter", { read, always: this.always(home), doubt: this.doubt() }) ? "enforce"
         : who && says ? (/\breturn\b/.test(d.masked) && !THROWS_401.test(d.masked) ? "read" : "weak") : who || says ? "weak" : ASKS_CALLER.test(d.masked.slice(name.length)) ? "none" : "blind";
     }
     this.helpers.set(key, out);
@@ -211,8 +230,9 @@ export class JsGuards {
   }
 
   /** the helpers of the repo a handler calls, for flow.ts. `weak` = one of them has to do with sign-in. */
-  flowOf(route: { file: string; masked: string }, doubted = true): { flow: FlowOptions; weak: boolean; found: boolean } {
-    const m = route.masked.slice(0, 64 * 1024);
+  flowOf(route: { file: string; masked: string }): { flow: FlowOptions; weak: boolean; found: boolean } {
+    const doubt = this.doubt(); // first: it clears what was said about helpers without it
+    const m = route.masked.slice(0, 64 * 1024); // flow.ts reads no more than that either, and says "not known" past it
     const enforce = new Set<string>(), read = new Set<string>(), distrust = new Set<string>(), seen = new Set<string>();
     let weak = false;
     for (const c of m.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)) {
@@ -241,13 +261,14 @@ export class JsGuards {
       if (h !== null && h !== "enforce") { distrust.add(c[2]!); weak = true; }
     }
     for (const n of distrust) { enforce.delete(n); read.delete(n); }
-    return { flow: { enforce, read, distrust, always: this.always(route.file), ...(doubted ? { doubt: this.doubt() } : {}) }, weak, found: enforce.size + read.size > 0 };
+    return { flow: { enforce, read, distrust, always: this.always(route.file), doubt }, weak, found: enforce.size + read.size > 0 };
   }
 
   /** does the middleware `name` of the repo let only known callers on? null = its code is not in the repo. */
   private gate(file: string, name: string, member: string | null, depth: number): boolean | null {
     const home = this.home(file, name);
     if (!home) return this.packaged(file, name) ? null : false;
+    const doubt = this.doubt();
     const want = member ?? name, key = `${home}#${want}`;
     const hit = this.gates.get(key);
     if (hit !== undefined) return hit;
@@ -258,7 +279,7 @@ export class JsGuards {
     // parameter) is not trusted for what it is called
     if (!d) out = member !== null && home === file && this.decoration(member);
     // four parameters: Express runs it only after an error
-    else if (d.fn) out = !FOUR_PARAMETERS.test(d.masked) && holds(this.fnOf(d).code, this.fnOf(d).masked, "js", "gate", { doubt: this.doubt(), always: this.always(home) });
+    else if (d.fn) out = !FOUR_PARAMETERS.test(d.masked) && holds(this.fnOf(d).code, this.fnOf(d).masked, "js", "gate", { doubt, always: this.always(home) });
     else { const eq = d.masked.indexOf("="); out = eq > 0 && depth < 3 && this.piece(home, d.code.slice(eq + 1), d.masked.slice(eq + 1), depth + 1); }
     this.gates.set(key, out);
     return out;

@@ -39,6 +39,7 @@ import { mapRust } from "./lang/rust/index.ts";
 import type { RepoSignals } from "./facts.ts";
 import { JsGuards } from "./jsguard.ts";
 import { filledByCaller } from "./doubt.ts";
+import { EVERYBODY, NO_APP_CODE, watched } from "./limits.ts";
 import { doubting, holds } from "./flow.ts";
 import type { CoverageEntry, FoundRoute, HandleEntry } from "./types.ts";
 import type { AppSummary, RouteFacts } from "./summary-v1.ts";
@@ -132,6 +133,7 @@ export function mapFiles(allFiles: RepoFile[], skipped: SkippedFile[] = [], list
   // the JS finders see only JS / TS and their manifests; a language pack reads its own files (a Next.js or Express app
   // next to a Python backend keeps exactly the facts it had alone)
   const files = allFiles.filter((f) => !PY_ONLY.test(f.path) && !JVM_ONLY.test(f.path) && !GO_ONLY.test(f.path) && !PHP_ONLY.test(f.path) && !RS_ONLY.test(f.path) && !NET_ONLY.test(f.path) && !RB_ONLY.test(f.path));
+  const jsGap = listTruncated || skipped.some((s) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(s.path) && !NO_APP_CODE.test(s.path));
   const cacheMap = new Map<string, Source>();
   const cache = (f: RepoFile) => {
     let s = cacheMap.get(f.path);
@@ -141,14 +143,23 @@ export function mapFiles(allFiles: RepoFile[], skipped: SkippedFile[] = [], list
   const pkg = readPackages(files);
   const lay = layout(files, pkg);
   const jsApp = detectApp(files, pkg, lay);
-  const py = doubting(filledByCaller(allFiles, "python"), () => mapPython(allFiles));
-  const jvm = mapJvm(allFiles);
-  const go = doubting(filledByCaller(allFiles, "go"), () => mapGo(allFiles));
-  const rs = mapRust(allFiles); // self-safe: on a throw it lists the .rs files as coverage, other packs untouched
+  const unread = (ext: RegExp) => listTruncated || skipped.some((s) => ext.test(s.path) && !NO_APP_CODE.test(s.path));
+  /** reads one language. Code left out (a limit, a file not read) may fill or open what a check relies on, so nothing of
+   *  that language is called protected then (limits.ts). */
+  const careful = <T extends { found: FoundRoute[] }>(lang: "python" | "go" | "php" | "ruby" | "jvm" | "rust" | "dotnet", ext: RegExp, read: () => T): T => {
+    const gap = unread(ext), names = gap ? new Set([EVERYBODY]) : lang === "python" || lang === "go" || lang === "php" || lang === "ruby" ? filledByCaller(allFiles, lang) : new Set<string>();
+    const r = watched(() => doubting(names, read));
+    if (gap || r.cut || names.has(EVERYBODY)) for (const x of r.value.found) if (x.facts && x.facts.guard !== "none") x.facts.guard = "unknown";
+    return r.value;
+  };
+  const py = careful("python", /\.py$/, () => mapPython(allFiles));
+  const jvm = careful("jvm", /\.(?:java|kt|kts)$/, () => mapJvm(allFiles));
+  const go = careful("go", /\.go$/, () => mapGo(allFiles));
+  const rs = careful("rust", /\.rs$/, () => mapRust(allFiles)); // self-safe: on a throw it lists the .rs files as coverage, other packs untouched
   // a pack that throws becomes coverage entries for its own files; JS / Python / other packs are untouched
-  const php = runPack("php", allFiles, /\.php$/, () => doubting(filledByCaller(allFiles, "php"), () => mapPhp(allFiles)));
-  const net = runPack("net", allFiles, /\.cs$/, () => mapDotnet(allFiles));
-  const rb = runPack("ruby", allFiles, /\.rb$/, () => doubting(filledByCaller(allFiles, "ruby"), () => mapRuby(allFiles)));
+  const php = runPack("php", allFiles, /\.php$/, () => careful("php", /\.php$/, () => mapPhp(allFiles)));
+  const net = runPack("net", allFiles, /\.cs$/, () => careful("dotnet", /\.cs$/, () => mapDotnet(allFiles)));
+  const rb = runPack("ruby", allFiles, /\.rb$/, () => careful("ruby", /\.rb$/, () => mapRuby(allFiles)));
   // a JS framework wins the app facts; then a Python app's, then a JVM app's, then a Go app's, then a PHP app's, then a Rust app's, then a .NET app's, then a Ruby app's (framework "unknown" on schema v1)
   const pack = py.app ?? jvm.app ?? go.app ?? php.app ?? rs.app ?? net.app ?? rb.app;
   const packName = py.app ? "python" : jvm.app ? "jvm" : go.app ? "go" : php.app ? "php" : rs.app ? "rust" : net.app ? "dotnet" : rb.app ? "ruby" : null;
@@ -189,7 +200,7 @@ export function mapFiles(allFiles: RepoFile[], skipped: SkippedFile[] = [], list
     }
   }
   if (lay.express || lay.hono || lay.fastify) {
-    const d = findNode(files, cache);
+    const d = findNode(files, cache, jsGap);
     found.push(...d.found); uncovered.push(...d.uncovered);
     nodeSignals = { globalGuard: d.signals.globalGuard, globalRateLimit: nodeSignals.globalRateLimit || d.signals.globalRateLimit };
   }
@@ -212,7 +223,7 @@ export function mapFiles(allFiles: RepoFile[], skipped: SkippedFile[] = [], list
 
   // facts, then a stable order: (file, line, method)
   const jsByPath = new Map(files.map((f) => [f.path, f]));
-  const js = new JsGuards(jsByPath, new Set(jsByPath.keys()), cache);
+  const js = new JsGuards(jsByPath, new Set(jsByPath.keys()), cache, jsGap);
   const rows = found.map((r) => {
     const shape = shapeOf(r.segments);
     const help = r.facts || !r.bodyKnown ? null : js.flowOf(r);

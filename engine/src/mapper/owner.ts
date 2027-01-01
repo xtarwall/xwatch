@@ -15,6 +15,34 @@ const WHO_CALL = /\b(?:auth|getAuth|getUser|getSession|getServerSession|currentU
 const INPUT = /\b(?:params|body|query|searchParams|param|formData)\b\)?\s*(?:\??\.\s*(?:get\s*\(\s*["'`]([\w-]+)|(\w+))|\(\s*["'`]([\w-]+)|\[\s*["'`]([\w-]+))/g;
 const LEAVES = /^\s*\)?\s*\{?\s*(?:return\b|throw\b|(?:res|reply)\b[^;\n]{0,80}\b40[134]\b|redirect\s*\(|notFound\s*\(|forbidden\s*\()/;
 
+/** turned round, or one of several: the owner is then no condition that always holds. */
+const LOOSE = /\bOR\b|\bNOT\b|\bor\s*\(|\bnot\b|\$n(?:e|or|in)\b|\$or\b|\bne\s*\(|<>|!=|\|\||\?\?|\?\s*[^.]/;
+/** the text from a bracket to its end. */
+function inside(m: string, c: string, open: number): string { let d = 0, k = open; for (; k < m.length; k++) { const x = m[k]!; if (x === "(" || x === "[" || x === "{") d++; else if ((x === ")" || x === "]" || x === "}") && --d === 0) break; } return c.slice(open, k + 1); }
+/** the conditions of a lookup or a write: what decides WHICH records it touches. What is written or read there
+ *  (`data:`, `select:`, `$set`, `.set(...)`) decides nothing. `c` has the person blanked to `#`. */
+function conditions(m: string, c: string): string[] {
+  const out: string[] = [];
+  for (const x of m.matchAll(/\bwhere\s*:\s*\{/g)) out.push(inside(m, c, x.index! + x[0].length - 1));
+  for (const x of m.matchAll(/\.(?:where|andWhere|match)\s*\(/g)) out.push(inside(m, c, x.index! + x[0].length - 1));
+  for (const x of m.matchAll(/\.eq\s*\(/g)) out.push("eq" + inside(m, c, x.index! + x[0].length - 1));
+  // mongoose and the MongoDB driver: the first argument is the condition
+  for (const x of m.matchAll(/\.(?:find|findOne|findOneAnd\w+|deleteOne|deleteMany|updateOne|updateMany|exists|countDocuments)\s*\(\s*\{/g)) { const t = inside(m, c, x.index! + x[0].length - 1); if (!/\b(?:where|data|select|include)\s*:/.test(t)) out.push(t); }
+  return out;
+}
+/** SQL: `where ... user_id = ${person}`, or a placeholder whose value in the list is the person. */
+function sqlAsks(m: string, c: string): boolean {
+  const q = /\bwhere\b([\s\S]*)/i.exec(c);
+  if (!q || /\bor\b|<>|!=|\bnot\b/i.test(q[1]!.split(/["'`]/)[0]!)) return false;
+  const sql = new RegExp(`\\b${KEY}["]?\\s*=\\s*(?:\\$\\{\\s*#+\\s*\\}|\\$(\\d{1,2})|(\\?))`).exec(q[1]!);
+  if (!sql) return false;
+  if (!sql[1] && !sql[2]) return true;
+  const list = /,\s*\[/.exec(m.slice(m.search(/\.(?:query|execute)\s*\(/) + 1)), at = list ? m.search(/\.(?:query|execute)\s*\(/) + 1 + list.index + list[0].length : -1;
+  if (at < 0) return false;
+  const values = inside(m, c, at - 1).slice(1, -1).split(","), before = c.slice(0, q.index + q[0].length - q[1]!.length + sql.index + sql[0].length);
+  return /^\s*#+\s*$/.test(values[sql[1] ? Number(sql[1]) - 1 : (before.match(/\?/g) ?? []).length - 1] ?? "");
+}
+
 /** the statements of a handler: split at `;`, at blocks and at line ends outside brackets. */
 function statements(m: string): { start: number; end: number }[] | null {
   const out: { start: number; end: number }[] = [], open: string[] = [];
@@ -55,9 +83,10 @@ export function provesOwner(code: string, masked: string): boolean {
     const a = /^\s*(?:const|let|var)\s+(\{[^=]*\}|[A-Za-z_$][\w$]*)\s*(?::[^=]{1,120})?=(?!=)\s*([\s\S]*)$/.exec(m), rhs = a ? c.slice(c.length - a[2]!.length) : "";
     const db = DB.test(m), mine = inputs(a ? rhs : c, a ? a[2]! : m);
     // the same statement asks for the owner: `userId: session.user.id`, `eq(notes.userId, userId)`, `{ id, userId }`
-    const bare = c.replace(ME, (x) => "#".repeat(x.length));
-    const short = [...m.matchAll(new RegExp(`[{,]\\s*(${KEY})\\s*(?=[,}])`, "g"))].some((x) => me.has(x[1]!));
-    const scoped = db && !/\bOR\b\s*:|\bor\s*\(|\|\|/.test(c) && (short || (bare.includes("#") && OWNER.test(bare) && new RegExp(`\\b${KEY}["'\`]?\\s*[:,=]|\\$\\{#|${KEY}\\s*=\\s*[$?:]`).test(bare)));
+    // (`session?.user?.id` may be nothing, and a filter with nothing in it filters nothing)
+    const bare = c.replace(ME, (x) => (/\?\./.test(x) ? x : "#".repeat(x.length)));
+    const scoped = db && (conditions(m, bare).some((x, k) => !LOOSE.test(x) && (new RegExp(`\\b${KEY}["'\`]?\\s*:\\s*#+\\s*(?=[,}\\n])|^eq\\(\\s*["'\`]${KEY}["'\`]\\s*,\\s*#+\\s*\\)|\\beq\\(\\s*[\\w.]*\\.${KEY}\\s*,\\s*#+\\s*\\)`).test(x)
+      || [...conditions(m, c)[k]!.matchAll(new RegExp(`[{,]\\s*(${KEY})\\s*(?=[,}])`, "g"))].some((y) => me.has(y[1]!)))) || sqlAsks(m, bare));
     if (scoped) {
       asked = true;
       if (a && /^[A-Za-z_$]/.test(a[1]!) && !/OrThrow\s*\(/.test(m)) pending.set(a[1]!, mine); else if (!a || /OrThrow\s*\(/.test(m)) for (const x of mine) if (/OrThrow\s*\(/.test(m)) ok.add(x);
@@ -75,7 +104,7 @@ export function provesOwner(code: string, masked: string): boolean {
     }
     if (!a) continue;
     const names = a[1]![0] === "{" ? [...a[1]!.matchAll(/([A-Za-z_$][\w$]*)\s*(?::\s*([A-Za-z_$][\w$]*))?\s*(?=[,}=])/g)].map((x) => [x[1]!, x[2] ?? x[1]!] as const) : [[a[1]!, a[1]!] as const];
-    const person = (WHO_CALL.test(a[2]!) && !db) || (isMe().test(rhs) && !db && !mine.size);
+    const person = !/\?\.|\|\||\?\?/.test(a[2]!) && (WHO_CALL.test(a[2]!) && !db) || (isMe().test(rhs) && !db && !mine.size);
     for (const [key, name] of names) {
       me.delete(name); from.delete(name);
       if (person) { if (names.length === 1 && a[1]![0] !== "{" || /user|session|auth|account|claims|owner|sub|org|tenant|data/i.test(key + " " + name)) me.add(name); }
