@@ -1,0 +1,207 @@
+# The npm and JSR packages, published from GitHub with short-lived sign-in (OIDC, "trusted publishing"): no registry token
+# exists anywhere, and npm and JSR show which commit and which run a version came from.
+#
+#   pull_request (these paths)  build the package and compare it with the commit. Read-only token, no secret, nothing leaves.
+#   push of a tag vX.Y.Z        the same, and the tag must match package.json and sit on main. Then
+#                               1. attest: the SBOM (CycloneDX) and the signed statement of origin go on the GitHub Release;
+#                               2. npm, jsr: wait for a person in the environment "release", then publish.
+#
+# The publish jobs stay off until the repository variable TRUSTED_PUBLISH is "on", and they refuse to start when the
+# environment "release" does not ask for a reviewer or accepts any branch. Until then a release by hand works as before; a version
+# that is already on a registry is left alone. Never rename this file or the environment: npm trusts them by name.
+#
+# The package is built in a job with no rights. The jobs that may publish run no code of this repository or of a dependency.
+# The container image, the single files and the MCP Registry have their own workflows (release-image, release-binaries, mcp-registry).
+name: Publish packages
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  pull_request:
+    paths:
+      - package.json
+      - package-lock.json
+      - jsr.json
+      - scripts/build-dist.mjs
+      - scripts/gen-version.mjs
+      - scripts/release/**
+      - .github/workflows/publish.yml
+permissions: {}
+concurrency:
+  group: xwatch-publish-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  NODE_VERSION: "26.15.0"
+jobs:
+  gate:
+    name: tag on main, environment guarded
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read        # read the rules of the environment "release"
+    outputs:
+      publish: ${{ steps.gate.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SWITCH: ${{ vars.TRUSTED_PUBLISH }}
+        run: |
+          set -euo pipefail
+          echo "publish=false" >> "$GITHUB_OUTPUT"
+          v="$(node -p 'require("./package.json").version')"
+          [ "$(node -p 'require("./jsr.json").version')" = "$v" ] || { echo "::error::jsr.json and package.json differ in version"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then echo "pull request: build and compare only"; exit 0; fi
+          [ "$GITHUB_REF" = "refs/tags/v$v" ] || { echo "::error::$GITHUB_REF does not match package.json $v"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+          if [ "$SWITCH" != "on" ]; then echo "::notice::TRUSTED_PUBLISH is not on: nothing is published from here, publish by hand"; exit 0; fi
+          # a job that names an environment nobody made gets one without rules, so look before any job names it
+          gh api "repos/$GITHUB_REPOSITORY/environments/release" --jq '
+            ([.protection_rules[] | select(.type == "required_reviewers") | .reviewers | length] | add // 0) > 0
+            and .deployment_branch_policy.custom_branch_policies == true' | grep -qx true \
+            || { echo "::error::the environment release must ask for a reviewer and accept selected tags only"; exit 1; }
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: build, compare with the commit, SBOM
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+      sums: ${{ steps.pack.outputs.sums }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - id: pack
+        # build-dist.mjs uses Node alone, so no dependency is installed here
+        run: |
+          set -euo pipefail
+          v="$(node -p 'require("./package.json").version')"
+          mkdir -p "$RUNNER_TEMP/first" release
+          npm run build && npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/first"
+          npm run build && npm pack --ignore-scripts --pack-destination release
+          cmp "$RUNNER_TEMP/first/xtarwall-xwatch-$v.tgz" "release/xtarwall-xwatch-$v.tgz"
+          git diff --exit-code
+          python3 -I scripts/release/check_package.py --tree . --name @xtarwall/xwatch --version "$v" --built 'dist/(bin|engine/src)/.+\.js' "release/xtarwall-xwatch-$v.tgz"
+          npm sbom --package-lock-only --omit dev --sbom-format cyclonedx --sbom-type application > "release/xwatch-$v.cdx.json"
+          # npm names the product after the folder it runs in; give it the package's name
+          node -e 'const fs = require("fs"), [f, v] = process.argv.slice(1), s = JSON.parse(fs.readFileSync(f)); if (s.bomFormat !== "CycloneDX" || s.metadata.component.version !== v) process.exit(1); s.metadata.component.name = "@xtarwall/xwatch"; fs.writeFileSync(f, JSON.stringify(s, null, 1)); console.log(s.components.length, "components")' "release/xwatch-$v.cdx.json" "$v"
+          cd release
+          { echo "version=$v"; echo "sums<<END_OF_SUMS"; sha256sum -- *; echo "END_OF_SUMS"; } | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-package
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
+
+  attest:
+    name: SBOM and origin on the GitHub Release
+    needs: [gate, build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write        # attach files to the tag's GitHub Release
+      id-token: write        # sign the attestations
+      attestations: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+          path: release
+      - name: The files are the ones the build job made
+        env:
+          SUMS: ${{ needs.build.outputs.sums }}
+        run: cd release && printf '%s\n' "$SUMS" | sha256sum --strict -c -
+      - id: origin
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/*
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/xtarwall-xwatch-${{ env.VERSION }}.tgz
+          sbom-path: release/xwatch-${{ env.VERSION }}.cdx.json
+      - name: Attach to the GitHub Release of this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.origin.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" "release/xwatch-$VERSION-npm.intoto.jsonl"
+          have="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')" \
+            || { echo "::error::no GitHub Release for $GITHUB_REF_NAME yet; create it, then re-run this job"; exit 1; }
+          for f in "xwatch-$VERSION.cdx.json" "xwatch-$VERSION-npm.intoto.jsonl"; do
+            if printf '%s\n' "$have" | grep -qxF "$f"; then echo "$f is already on the release; left as it is"; continue; fi
+            gh release upload "$GITHUB_REF_NAME" "release/$f" --repo "$GITHUB_REPOSITORY"
+          done
+
+  npm:
+    needs: [gate, build]
+    if: github.event_name == 'push' && needs.gate.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: release
+      url: https://www.npmjs.com/package/@xtarwall/xwatch
+    permissions:
+      id-token: write        # sign in to npm as this workflow, and sign the provenance
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+          path: release
+      - name: Publish to npm
+        env:
+          SUMS: ${{ needs.build.outputs.sums }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd release
+          printf '%s\n' "$SUMS" | sha256sum --strict -c -
+          code="$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/@xtarwall%2Fxwatch/$VERSION")"
+          case "$code" in
+            200) echo "::notice::@xtarwall/xwatch $VERSION is already on npm; nothing to do"; exit 0 ;;
+            404) ;;
+            *) echo "::error::npm answered $code"; exit 1 ;;
+          esac
+          npm publish "./xtarwall-xwatch-$VERSION.tgz" --ignore-scripts --provenance --access public
+
+  jsr:
+    needs: [gate, build]
+    if: github.event_name == 'push' && needs.gate.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: release
+      url: https://jsr.io/@xtarwall/xwatch
+    permissions:
+      contents: read
+      id-token: write        # sign in to JSR as this workflow, and sign the provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: 2.9.10
+      # JSR takes the source files of the tag itself. Deno refuses a changed checkout and skips a version that is already there.
+      - run: deno publish --no-check

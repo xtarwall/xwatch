@@ -13,10 +13,7 @@ on:
     types: [opened, synchronize, reopened]
   issue_comment:
     types: [created]
-permissions:
-  contents: write        # only to update signatures.json on the cla-signatures branch
-  pull-requests: write   # to post the one-time sign-up comment
-  statuses: write        # to set the "XWatch CLA" status on the pull request's head commit
+permissions: {}
 concurrency:
   group: xwatch-cla-${{ github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: false
@@ -25,6 +22,10 @@ jobs:
     if: github.event_name == 'pull_request_target' || (github.event.issue.pull_request && github.event.comment.user.type != 'Bot')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write        # only to update signatures.json on the cla-signatures branch
+      pull-requests: write   # to post the one-time sign-up comment
+      statuses: write        # to set the "XWatch CLA" status on the pull request's head commit
     steps:
       - name: Check or record the signature
         env:
