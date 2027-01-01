@@ -227,7 +227,7 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
       if (!g) return null;
       const gs = cache(g);
       const n = name.replace(/\$/g, "\\$");
-      const d = new RegExp(`\\b(?:module\\.)?exports\\.${n}\\s*=(?!=)|\\bexport\\s+(?:default\\s+)?(?:async\\s+)?function\\s*\\*?\\s*${n}\\s*\\(|\\bexport\\s+(?:const|let|var)\\s+${n}\\s*(?::[^=;\\n]{0,200})?=|(?:^|[;\\n])\\s*(?:async\\s+)?function\\s+${n}\\s*\\(|\\b(?:const|let|var)\\s+${n}\\s*=(?!=)`).exec(gs.masked);
+      const d = new RegExp(`\\b(?:module\\.)?exports\\.${n}\\s*=(?!=)|\\bexport\\s+(?:default\\s+)?(?:async\\s+)?function(?:\\s*\\*)?\\s*${n}\\s*\\(|\\bexport\\s+(?:const|let|var)\\s+${n}\\s*(?::[^=;\\n]{0,200})?=|(?:^|[;\\n])\\s*(?:async\\s+)?function\\s+${n}\\s*\\(|\\b(?:const|let|var)\\s+${n}\\s*=(?!=)`).exec(gs.masked);
       if (!d) return null;
       const brace = gs.masked.indexOf("{", d.index + d[0].length);
       if (brace < 0 || brace - (d.index + d[0].length) > 2000) return null;
@@ -260,8 +260,8 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
       }
       const wrappers = mid.map((a) => src.code.slice(a.start, a.end)).join("\n");
       // `post("/x", (req, res) => { ... }, requireAuth)`: the work stands before the check, so neither is taken for the handler
-      const inline = mid.findIndex((a) => /=>|\bfunction\b/.test(s.slice(a.start, a.end))); // a check after it comes after its work
-      const late = mid.some((a) => /=>|\bfunction\b/.test(s.slice(a.start, a.end))) && js.trusted(f.path, src.code.slice(last.start, last.end), s.slice(last.start, last.end)) !== "";
+      const inline = mid.findIndex((a) => /=>|\bfunction\b/.test(s.slice(a.start, a.end)) || js.answers(f.path, s.slice(a.start, a.end))); // a check after it comes after its work
+      const late = mid.length > 0 && js.trusted(f.path, src.code.slice(last.start, last.end), s.slice(last.start, last.end)) !== "";
       if (late) { bodyKnown = false; code = ""; masked = ""; }
       pending.push({ ownerKey, pos: callIdx, route: { file: f.path, line, method: method as Method, path: pathLit, code, masked, wrappers, trusted: late ? "" : (inline < 0 ? mid : mid.slice(0, inline)).map((a) => js.trusted(f.path, src.code.slice(a.start, a.end), s.slice(a.start, a.end))).filter(Boolean).join("\n"), imports: importSpecs, bodyKnown, ...(sinkCode !== undefined ? { sinkCode, sinkMasked, sinkFile } : {}) } });
     };
@@ -332,7 +332,9 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
         const plain = p !== null || args.every((a) => !/^\s*["'`+]|["'`]/.test(s.slice(a.start, a.end)));
         const keys = texts.map((t) => (plain ? targetKey(t.trim()) : null));
         const statement = !(nest ??= nestOf(s)).sometimes(mm.index);
-        const trusts = rest.map((a) => js.trusted(f.path, src.code.slice(a.start, a.end), s.slice(a.start, a.end)));
+        // `app.use(PREFIX, requireAuth)`: the first argument may be a path we cannot read, so the check may stand for one part only
+        const placed = p !== null || rest.length < 2 || js.isMiddleware(f.path, src.code.slice(rest[0]!.start, rest[0]!.end), s.slice(rest[0]!.start, rest[0]!.end));
+        const trusts = rest.map((a) => !placed ? "" : js.trusted(f.path, src.code.slice(a.start, a.end), s.slice(a.start, a.end)));
         for (const [i, t] of texts.entries()) {
           const k = keys[i];
           if (k) mounts.push({ ownerKey, prefix: p ?? [], targetKey: k, front: texts.slice(0, Math.min(i, 64)).map((x, j) => ({ text: x.slice(0, 2_000), trust: trusts[j]!, key: keys[j]! })), file: f.path, pos: mm.index });

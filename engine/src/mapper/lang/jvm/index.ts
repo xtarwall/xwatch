@@ -479,7 +479,7 @@ function mapJvmUnsafe(files: RepoFile[]): JvmMapResult {
         const s = sigSpan ? slice(jf, sigSpan) : { code: "", masked: "" };
         finish = jvmFactsFor({
           method, code: h.code, masked: h.masked, sigCode: s.code, sigMasked: s.masked, wrapCode: wrap.code, wrapMasked: wrap.masked,
-          weakMasked: wrap.weak, annos: meta.annos, classAnnos: meta.classAnnos, privateFn: meta.privateFn, opaque: jf.src.opaque,
+          weakMasked: wrap.weak, annos: meta.annos, classAnnos: meta.classAnnos, privateFn: meta.privateFn, opaque: jf.src.opaque, kotlin: jf.kotlin,
           ktorAuth: wrap.ktorAuth, bodyKnown,
         }, sig);
       }
@@ -735,10 +735,13 @@ function mapSpringFunctional(jf: JFile, all: JFile[], homes: Homes, cover: Cover
     add(at, v[1] as Method, a.spans[0], a.spans.slice(1).find((x) => /::|->/.test(m.slice(x.start, x.end))), beanOf(at));
   }
   // Kotlin's `router { GET("/x", h::list) }` and `coRouter { "/p".nest { ... } }`: not read, so each verb is listed
+  let past = 0;
   for (const d of m.matchAll(/(?<![\w.])(?:coRouter|router)\s*\{/g)) {
+    if (d.index! < past) continue; // inside a block that was listed already
     const end = jvmClose(jf.src, d.index! + d[0].length - 1);
     if (end < 0) continue;
-    for (const v of m.slice(d.index!, end).matchAll(/(?<![\w.])(GET|POST|PUT|PATCH|DELETE)\s*\(/g)) cover(jf.path, lineAt(jf.src, d.index! + v.index!), "mount_unresolved", v[1]);
+    past = end;
+    for (const v of m.slice(d.index!, end).matchAll(/(?<![\w.])(GET|POST|PUT|PATCH|DELETE)\s*\(/g)) { if (++homes.routes > MAX_EXPANDED) break; cover(jf.path, lineAt(jf.src, d.index! + v.index!), "mount_unresolved", v[1]); }
   }
   for (const v of m.matchAll(/\b(?:route|andRoute)\s*\(/g)) {
     const a = argsAt(v.index! + v[0].length - 1);

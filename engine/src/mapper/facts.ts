@@ -6,7 +6,7 @@
  */
 import type { AuthKind, Method, Segment, SegmentTag, Touch, Tri } from "./summary-v1.ts";
 import { TOUCHES } from "./summary-v1.ts";
-import { holds } from "./flow.ts";
+import { proof } from "./flow.ts";
 import type { FlowOptions } from "./flow.ts";
 
 /* ---------------- literal path segments -> fixed tags ---------------- */
@@ -122,7 +122,10 @@ export function handlerFacts(h: HandlerInput, sig: RepoSignals): HandlerFacts {
   const named = (x: string): AuthKind | null => SIG.test(x) ? "signature" : ADMIN.test(x) ? "admin" : APIKEY.test(x) ? "api_key" : SESSION.test(x) ? "session" : null;
   // a name says which check it is; it counts only where it stands in the way of the work (flow.ts), or in front of the route
   const front = named(h.trusted ?? ""), inside = named(h.code);
-  if (inside && (inside !== front) && holds(h.code, h.masked, "js", "handler", h.flow)) guard = inside;
+  const proven = inside && inside !== front ? proof(h.code, h.masked, "js", "handler", h.flow) : null;
+  // the kind is the one of the check that held, not of a name that stands elsewhere in the handler
+  const kind = proven === null ? null : inside === "session" ? inside : named(proven) ?? "session";
+  if (kind && (kind !== "session" || !front)) guard = kind;
   else if (front) guard = front;
   else if (!inside && !named(h.wrappers) && !named(h.above ?? "") && h.bodyKnown && !sig.globalGuard && !AUTHISH_CALL.test(maskedScan)) guard = "none";
 

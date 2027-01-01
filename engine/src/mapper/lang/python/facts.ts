@@ -6,7 +6,7 @@
  * Inputs are comment-free code (`*Code`, strings kept) and the same text with strings blanked (`*Masked`). Nothing
  * matched is ever copied out.
  */
-import { holds } from "../../flow.ts";
+import { proof, provenKind } from "../../flow.ts";
 import type { Method, Segment, Touch, Tri, AuthKind } from "../../summary-v1.ts";
 import { TOUCHES } from "../../summary-v1.ts";
 import type { HandlerFacts } from "../../facts.ts";
@@ -155,7 +155,9 @@ export function pyHandlerFacts(h: PyHandler, sig: PySignals, drfView: boolean): 
   const around = positive(head + "\n" + h.wrapMasked, gScan.slice(0, own ? sigEnd : 0) + "\n" + h.wrapCode, h.method, sessionDep, apiKeyDep);
   const inside = positive(head + body.slice(head.length) + "\n" + h.wrapMasked, gScan, h.method, sessionDep, apiKeyDep);
   let guard: AuthKind = "unknown";
-  if (inside && inside !== around && holds(own_, body, "python")) guard = inside;
+  const proven = inside && inside !== around ? proof(own_, body, "python") : null;
+  const kind = proven === null || !inside || inside === "none" || inside === "unknown" ? null : provenKind(proven, inside);
+  if (kind && (kind !== "session" || !around)) guard = kind;
   else if (around) guard = around;
   else if (inside) guard = "unknown";
   else if (ALLOW_ANY.test(h.wrapMasked) && !AUTHISH_BODY.test(body) && !ADMIN_ATTR.test(body) && !sig.globalGuard && !weakBlocks) guard = "none";

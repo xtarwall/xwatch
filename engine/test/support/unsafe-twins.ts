@@ -3,16 +3,17 @@
  * Data only: never-too-trusting.test.ts reads them in memory; nothing here is ever run.
  * `point` is the number in the review the case answers, or "more" for a further way found while closing it.
  */
-export interface Twin { lang: "js" | "python" | "go" | "php" | "java" | "ruby" | "csharp"; point: string; name: string; files: Record<string, string>; route?: string }
-type Add = (point: string, name: string, ...rest: string[]) => void;
-const list = (make: (...a: string[]) => { lang: Twin["lang"]; files: Record<string, string>; route?: string }, into: Twin[]): Add => (point, name, ...rest) => { into.push({ point, name, ...make(...rest) }); };
+/** `is` = the kind of check that was really made, where another kind only stands beside it. */
+export interface Twin { is?: string; lang: "js" | "python" | "go" | "php" | "java" | "ruby" | "csharp"; point: string; name: string; files: Record<string, string>; route?: string }
+export type Add = (point: string, name: string, ...rest: string[]) => void;
+export const list = (make: (...a: string[]) => { lang: Twin["lang"]; files: Record<string, string>; route?: string }, into: Twin[]): Add => (point, name, ...rest) => { into.push({ point, name, ...make(...rest) }); };
 export const UNSAFE: Twin[] = [], SAFE: Twin[] = [];
 
 /* ------------------------------------------------ JavaScript and TypeScript ------------------------------------------------ */
 
 const GATE = `export function requireAuth(req, res, next) {\n  if (!req.user) return res.status(401).end();\n  next();\n}\nexport function requireNothing(req, res, next) {\n  next();\n}\n`;
 /** Express: what stands above the route, the route's own middleware, the handler's body. */
-const express = (above: string, mid = "", body = "wipe();\n  res.end();", gate = GATE) => ({
+export const express = (above: string, mid = "", body = "wipe();\n  res.end();", gate = GATE) => ({
   lang: "js" as const,
   files: {
     "package.json": '{"type":"module","dependencies":{"express":"5.0.0"}}',
@@ -23,7 +24,7 @@ const express = (above: string, mid = "", body = "wipe();\n  res.end();", gate =
   route: "POST /wipe",
 });
 /** Next.js: the body of the handler, and what the helper file holds. */
-const next = (body: string, helper = "") => ({
+export const next = (body: string, helper = "") => ({
   lang: "js" as const,
   files: {
     "package.json": '{"dependencies":{"next":"15.0.0"}}',
@@ -117,7 +118,7 @@ const next = (body: string, helper = "") => ({
 
 /* ------------------------------------------------ Python ------------------------------------------------ */
 
-const fast = (dep: string, body = "    db.execute(\"delete from items\")\n    return {}", args = "who=Depends(signed_in)", head = "") => ({
+export const fast = (dep: string, body = "    db.execute(\"delete from items\")\n    return {}", args = "who=Depends(signed_in)", head = "") => ({
   lang: "python" as const,
   files: {
     "requirements.txt": "fastapi\n",
@@ -125,12 +126,12 @@ const fast = (dep: string, body = "    db.execute(\"delete from items\")\n    re
   },
   route: "POST /wipe",
 });
-const flask = (deco: string, body = "    db.session.execute(\"delete from items\")\n    return {}", head = "") => ({
+export const flask = (deco: string, body = "    db.session.execute(\"delete from items\")\n    return {}", head = "") => ({
   lang: "python" as const,
   files: { "requirements.txt": "flask\nflask-login\n", "app.py": `from flask import Flask, abort, request\nfrom flask_login import current_user, login_required\nfrom flask_jwt_extended import jwt_required, verify_jwt_in_request, get_jwt_identity\napp = Flask(__name__)\n${head}\n${deco || "@app.post(\"/wipe\")"}\ndef wipe():\n${body}\n` },
   route: "POST /wipe",
 });
-const drf = (base: string, own: string, extra = "") => ({
+export const drf = (base: string, own: string, extra = "") => ({
   lang: "python" as const,
   files: {
     "requirements.txt": "django\ndjangorestframework\n",
@@ -187,7 +188,7 @@ const drf = (base: string, own: string, extra = "") => ({
 
 const GO_SAFE = "if r.Header.Get(\"X-Sid\") == \"\" || !known(r.Header.Get(\"X-Sid\")) {\n\t\t\tw.WriteHeader(http.StatusUnauthorized)\n\t\t\treturn\n\t\t}\n\t\tnext.ServeHTTP(w, r)";
 /** net/http: the middleware's inside, how the router leaves the function, the handler's body. */
-const gohttp = (inner = GO_SAFE, last = "return requireAuth(mux)", body = "db.Exec(\"delete from items\")", route = "") => ({
+export const gohttp = (inner = GO_SAFE, last = "return requireAuth(mux)", body = "db.Exec(\"delete from items\")", route = "") => ({
   lang: "go" as const,
   files: {
     "go.mod": "module shop\n\nrequire example.com/x v1.0.0\n",
@@ -195,7 +196,7 @@ const gohttp = (inner = GO_SAFE, last = "return requireAuth(mux)", body = "db.Ex
   },
   route: route || "POST /wipe",
 });
-const gin = (mw: string, use = "r.Use(requireAuth)", body = "db.Exec(\"delete from items\")") => ({
+export const gin = (mw: string, use = "r.Use(requireAuth)", body = "db.Exec(\"delete from items\")") => ({
   lang: "go" as const,
   files: {
     "go.mod": "module shop\n\nrequire github.com/gin-gonic/gin v1.9.0\n",
@@ -251,7 +252,7 @@ const grpc = (embed: string, req = "WipeRequest") => ({
 
 const L_OK = "if (! $request->user()) { abort(401); }\n    return $next($request);";
 /** Laravel: the route file, the middleware's handle(), the controller's body. */
-const laravel = (routes: string, handle = L_OK, body = "Item::query()->delete();", boot = "$middleware->alias(['member' => AuthenticateMember::class]);") => ({
+export const laravel = (routes: string, handle = L_OK, body = "Item::query()->delete();", boot = "$middleware->alias(['member' => AuthenticateMember::class]);") => ({
   lang: "php" as const,
   files: {
     "composer.json": '{"require":{"laravel/framework":"^12.0"}}',
@@ -290,7 +291,7 @@ const laravel = (routes: string, handle = L_OK, body = "Item::query()->delete();
 
 /* ------------------------------------------------ Java ------------------------------------------------ */
 
-const spring = (body: string, anno = "", rules = "", args = "HttpServletRequest request, Principal principal") => ({
+export const spring = (body: string, anno = "", rules = "", args = "HttpServletRequest request, Principal principal") => ({
   lang: "java" as const,
   files: {
     "pom.xml": `<project><dependencies><dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>${rules || anno ? "<dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency>" : ""}</dependencies></project>`,
@@ -318,7 +319,7 @@ const spring = (body: string, anno = "", rules = "", args = "HttpServletRequest 
   ok("more", "every request needs sign-in", D, "", "return http.authorizeHttpRequests(a -> a.anyRequest().authenticated()).build();");
 }
 
-const ktor = (body: string) => ({ lang: "java" as const, files: { "build.gradle.kts": 'dependencies {\n  implementation("io.ktor:ktor-server-core:3.0.0")\n}\n', "src/main/kotlin/App.kt": `package shop\nimport io.ktor.server.application.*\nimport io.ktor.server.routing.*\nfun Application.module() {\n  routing {\n    post("/wipe") {\n      ${body}\n    }\n  }\n}\n` }, route: "POST /wipe" });
+export const ktor = (body: string) => ({ lang: "java" as const, files: { "build.gradle.kts": 'dependencies {\n  implementation("io.ktor:ktor-server-core:3.0.0")\n}\n', "src/main/kotlin/App.kt": `package shop\nimport io.ktor.server.application.*\nimport io.ktor.server.routing.*\nfun Application.module() {\n  routing {\n    post("/wipe") {\n      ${body}\n    }\n  }\n}\n` }, route: "POST /wipe" });
 {
   const bad = list(ktor, UNSAFE), ok = list(ktor, SAFE), D = "transaction { Items.deleteAll() }\n      call.respondText(\"ok\")", NO = "return@post call.respond(HttpStatusCode.Unauthorized)";
   ok("more", "Kotlin: refuses first", `val principal = call.principal<UserPrincipal>()\n      if (principal == null) ${NO}\n      ${D}`);
@@ -329,7 +330,7 @@ const ktor = (body: string) => ({ lang: "java" as const, files: { "build.gradle.
 
 /* ------------------------------------------------ Ruby ------------------------------------------------ */
 
-const rails = (gate: string, filter = "before_action :require_login", action = "", app = "") => ({
+export const rails = (gate: string, filter = "before_action :require_login", action = "", app = "") => ({
   lang: "ruby" as const,
   files: {
     Gemfile: 'gem "rails"\n',
@@ -364,7 +365,7 @@ const rails = (gate: string, filter = "before_action :require_login", action = "
 
 /* ------------------------------------------------ C# ------------------------------------------------ */
 
-const aspnet = (body: string, attr = "", start = "", cls = "") => ({
+export const aspnet = (body: string, attr = "", start = "", cls = "") => ({
   lang: "csharp" as const,
   files: {
     "Shop.csproj": '<Project Sdk="Microsoft.NET.Sdk.Web"></Project>\n',

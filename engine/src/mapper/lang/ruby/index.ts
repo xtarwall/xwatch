@@ -359,11 +359,22 @@ function emit(ctx: Ctx, at: { file: string; line: number }, method: Method, segs
   ctx.found.push({ file: at.file, line: at.line, method, segments: segs, code: h.code, masked: h.masked, wrappers: "", imports: [], bodyKnown: h.bodyKnown, facts, lang: "ruby", ...(method === "POST" && ctx.anyAt?.has(`${at.file}:${at.line}`) ? { anyMethod: true } : {}), ...(h.sinkFile && h.sinkFile !== at.file ? { sinkFile: h.sinkFile } : {}) });
 }
 
-const DEF_KIND = new WeakMap<Def, GuardKind>();
+const DEF_KIND = new WeakMap<Def, Map<string, GuardKind>>();
+const DEF_ASKS = new WeakMap<Def, string[]>();
+const ASKS = /^[ \t]*([a-z_]\w{0,60}[?!]?)(?=[ \t]*(?:$|\())/gm;
 /** what a filter / helper def amounts to, worked out once per def. */
 function defKind(d: Def, find?: Find): GuardKind {
-  let k = DEF_KIND.get(d);
-  if (k === undefined) { DEF_KIND.set(d, "maybe"); k = bodyKind(defText(d), namedKind(d.name), find); DEF_KIND.set(d, k); }
+  // the filters this one asks can be written again in another controller: the answer belongs to what the names mean HERE
+  let asks = DEF_ASKS.get(d);
+  if (!asks) { asks = [...new Set([...defText(d).masked.matchAll(ASKS)].slice(0, 40).map((x) => x[1]!))]; DEF_ASKS.set(d, asks); }
+  let kinds = DEF_KIND.get(d);
+  if (!kinds) { kinds = new Map(); DEF_KIND.set(d, kinds); }
+  if (kinds.has("open")) return "maybe"; // asks itself
+  kinds.set("open", "maybe");
+  const key = find ? asks.map((n) => { const x = find(n); return x && x !== d ? `${n}:${x === "ambiguous" ? "?" : defKind(x, find)}` : ""; }).filter(Boolean).join() + "|" : "";
+  let k = kinds.get(key);
+  if (k === undefined) { k = bodyKind(defText(d), namedKind(d.name), find); kinds.set(key, k); }
+  kinds.delete("open");
   return k;
 }
 /** A filter, callback or helper body decides (review items 7 and 8): an identity check gives its kind; a conventional
@@ -374,7 +385,7 @@ function bodyKind(t: { code: string; masked: string }, named: GuardKind | null, 
   // the name of the check is there; it counts when nobody unknown gets past the filter (flow.ts)
   // a filter that first asks another one (`require_member` calls `require_login`): that one is read too
   const enforce = new Set<string>();
-  if (find && body !== "clear") for (const x of [...t.masked.matchAll(/^[ \t]*([a-z_]\w{0,60}[?!]?)(?=[ \t]*(?:$|\())/gm)].slice(0, 40)) { const d = find(x[1]!); if (d && d !== "ambiguous" && STRENGTH[defKind(d, find)] >= STRENGTH.session) enforce.add(x[1]!); }
+  if (find && body !== "clear") for (const x of [...t.masked.matchAll(ASKS)].slice(0, 40)) { const d = find(x[1]!); if (d && d !== "ambiguous" && STRENGTH[defKind(d, find)] >= STRENGTH.session) enforce.add(x[1]!); }
   const held = holds(t.code, t.masked, "ruby", "filter", enforce.size ? { enforce } : {});
   if (STRENGTH[body] >= STRENGTH.session) return held ? body : "maybe";
   // `redirect_to "/login"`: the address is a string, so it is read in the text that keeps strings

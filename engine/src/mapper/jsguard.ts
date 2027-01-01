@@ -30,7 +30,12 @@ const MAX_CALLS = 12;
 const MAX_BODY = 32 * 1024;
 
 interface Def { code: string; masked: string; fn: boolean }
-type Helper = "enforce" | "read" | "weak" | "none" | null;
+/** what a helper turns out to be. "blind": it never looks at the caller at all. "unclear": its code should be in the repo and cannot be
+ *  read (too long, written twice, an import that leads nowhere). null: a package that package.json names. */
+type Helper = "enforce" | "read" | "weak" | "none" | "blind" | "unclear" | null;
+const ASKS_CALLER = /cookie|header|session|token|auth|\breq\b|request|\bctx\b|context|jwt|user|principal|caller/i;
+/** middleware that comes first in `.use(x, check)` and is no path. */
+const PLAIN_MIDDLEWARE = /^(?:cors|helmet|compression|morgan|logger|cookieParser|csrf|session|cookieSession|(?:express|bodyParser)\.(?:json|urlencoded|text|raw|static)|json|urlencoded|\w*(?:[rR]ate)?[lL]imit\w*|\w*[mM]iddleware|passport\.(?:initialize|session|authenticate))\s*\(/;
 
 export class JsGuards {
   private readonly byPath: ReadonlyMap<string, RepoFile>;
@@ -39,6 +44,7 @@ export class JsGuards {
   private imports = new Map<string, Map<string, string>>();
   private defs = new Map<string, Map<string, number>>();
   private helpers = new Map<string, Helper>();
+  private named: Set<string> | null = null;
   private gates = new Map<string, boolean | null>();
   constructor(byPath: ReadonlyMap<string, RepoFile>, paths: Set<string>, cache: (f: RepoFile) => Source) { this.byPath = byPath; this.paths = paths; this.cache = cache; }
 
@@ -54,6 +60,17 @@ export class JsGuards {
     const spec = m.get(name);
     return spec === undefined ? file : resolveSpec(file, spec, this.paths);
   }
+  /** is `name` imported from a package that a package.json of the repo names (or from Node itself)? */
+  private packaged(file: string, name: string): boolean {
+    const spec = (this.home(file, name), this.imports.get(file)?.get(name));
+    if (spec === undefined || /^[.~#/]|^@\//.test(spec)) return false;
+    if (spec.startsWith("node:")) return true;
+    if (!this.named) {
+      this.named = new Set();
+      for (const [p, f] of this.byPath) if (/(?:^|\/)package\.json$/.test(p) && f.text.length < 1_000_000) for (const x of f.text.matchAll(/"((?:@[\w.-]{1,100}\/)?[\w.-]{1,100})"\s*:\s*"/g)) this.named.add(x[1]!);
+    }
+    return this.named.has(spec.split("/").slice(0, spec[0] === "@" ? 2 : 1).join("/"));
+  }
   /** where every function-like name of a file is written, read in one pass. */
   private def(file: string, name: string): Def | null {
     const f = this.byPath.get(file);
@@ -62,7 +79,7 @@ export class JsGuards {
     let all = this.defs.get(file);
     if (!all) {
       all = new Map();
-      for (const d of s.matchAll(/\bfunction[ \t]*\*?[ \t]*([A-Za-z_$][\w$]*)[ \t]*[(<]|\b(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*(?::[^=;\n]{0,200})?=(?![=>])|\bexports\.([A-Za-z_$][\w$]*)[ \t]*=(?![=>])|(?:^|[\n;{},])[ \t]*(?:async[ \t]+|static[ \t]+){0,2}([A-Za-z_$][\w$]*)[ \t]*(?:\([^()\n]{0,200}\)[ \t]*(?::[^{};\n]{0,120})?\{|:[ \t]*(?:async\b|function\b|\([^()\n]{0,200}\)[ \t]*=>))/g)) {
+      for (const d of s.matchAll(/\bfunction(?:[ \t]{0,40}\*)?[ \t]{0,40}([A-Za-z_$][\w$]*)[ \t]*[(<]|\b(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*(?::[^=;\n]{0,200})?=(?![=>])|\bexports\.([A-Za-z_$][\w$]*)[ \t]*=(?![=>])|(?:^|[\n;{},])[ \t]*(?:async[ \t]+|static[ \t]+){0,2}([A-Za-z_$][\w$]*)[ \t]*(?:\([^()\n]{0,200}\)[ \t]*(?::[^{};\n]{0,120})?\{|:[ \t]*(?:async\b|function\b|\([^()\n]{0,200}\)[ \t]*=>))/g)) {
         const n = d[1] ?? d[2] ?? d[3] ?? d[4]!;
         if (/^(?:if|for|while|switch|catch|return|function)$/.test(n)) continue;
         const at = d.index! + d[0].indexOf(n);
@@ -87,18 +104,18 @@ export class JsGuards {
 
   private helper(file: string, name: string): Helper {
     const home = this.home(file, name);
-    if (!home) return null;
+    if (!home) return this.packaged(file, name) ? null : "unclear";
     const key = `${home}#${name}`;
     const hit = this.helpers.get(key);
     if (hit !== undefined) return hit;
-    this.helpers.set(key, null);
+    this.helpers.set(key, "unclear");
     const d = this.def(home, name);
-    let out: Helper = null;
+    let out: Helper = "unclear";
     if (d?.fn) {
       const read = new Set([...d.masked.matchAll(WHO_NAMES)].slice(0, 40).map((x) => x[1]!));
       const who = WHO.test(d.masked.slice(name.length)), says = SAYS_401.test(d.masked);
       out = THROWS_401.test(d.masked) && !/\breturn\b[^;\n]{0,200}(?:\b401\b|[uU]nauthori[sz]ed)/.test(d.masked) && holds(d.code, d.masked, "js", "filter", { read }) ? "enforce"
-        : who && says ? (/\breturn\b/.test(d.masked) && !THROWS_401.test(d.masked) ? "read" : "weak") : who || says ? "weak" : "none";
+        : who && says ? (/\breturn\b/.test(d.masked) && !THROWS_401.test(d.masked) ? "read" : "weak") : who || says ? "weak" : ASKS_CALLER.test(d.masked.slice(name.length)) ? "none" : "blind";
     }
     this.helpers.set(key, out);
     return out;
@@ -118,9 +135,12 @@ export class JsGuards {
       if (close > 0 && OFF.test(m.slice(open + 1, close - 1))) { distrust.add(name); weak = true; continue; }
       if (seen.has(name)) continue;
       seen.add(name);
-      if (seen.size > MAX_CALLS) break;
+      // past the limit nothing more is read: a check-named helper there is not trusted for its name
+      if (seen.size > MAX_CALLS) { if (check && !this.packaged(route.file, name)) { distrust.add(name); weak = true; } continue; }
       const h = this.helper(route.file, name);
       if (h === null) continue;
+      if (h === "unclear") { if (check) { distrust.add(name); weak = true; } continue; }
+      if (h === "blind") { if (check || WHO.test(name + "(")) { distrust.add(name); weak = true; } continue; }
       if (h === "enforce") enforce.add(name);
       else if (h === "read") { read.add(name); weak = true; }
       else { if (h === "weak") weak = true; if (check) distrust.add(name); }
@@ -132,7 +152,7 @@ export class JsGuards {
   /** does the middleware `name` of the repo let only known callers on? null = its code is not in the repo. */
   private gate(file: string, name: string, member: string | null, depth: number): boolean | null {
     const home = this.home(file, name);
-    if (!home) return null;
+    if (!home) return this.packaged(file, name) ? null : false;
     if (home === file && !this.byPath.has(file)) return null;
     const want = member ?? name, key = `${home}#${want}`;
     const hit = this.gates.get(key);
@@ -161,6 +181,17 @@ export class JsGuards {
     const parts = r[1]!.split(".").filter(Boolean);
     const known = this.gate(file, parts[0] ?? r[2]!, parts.length ? r[2]! : null, depth);
     return known !== false;
+  }
+  /** a handler with a name, of this repo, that answers by itself and never goes on: what stands behind it never runs. */
+  answers(file: string, masked: string): boolean {
+    const r = /^\s*(?:([A-Za-z_$][\w$]*)\.)?([A-Za-z_$][\w$]*)\s*$/.exec(masked);
+    if (!r) return false;
+    const home = this.home(file, r[1] ?? r[2]!), d = home ? this.def(home, r[2]!) : null;
+    return !!d?.fn && !/\bnext\b/.test(d.masked);
+  }
+  /** is the first argument of `.use(x, check)` a middleware for certain, and no path (`PREFIX`, `/^.api/`, `[A, B]`)? */
+  isMiddleware(file: string, code: string, masked: string): boolean {
+    return /=>|\bfunction\b/.test(masked) || PLAIN_MIDDLEWARE.test(masked.trim()) || this.trusted(file, code, masked) !== "";
   }
   /** the pieces of a middleware argument that are a check for certain, as text; "" when none is. */
   trusted(file: string, code: string, masked: string, depth = 0): string {

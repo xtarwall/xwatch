@@ -141,7 +141,13 @@ function indexFile(f: RepoFile): PyFile {
 
 const text = (pf: PyFile, s: Span) => ({ code: pf.src.code.slice(s.start, s.end), masked: pf.src.masked.slice(s.start, s.end) });
 /** a wrap piece with its FastAPI dependencies resolved (decorator / router / include `dependencies=`). */
-const depWrap = (repo: Repo, pf: PyFile, s: Span): Wrap => { const t = text(pf, s); return { ...t, weak: "", deps: repo.depsIn(pf, t.masked).map((d) => d.kind) }; };
+const depWrap = (repo: Repo, pf: PyFile, s: Span): Wrap => {
+  const t = text(pf, s), deps = repo.depsIn(pf, t.masked);
+  // a dependency or decorator of the repo whose own code lets strangers through is not trusted for its name
+  const hollow = [...deps.filter((d) => d.name && repo.hollow(pf, d)).map((d) => d.name), ...repo.hollowDecorator(pf, t.masked)];
+  const out = (x: string) => hollow.reduce((y, n) => y.split(n).join("_".repeat(n.length)), x);
+  return { code: out(t.code), masked: out(t.masked), weak: hollow.length ? "auth" : "", deps: deps.map((d) => d.kind) };
+};
 
 /** A literal that is the WHOLE argument (not an f-string): its value; otherwise null. */
 function argLiteral(pf: PyFile, a: Span): string | null {
@@ -176,6 +182,20 @@ function literalList(pf: PyFile, v: Span): string[] | null {
 
 interface Lineage { classes: { pf: PyFile; d: PyDef }[]; bases: string; open: boolean }
 /** packages whose base classes never check sign-in unless their name says so (the name stays in the text we read). */
+const ROLE_WORD = /\b[\w.]*(?:role|admin|superuser|staff|scope|perm)\w*/i;
+/** does this code ask for a role: in a condition, a comparison, a membership test or an argument of a call that answers?
+ *  A docstring, a log line, a message or a text in a variable asks nothing. */
+function asksRole(code: string, masked: string): boolean {
+  const c = code.split("\n"), m = masked.split("\n");
+  for (let i = 0; i < Math.min(m.length, 400); i++) {
+    const x = m[i]!, y = c[i] ?? "";
+    if (/^\s*(?:raise|print|#)|^\s*(?:\w+\.)*(?:log\w*|debug|info|warn\w*|error|print)\s*[.(]/.test(x)) continue;
+    const cond = /^\s*(?:if|elif|assert|while|return|and|or|not)\b/.test(x) || /[^=!<>]==|!=|\bnot\s+in\b|\bin\b/.test(x);
+    if (cond && (ROLE_WORD.test(x) || /(?:==|!=|\bin\b)\s*[[({]?\s*["'][\w:. -]*(?:role|admin|superuser|staff|scope|perm)|["'][\w:. -]*(?:role|admin|superuser|staff|scope|perm)[\w:. -]*["']\s*(?:==|!=|\bnot\s+in\b|\bin\b)/i.test(y))) return true;
+    if (/\b(?:has|check|require|verify|ensure|is)_?\w*\s*\([^()]*$|\b(?:has|check|require|verify|ensure|is)_?\w*\s*\([^()]*\)|\b(?:Security|Depends)\s*\(/i.test(x) && ROLE_WORD.test(y)) return true;
+  }
+  return false;
+}
 const KNOWN_BASE_MODS = /^(django|rest_framework|fastapi|starlette|flask|pydantic|typing|typing_extensions|abc|enum|collections)(\.|$)/;
 
 /* ------------------------------------------------------------------ module resolution ------------------------------------------------------------------ */
@@ -419,7 +439,27 @@ class Repo {
     const def = sym && f ? this.def(sym.file, sym.name, "def") : null;
     if (!def || !f) return false;
     if (d.kind === "maybe" || d.kind === "clear") return true;
-    return /admin|superuser|role/i.test(d.name) && !/role|admin|superuser|staff|scope|perm/i.test(f.src.code.slice((def.paren?.end ?? def.at), def.body.end));
+    return /admin|superuser|role/i.test(d.name) && !asksRole(f.src.code.slice((def.paren?.end ?? def.at), def.body.end), f.src.masked.slice((def.paren?.end ?? def.at), def.body.end));
+  }
+  private decorators = new Map<string, boolean>();
+  /** `@requires_auth` written in the repo: its name counts only when the function it puts around the handler lets nobody
+   *  unknown get to the call of the handler. Code that cannot be followed is not trusted either. */
+  hollowDecorator(pf: PyFile, masked: string): string[] {
+    const n = /^@\s*([\w.]+)/.exec(masked)?.[1];
+    const sym = n ? this.symbol(pf, n) : null, f = sym ? this.files.get(sym.file) : undefined;
+    const d = sym && f ? this.def(sym.file, sym.name, "def") : null;
+    if (!n || !f || !d) return [];
+    const key = `${f.path}#${d.at}`;
+    let bad = this.decorators.get(key);
+    if (bad === undefined) {
+      const inner = f.defs.filter((x) => x.kind === "def" && x.at > d.at && x.body.end <= d.body.end);
+      const last = inner[inner.length - 1], outer = inner[inner.length - 2] ?? d;
+      const fn = outer.paren ? /^\(\s*(\w+)/.exec(f.src.masked.slice(outer.paren.start, outer.paren.end))?.[1] : undefined;
+      // `current_app.login_manager.unauthorized()` and the like refuse too; the call of the handler is the way on
+      bad = !last || !fn || inner.length > 2 || !holds(f.src.code.slice(last.at, last.body.end), f.src.masked.slice(last.at, last.body.end), "python", "gate", { pass: new RegExp(`\\b${fn}\\s*\\(|\\bensure_sync\\s*\\(\\s*${fn}\\b`) });
+      this.decorators.set(key, bad);
+    }
+    return bad ? [n.split(".").pop()!] : [];
   }
   private resolveDep(pf: PyFile, name: string, depth: number): DepKind {
     if (depth > 3) return "maybe";
@@ -858,7 +898,9 @@ function classLevel(pf: PyFile, cls: PyDef, children: PyDef[]): Wrap {
     code = blank(code); masked = blank(masked);
   }
   // `@method_decorator(login_required, name="get")` guards that one method; only `dispatch` stands in front of them all
-  const decs = cls.decorators.map((d) => { const t = text(pf, d), on = /\bname\s*=\s*["'](\w+)["']/.exec(t.code)?.[1]; return on && on !== "dispatch" ? { ...EMPTY, weak: "auth" } : plainWrap(t); });
+  const decs = cls.decorators.map((d) => { const t = text(pf, d), args = /^@\s*(?:\w+\.)*method_decorator\s*\(/.test(t.masked) ? pySplitArgs(pf.src, d.start + t.masked.indexOf("(")) ?? [] : null;
+    const on = args ? kwarg(pf, args, "name") ?? positional(pf, args)[1] : undefined;
+    return args && (!on || argLiteral(pf, on) !== "dispatch") ? { ...EMPTY, weak: "auth" } : plainWrap(t); });
   return decs.reduce(addWrap, plainWrap({ code, masked }));
 }
 /** L4: class-level data scoping counts for a handler only through `get_queryset` / `get_object`, and only when the

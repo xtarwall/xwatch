@@ -6,7 +6,7 @@
  * Inputs are comment-free code (strings kept) and the same text with strings blanked (masked). Every regex here is
  * linear on hostile input: no nested or overlapping quantifiers, bounded repeats. Nothing matched is ever copied out.
  */
-import { holds } from "../../flow.ts";
+import { proof, provenKind } from "../../flow.ts";
 import type { Method, Segment, Touch, Tri, AuthKind } from "../../summary-v1.ts";
 import { TOUCHES } from "../../summary-v1.ts";
 import type { HandlerFacts } from "../../facts.ts";
@@ -234,11 +234,12 @@ export function phpHandlerFacts(h: PhpHandler, sig: PhpSignals): HandlerFacts {
 
   let guard: AuthKind = "unknown";
   const inside = b.signature || b.admin || b.apiKey || b.session;
-  const held = inside && holds(h.code, h.masked, "php");
-  if (k.has("signature") || (held && b.signature)) guard = "signature";
-  else if (k.has("admin") || (held && b.admin)) guard = "admin";
-  else if (k.has("api_key") || (held && b.apiKey)) guard = "api_key";
-  else if (k.has("session") || (held && b.session)) guard = "session";
+  const proven = inside ? proof(h.code, h.masked, "php") : null;
+  const held = proven === null ? null : provenKind(proven, b.signature ? "signature" : b.admin ? "admin" : b.apiKey ? "api_key" : "session");
+  if (k.has("signature") || held === "signature") guard = "signature";
+  else if (k.has("admin") || held === "admin") guard = "admin";
+  else if (k.has("api_key") || held === "api_key") guard = "api_key";
+  else if (k.has("session") || held === "session") guard = "session";
   else if (h.bodyKnown && !inside && !k.has("maybe") && !h.weak && !sig.globalWeak && !b.authish) guard = "none";
 
   const t = new Set<Touch>();

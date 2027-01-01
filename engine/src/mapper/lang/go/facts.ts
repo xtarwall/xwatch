@@ -9,7 +9,7 @@
  * (SQL `WHERE user_id = $2`, `ON CONFLICT`, `"X-API-Key"`, `Role != "admin"`) are tested on `code` (strings kept).
  * Nothing matched is ever copied out.
  */
-import { holds } from "../../flow.ts";
+import { proof, provenKind } from "../../flow.ts";
 import type { Method, Segment, Touch, Tri, AuthKind } from "../../summary-v1.ts";
 import { TOUCHES } from "../../summary-v1.ts";
 import type { HandlerFacts } from "../../facts.ts";
@@ -111,7 +111,7 @@ export function goWrapPart(posMasked: string, posCode: string, weak: string, cle
 }
 
 interface BodyPart {
-  sig: boolean; admin: boolean; apikey: boolean; session: boolean; held: boolean; authish: boolean;
+  sig: boolean; admin: boolean; apikey: boolean; session: boolean; held: AuthKind | null; authish: boolean;
   money: boolean; credits: boolean; ai: boolean; personal: boolean; dbAccess: boolean; creds: boolean; upload: boolean;
   ownerYes: boolean; ownerMention: boolean; paramRead: boolean; supaFrom: boolean; validates: boolean; readsInput: boolean;
   rate: boolean; idemp: boolean;
@@ -133,7 +133,7 @@ function bodyPart(h: GoHandler): BodyPart {
     session: SESSION_NAMED.test(masked) || inCheck(masked, code, (m) => ROLE_CALL.test(m))
       || (JWT_PARSE.test(masked) && inCheck(masked, code, (m) => /\berr\b|\.Valid\b/.test(m)))
       || (ids.size > 0 && inCheck(masked, code, (m) => hasId(m))),
-    held: false,
+    held: null,
     authish: AUTHISH_BODY.test(masked) || ADMIN_ATTR.test(masked) || ROLE_CALL.test(masked) || JWT_PARSE.test(masked),
     money: MONEY_CALL.test(masked) || (stripeImported && stripeSubCall(masked, h.imports)),
     credits: CREDITS.test(masked),
@@ -151,7 +151,8 @@ function bodyPart(h: GoHandler): BodyPart {
     rate: RATE.test(masked),
     idemp: IDEMP.test(code),
   };
-  b.held = (b.sig || b.admin || b.apikey || b.session) && holds(code, masked, "go");
+  const proven = b.sig || b.admin || b.apikey || b.session ? proof(code, masked, "go") : null;
+  b.held = proven === null ? null : provenKind(proven, b.sig ? "signature" : b.admin ? "admin" : b.apikey ? "api_key" : "session");
   if (h.bodyRef) bodyMemo.set(h.bodyRef, b);
   return b;
 }
@@ -162,10 +163,10 @@ export function goHandlerFacts(h: GoHandler, sig: GoSignals, wrap?: WrapPart): H
   const tags = new Set(h.shape.filter((s) => s.startsWith("lit:")).map((s) => s.slice(4)));
 
   let guard: AuthKind = "unknown";
-  if ((b.sig && b.held) || w.sig) guard = "signature";
-  else if ((b.admin && b.held) || w.admin) guard = "admin";
-  else if ((b.apikey && b.held) || w.apikey) guard = "api_key";
-  else if ((b.session && b.held) || w.session) guard = "session";
+  if (b.held === "signature" || w.sig) guard = "signature";
+  else if (b.held === "admin" || w.admin) guard = "admin";
+  else if (b.held === "api_key" || w.apikey) guard = "api_key";
+  else if (b.held === "session" || w.session) guard = "session";
   else if (h.bodyKnown && !b.sig && !b.admin && !b.apikey && !b.session && !w.weak && !w.authish && !b.authish) guard = "none";
 
   const t = new Set<Touch>();

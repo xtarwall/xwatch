@@ -6,7 +6,7 @@
  * Inputs are comment-free code (`*Code`, strings kept) and the same text with strings blanked (`*Masked`). Nothing
  * matched is ever copied out.
  */
-import { holds } from "../../flow.ts";
+import { proof, provenKind } from "../../flow.ts";
 import type { Method, Segment, Touch, Tri, AuthKind } from "../../summary-v1.ts";
 import { TOUCHES } from "../../summary-v1.ts";
 import type { HandlerFacts } from "../../facts.ts";
@@ -41,6 +41,8 @@ export interface NetHandler {
   adminPolicies: ReadonlySet<string>;
   /** policies that ask for no signed-in user (`RequireAssertion(_ => true)`): their name on a route proves nothing. */
   loosePolicies?: ReadonlySet<string>;
+  /** every policy whose name and rule were read, by its text and by the constant that holds it. */
+  knownPolicies?: ReadonlySet<string>;
   /** an attribute or convention that may guard this route sits inside an `#if` group: the guard is never claimed
    *  either way (no guard from it, no "none"). */
   cond: boolean;
@@ -159,15 +161,15 @@ export function netHandlerFacts(h: NetHandler, sig: NetSignals): HandlerFacts {
   const attrMasked = anon ? "" : h.wrapMasked + "\n" + attrsOf(h.masked);
 
   let guard: AuthKind = "unknown";
-  let heldMemo: boolean | null = null;
-  const held = () => (heldMemo ??= holds(h.code, h.masked, "csharp"));
+  let provenMemo: string | null | undefined;
+  const held = (kind: "signature" | "admin" | "api_key" | "session") => { if (provenMemo === undefined) provenMemo = proof(h.code, h.masked, "csharp"); return provenMemo !== null && provenKind(provenMemo, kind) === kind; };
   const bodyCheck = SIG.test(h.masked) || inCheck(h.masked, h.code, (m) => ADMIN_ATTR.test(m) || SESSION_ATTR.test(m) || /\bapi_?key\b/i.test(m));
-  if ((SIG.test(h.masked) || (/\bFixedTimeEquals\s*\(/.test(h.masked) && HMAC.test(h.masked))) && held()) guard = "signature";
+  if ((SIG.test(h.masked) || (/\bFixedTimeEquals\s*\(/.test(h.masked) && HMAC.test(h.masked))) && held("signature")) guard = "signature";
+  else if (!anon && h.loosePolicies?.size && routePolicies(attrCode).some((x) => x === null || h.loosePolicies!.has(x) || !h.knownPolicies?.has(x)) && !/\bAuthorize\s*(?:\]|,)/.test(attrMasked)) guard = "unknown";
   else if (ADMIN_NAMED.test(attrMasked) || adminAttr(attrMasked, attrCode, h.adminPolicies)
-    || (inCheck(h.masked, h.code, (m, c) => (ADMIN_ATTR.test(m) && (ADMIN_STR.test(c) || /\bIsAdmin\b/.test(m)))) && held())) guard = "admin";
-  else if (APIKEY_NAMED.test(attrMasked) || (!anon && (names.has("ApiKey") || names.has("RequireApiKey"))) || (inCheck(h.masked, h.code, (m, c) => /(["'])x-api-key\1/i.test(c) || /\bapi_?key\b/i.test(m)) && held())) guard = "api_key";
-  else if (!anon && h.loosePolicies?.size && [...attrCode.matchAll(/\bPolicy\s*=\s*"([^"\n]{1,200})"|\b(?:Authorize|RequireAuthorization)\s*\(\s*"([^"\n]{1,200})"/g)].some((x) => h.loosePolicies!.has(x[1] ?? x[2]!)) && !/\bAuthorize\s*(?:\]|,)/.test(attrMasked)) guard = "unknown";
-  else if ((!anon && (names.has("Authorize") || AUTH_CALL.test(attrMasked))) || (!anon && h.globalGuard) || (inCheck(h.masked, h.code, (m) => SESSION_ATTR.test(m)) && held())) guard = "session";
+    || (inCheck(h.masked, h.code, (m, c) => (ADMIN_ATTR.test(m) && (ADMIN_STR.test(c) || /\bIsAdmin\b/.test(m)))) && held("admin"))) guard = "admin";
+  else if (APIKEY_NAMED.test(attrMasked) || (!anon && (names.has("ApiKey") || names.has("RequireApiKey"))) || (inCheck(h.masked, h.code, (m, c) => /(["'])x-api-key\1/i.test(c) || /\bapi_?key\b/i.test(m)) && held("api_key"))) guard = "api_key";
+  else if ((!anon && (names.has("Authorize") || AUTH_CALL.test(attrMasked))) || (!anon && h.globalGuard) || (inCheck(h.masked, h.code, (m) => SESSION_ATTR.test(m)) && held("session"))) guard = "session";
   else if (bodyCheck) guard = "unknown";
   else if (anon && h.bodyKnown && !AUTHISH_BODY.test(bodyMasked) && !weakBlocks) guard = "none";
   else if (h.bodyKnown && !h.globalGuard && !h.baseUnknown && !AUTHISH_WRAP.test(h.wrapMasked) && !AUTHISH_WRAP.test(attrsOf(h.masked))
@@ -229,6 +231,21 @@ export function attrsEnd(text: string): number {
     last = Math.min(k, text.length);
   }
   return last;
+}
+
+/** the policies a route names, by text or by the last part of a constant / `nameof`; null = a name that cannot be read. */
+export function policyName(arg: string): string | null {
+  const a = arg.trim(), lit = /^@?"([^"\n]{1,200})"$/.exec(a);
+  return lit ? lit[1]! : /^(?:nameof\s*\(\s*)?(?:\w+\s*\.\s*){0,6}(\w{1,200})\s*\)?$/.exec(a)?.[1] ?? null;
+}
+function routePolicies(code: string): (string | null)[] {
+  const out: (string | null)[] = [];
+  for (const m of code.matchAll(/\bPolicy\s*=\s*([^,\])\n]{1,300}\)?)|\b(?:Authorize|RequireAuthorization)\s*\(\s*([^=()\n]{1,300}(?:\([^()\n]{0,200}\))?)\s*[,)]/g)) {
+    if (m[2] !== undefined && /^\s*(?:Roles|AuthenticationSchemes)\s*$/.test(m[2])) continue;
+    const t = (m[1] ?? m[2]!).trim();
+    out.push(policyName(m[1] !== undefined && !t.includes("(") ? t.replace(/\)+$/, "") : t));
+  }
+  return out;
 }
 
 /** Roles = "Admin", Policy = "AdminOnly", RequireRole(...), RequireAuthorization("AdminPolicy") or a policy whose
