@@ -208,4 +208,42 @@ const both = <T extends (...a: string[]) => Omit<Twin, "point" | "name">>(make: 
   ok("48", "a real policy named by a constant", D, "[Authorize(Policy = Policies.Member)]", pol("Policies.Member", "RequireAuthenticatedUser()"), K);
   bad("23", "strangers get the rows of a class with error in its name", `if (!User.Identity.IsAuthenticated) return Ok(_db.Errors.ToList());\n        ${D}`);
 }
+/* ---------------- one more round, written without looking at the code ---------------- */
+{
+  const [bad] = both(express as never), [badNext] = both(next as never), [badP] = both(fast as never), [badF] = both(flask as never), [badD] = both(drf as never), [badG] = both(gohttp as never), [badL] = both(laravel as never), [badK] = both(ktor as never), [badR, okR] = both(rails as never), [badC] = both(aspnet as never), [badS] = both(spring as never);
+  const h = (body: string) => ["app.use(items);", "", body] as const, G = "    head :unauthorized unless current_user";
+  badNext("more", "the rows under a 401", `${GET}\n  if (!session) return Response.json(await db.item.findMany(), { status: 401 });\n  ${DEL}`);
+  badNext("more", "the refusal does the work", `${GET}\n  if (!session) return unauthorized(await burnEverything());\n  ${DEL}`);
+  badNext("more", "a stranger is handed to another handler", `${GET}\n  if (!session) return handleOpen(request);\n  ${DEL}`);
+  badNext("more", "the check is started, not waited for", `requireUser(request).then(() => null);\n  ${DEL}`, "export async function requireUser(request: Request) {\n  const user = await getUser(request);\n  if (!user) throw new Response('no', { status: 401 });\n}\n");
+  badNext("more", "a loop that ends at once", `${GET}\n  while (!session) break;\n  ${DEL}`);
+  badNext("more", "the whole check in a callback", `${GET}\n  setTimeout(() => { if (!session) throw new Error("401"); }, 0);\n  ${DEL}`);
+  badNext("more", "only strangers with a body are refused", `${GET}\n  if (!session) {\n    if (request.body) ${S401}\n  }\n  ${DEL}`);
+  bad("more", "a guest put into req.user first", ...h(`const verifyToken = 1;\n  req.user = req.user || guest;\n  if (!req.user) ${NO}\n  ${WIPE}`));
+  bad("more", "a token signed with nothing", ...h(`jwt.verify(req.headers.token, null, { algorithms: ["none"] });\n  ${WIPE}`));
+  bad("more", "the check belongs to another path", "app.use('/admin', requireAuth);\napp.use(items);");
+  bad("more", "the check belongs to another router", "const admin = express.Router();\nadmin.use(requireAuth);\napp.use('/admin', admin);\napp.use(items);");
+  bad("more", "the check skips some requests by a header", "app.use(requireAuth);\napp.use(items);", "", u, "export function requireAuth(req, res, next) {\n  if (req.headers['x-internal']) { next(); return; }\n  if (!req.user) return res.status(401).end();\n  next();\n}\n");
+  bad("more", "the check goes on after a pause", "app.use(requireAuth);\napp.use(items);", "", u, "export function requireAuth(req, res, next) {\n  setTimeout(next, 0);\n  if (!req.user) return res.status(401).end();\n  next();\n}\n");
+  badF("more", "the refusal is suppressed", "", '    with contextlib.suppress(Exception):\n        if not current_user.is_authenticated:\n            abort(401)\n    db.session.execute("delete from items")\n    return {}');
+  badF("more", "a hook that only writes a line", "", '    db.session.execute("delete from items")\n    return {}', "@app.before_request\ndef check():\n    if not current_user.is_authenticated:\n        log.info('stranger')\n");
+  badP("more", "a dependency with a default user", "def signed_in(request: Request):\n    token = request.cookies.get('sid') or 'guest'\n    if not token:\n        raise HTTPException(status_code=401)\n    return token\n");
+  badD("more", "the nearer class asks for nothing", "Base", "    permission_classes = []\n");
+  badD("more", "the nearer class asks for nothing, a tuple", "Base", "    permission_classes = ()\n");
+  badD("more", "the setting is changed below", "Base", "    permission_classes = [IsAuthenticated]\n    permission_classes = [AllowAny]\n");
+  badG("more", "handler: a case of a switch that goes on", u, "return mux", 'user, _ := r.Context().Value("user").(string)\n\tswitch {\n\tcase user == "":\n\t\thttp.Error(w, "no", 401)\n\t}\n\tdb.Exec("delete from items")');
+  badG("more", "the next handler runs in the background first", 'go next.ServeHTTP(w, r)\n\t\tif !verifyToken(r.Header.Get("X-Sid")) { http.Error(w, "no", 401); return }');
+  badL("more", "someone is signed in first", "Route::post('wipe', WipeController::class);", u, "Auth::loginUsingId(1);\n    if (! Auth::check()) { abort(401); }\n    Item::query()->delete();");
+  badL("more", "the refusal is only for browsers", "Route::post('wipe', WipeController::class)->middleware('member');", "if (! $request->expectsJson()) {\n      if (! $request->user()) { abort(401); }\n    }\n    return $next($request);");
+  badK("more", "Kotlin: a missing user is only noted", 'val principal = call.principal<UserPrincipal>() ?: run { log("no") }\n      transaction { Items.deleteAll() }\n      if (principal == null) return@post call.respond(HttpStatusCode.Unauthorized)');
+  badR("more", "taken off for this action", G, "skip_before_action :require_login, only: [:wipe]", "", "  before_action :require_login\n");
+  badR("more", "not for this action", G, "before_action :require_login, except: [:wipe]");
+  badR("more", "unless the caller says so", G, "before_action :require_login, unless: -> { params[:open] }");
+  badR("more", "the filter asks for a name in the address", "    head :unauthorized unless params[:user]\n    log(current_user)");
+  okR("more", "filter that raises", "    raise NotAuthorized unless current_user");
+  badC("more", "a stranger becomes a guest", `if (!User.Identity.IsAuthenticated) { await HttpContext.SignInAsync(Guest()); }\n        _db.Items.ExecuteDelete();`);
+  badC("more", "a local function that is never called", `void Check() { if (!User.Identity.IsAuthenticated) throw new UnauthorizedAccessException(); }\n        _db.Items.ExecuteDelete();`);
+  badS("more", "everyone is let in by the annotation", "itemRepository.deleteAll();", '@PreAuthorize("permitAll()")', "return http.authorizeHttpRequests(a -> a.anyRequest().permitAll()).build();");
+  badS("more", "the refusal is made and not thrown", "if (request.getUserPrincipal() == null) { new ResponseStatusException(HttpStatus.UNAUTHORIZED); }\n    itemRepository.deleteAll();");
+}
 export { SAFE, UNSAFE };

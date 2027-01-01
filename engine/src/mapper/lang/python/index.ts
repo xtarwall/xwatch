@@ -942,10 +942,11 @@ function classFamily(repo: Repo, vf: PyFile, cls: PyDef): { kids: Kid[]; wrap: W
     // `permission_classes: list = [...]` is the same setting: the annotation is blanked
     w = { ...w, masked: w.masked.replace(ANNOTATED, (_x, a: string, b: string) => a + " ".repeat(b.length)), code: w.code.replace(ANNOTATED, (_x, a: string, b: string) => a + " ".repeat(b.length)) };
     const here: string[] = [];
-    for (const a of w.masked.matchAll(/^[ \t]+(permission_classes|authentication_classes|permission_required|raise_exception|queryset|lookup_field)[ \t]*(?::[^=\n]{0,200})?=(?!=)[ \t]*/gm)) {
+    const sets = [...w.masked.matchAll(/^[ \t]+(permission_classes|authentication_classes|permission_required|raise_exception|queryset|lookup_field)[ \t]*(?::[^=\n]{0,200})?=(?!=)[ \t]*/gm)], lastSet = new Map(sets.map((a) => [a[1]!, a.index!]));
+    for (const a of sets) {
       const s0 = a.index!, v = s0 + a[0].length;
       here.push(a[1]);
-      if (!set.has(a[1])) continue;
+      if (!set.has(a[1]) && lastSet.get(a[1]) === a.index) continue; // set again below in the same class: the last one counts
       const o = w.masked[v], close = o === "[" ? "]" : o === "(" ? ")" : "";
       let e = w.masked.indexOf(close || "\n", v); if (e < 0) e = w.masked.length;
       blank(s0, e);

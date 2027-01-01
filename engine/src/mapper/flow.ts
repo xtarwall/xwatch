@@ -492,6 +492,8 @@ class Walk {
   /** names set from what the caller sent; names a helper or library that reports its refusal handed back; where a name comes from. */
   private sent = new Set<string>(); private helped = new Set<string>(); private from = new Map<string, string>();
   private readonly coroutine: boolean;
+  /** `req.user = guest`: a place that says who is calling and was filled here with something else. */
+  private put: string[] = [];
   private ids = new Set<string>(); private negs = new Set<string>(); private raws = new Set<string>();
   readonly m: string; readonly c: string; readonly lang: FlowLang; readonly mode: FlowMode; readonly o: FlowOptions; readonly w: Words; readonly pass: RegExp;
   constructor(m: string, c: string, lang: FlowLang, mode: FlowMode, o: FlowOptions) {
@@ -515,7 +517,7 @@ class Walk {
     // `access.response`: the refusal a helper made; `session.error` says nothing about a session that is missing
     if (this.ids.has(root)) return !REFUSAL_PART.test(t) ? "id" : this.helped.has(root) && !/\?\./.test(t) ? "neg" : null;
     // a name of this function says who it is by what was put into it, not by being called `user`
-    if (this.w.self.test(c) && !this.from.has(root)) return "id";
+    if (this.w.self.test(c) && !this.from.has(root) && !this.put.some((x) => c.startsWith(x))) return "id";
     if (this.named(t, c, /\bawait\b/.test(this.m.slice(at.start, s)))) return this.lang === "jvm" && /SecurityContextHolder/.test(t) && /isAuthenticated/.test(t) ? null : "id";
     if (this.raws.has(root) || (this.w.raw.test(c) && !/[=<>]/.test(t.replace(/->|=>/g, "")))) {
       // a yes / no question asked about the credential: `known(token)`, `tokens.has(t)`
@@ -567,6 +569,7 @@ class Walk {
       if (this.lang === "python" && /\bjwt\.decode\s*\(/.test(t) && !this.decodes(c)) return false;
       if (/unverified/i.test(n ?? "")) return false;
       if (/equal|compare/i.test(t.slice(0, 400)) && !this.fair(t, c)) return false;
+      if (this.lang === "js" && /["']none["']/i.test(c)) return false;
       return !(this.lang === "js" && ASYNC_READ.test(t) && !this.awaited);
     }
     return !!n && (!!this.o.enforce?.has(n) || !!this.o.read?.has(n));
@@ -672,6 +675,7 @@ class Walk {
   }
 
   private learn(lhs: string, rhs: Span): void {
+    if (/^\s*[$@]?[\w$]+(?:\.|->)/.test(lhs) && /user|session|auth|principal/i.test(lhs) && this.put.length < 64) { const k = this.kind(rhs); if (k !== "id" || /\|\||\?\?|\?:|\bor\b/.test(this.text(rhs))) this.put.push(lhs.trim()); }
     const names = [...lhs.replace(/\b(?:const|let|var|val|final|my)\b/g, " ").matchAll(/([$@]?[A-Za-z_$][\w$]*)(\s*:(?!=))?/g)];
     const pattern = /^\s*(?:const|let|var)?\s*[{[(]/.test(lhs);
     let list = names.filter((x) => (pattern ? !x[2] : true)).map((x) => x[1]!);
@@ -854,7 +858,7 @@ class Walk {
     if (hit) {
       const before = t.slice(0, hit.index!), after = t.slice(hit.index!);
       const sure = !/&&|\|\||\?(?!\.)|=>|\bfunction\b|\bor\b|\band\b/.test(before) && !/\)\s*\.\s*catch\s*\(|\boptional\s*[=:]\s*(?!(?:false|False)\b)/.test(after)
-        && (this.lang !== "python" || (this.decodes(this.c.slice(at.start, at.end)) && !(this.coroutine && !/\bawait\s+(?:[\w]+\.)*$/.test(before) && /^requires?_|^verify_api_key/.test(after))))
+        && !(this.lang === "js" && /["']none["']/i.test(this.c.slice(at.start, at.end))) && (this.lang !== "python" || (this.decodes(this.c.slice(at.start, at.end)) && !(this.coroutine && !/\bawait\s+(?:[\w]+\.)*$/.test(before) && /^requires?_|^verify_api_key/.test(after))))
         && (this.lang !== "js" || SYNC_ENFORCE.test(after) || /\bawait\s+(?:[\w$]+\.)*$/.test(before) || !!ret) && !(n.fns.length && /^jwt\.verify/.test(after));
       if (sure) { ok = true; this.saw = true; this.proof.push(this.sources({ start: at.start + hit.index!, end: at.end })); }
     }
@@ -872,6 +876,8 @@ class Walk {
     }
     if (ret) { ok = this.leaf(body, ok, true, n.fns.length > 0 ? t.slice(ret[0].length) : undefined); return { ok: true, out: true }; }
     if (this.mode === "gate" && this.pass.test(t)) { this.passed = true; if (!ok) this.bad = true; return { ok, out: false }; }
+    // `setTimeout(next, 0)`, `other(req, res, next)`: the way on is given to something that is not read here
+    if (this.mode === "gate" && !ok && this.lang === "js" && /[(,]\s*next\s*[,)]/.test(t)) { this.passed = true; this.bad = true; }
     if (this.w.exit?.test(t.trim())) return { ok: true, out: true };
     if (this.mode === "filter" && !ok && this.lang !== "python" && this.lang !== "ruby" && this.pass.test(t)) this.bad = true;
     if (this.mode === "filter" && this.refuses(at, t)) return { ok: true, out: false };
@@ -908,7 +914,7 @@ class Walk {
     const lead = /^\s*(?:(?:await|new|throw|return)\s+)*/.exec(t0)![0].length;
     const t = t0.slice(lead).trimEnd(), c = c0.slice(lead).trimEnd();
     if (TRIVIAL.test(t.trim()) || TRIVIAL.test(c.trim())) return true;
-    if (t.length > 4_000 || this.writes(t, c)) return false;
+    if (t.length > 4_000 || /\bawait\b/.test(t) || this.writes(t, c)) return false;
     if (this.lang === "jvm" && /^"redirect:/.test(c)) return !/\+/.test(t) || SIGN_IN.test(c);
     const parts = this.args(0, t.length, t + ")").length > 1 && depth === 0 && this.lang !== "ruby" ? this.args(0, t.length + 1, t + ")") : [];
     if (parts.length > 1) { // `nil, err`, `{"error": 1}, 401`
