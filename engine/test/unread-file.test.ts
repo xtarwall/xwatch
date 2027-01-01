@@ -37,10 +37,10 @@ const guard = async (files: Record<string, string>, link?: [string, string]) => 
   return [r.allRoutes.find((x) => x.path === "/purge")!.facts.guard, r.coverage.length] as const;
 };
 test("a large file in which nothing can touch a sign-in check leaves the other answers alone", async () => {
-  for (const [n, a] of Object.entries(APPS)) assert.deepEqual(await guard({ ...a.files, [a.big]: (n === "go" ? "package main\n" : "") + a.row.repeat(12_000) }), ["session", 1], n);
+  for (const [n, a] of Object.entries(APPS)) assert.deepEqual(await guard({ ...a.files, [a.big]: (n === "go" ? "package main\n" : "") + a.row.repeat(24_000) }), ["session", 1], n);
 });
 test("one line that fills the place, writes a check or adds a rule: everything in doubt again", async () => {
-  for (const [n, a] of Object.entries(APPS)) for (const bad of a.bad) assert.equal((await guard({ ...a.files, [a.big]: (n === "go" ? "package main\n" : "") + a.row.repeat(12_000) + bad }))[0], "unknown", `${n}: ${bad}`);
+  for (const [n, a] of Object.entries(APPS)) for (const bad of a.bad) assert.equal((await guard({ ...a.files, [a.big]: (n === "go" ? "package main\n" : "") + a.row.repeat(24_000) + bad }))[0], "unknown", `${n}: ${bad}`);
 });
 test("a link to a file of the repo that is read opens no gap; a link out of it does", async () => {
   const a = APPS.python!;
