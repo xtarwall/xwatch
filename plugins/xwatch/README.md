@@ -4,7 +4,7 @@ XWatch is a free, open-source security check for your app and every change you m
 machine, lists the weak spots it suspects and gives your coding agent the steps to fix them. It raises an alert only
 when a test reproduced the problem: no exploit, no alert.
 
-This plugin adds the XWatch MCP server to Claude Code. The server is XWatch 0.2.13, one file inside the
+This plugin adds the XWatch MCP server to Claude Code. The server is XWatch 0.2.14, one file inside the
 plugin (`server/xwatch-mcp.mjs`), and Claude Code starts it on your machine with `node`. Nothing is taken from the project
 you have open: not a package, not an npm setting.
 

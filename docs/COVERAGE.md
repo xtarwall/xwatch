@@ -70,16 +70,35 @@ A check counts when every way to the work goes past it. XWatch reads the stateme
 dependency for this (`engine/src/mapper/flow.ts`) and says "not known" for a check that
 
 - runs only sometimes: behind a flag, for one method, in a loop or a callback, or joined with another condition;
-- lets a caller without a credential through and refuses only a wrong one;
-- answers 401 and goes on, or whose refusal is caught and forgotten;
-- comes after the write, is not awaited, or looks at another variable or in the wrong direction;
-- is a middleware or helper of the project whose own code does not refuse a stranger, whatever its name.
+- lets a caller without a credential through and refuses only a wrong one, or asks only whether a credential is there;
+- answers 401 and goes on, or whose refusal is caught, suppressed or hangs on another condition;
+- comes after the work, is not awaited, or looks at another variable or in the wrong direction. Work is a write, raw SQL
+  that is no plain SELECT, an answer already sent to the stranger and any call whose first word does not say that it only
+  looks something up or gets something ready;
+- compares two things the caller sent, or unpacks a token without verifying it;
+- is a middleware, decorator, dependency or helper of the project whose own code does not refuse a stranger or cannot be
+  read, whatever its name;
+- comes from a package that is not about sign-in or signatures, or that the project's package file does not name
+  (JavaScript imports and Python decorators).
 
-"Not known" means neither open nor safe. `engine/test/support/unsafe-twins.ts` holds one small app for each.
+"Not known" means neither open nor safe. `engine/test/support/unsafe-twins.ts` and `unsafe-twins-more.ts` hold small apps for
+each.
 
-What it still takes on trust: a check from a package outside the project, by its well-known name; a helper that reads the
-credential and answers yes or no, without proof that the answer is right; and a middleware or dependency that asks only
-that a credential is there. A write whose name does not say so, and whose result is kept, is not seen as a write.
+### What can still fool it
+
+XWatch reads text and runs nothing. It takes these on trust, so a route that reads as signed in can still be open when
+
+- a sign-in package is set up wrongly or does not do what the well-known name of its check says. For Go, PHP, Java, Ruby
+  and C# the name alone decides, also for a package XWatch does not know;
+- the app is written in Rust: there the name of a check still decides and the statements around it are not followed;
+- a function with a verifying name (`verifyToken`, `validateSession`) that the handler asks answers wrongly. Its name is
+  read, not its proof;
+- a record looked up by the credential (`sessions.find(token)`) is not the caller's, has expired or was revoked;
+- the work before the check has a name that sounds like a lookup (`getReport()` that deletes), or sits in a getter,
+  a constructor or a signal handler;
+- a rule outside the code opens the route: a proxy, a feature flag service or an environment file.
+
+It says who may come in, not what each signed-in user may see: that is the owner check, which is judged apart.
 A POST route that is the way in itself (sign in, sign up, forgot password) is not reported as unprotected.
 
 Also tested:

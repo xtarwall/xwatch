@@ -7,13 +7,13 @@
     "url": "https://github.com/xtarwall/xwatch",
     "source": "github"
   },
-  "version": "0.2.13",
+  "version": "0.2.14",
   "websiteUrl": "https://xtarwall.com/watch/",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@xtarwall/xwatch",
-      "version": "0.2.13",
+      "version": "0.2.14",
       "runtimeHint": "npx",
       "transport": { "type": "stdio" },
       "packageArguments": [
