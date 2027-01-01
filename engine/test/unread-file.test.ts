@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
+import { aside } from "../src/mapper/aside.ts";
 import { mapRepo } from "../src/mapper/map.ts";
 
 const APPS: Record<string, { files: Record<string, string>; big: string; row: string; bad: string[] }> = {
@@ -46,4 +47,7 @@ test("a link to a file of the repo that is read opens no gap; a link out of it d
   const a = APPS.python!;
   assert.equal((await guard({ ...a.files, "lib/names.py": "A = 1\n" }, ["lib/names.py", "names.py"]))[0], "session");
   assert.equal((await guard(a.files, ["/etc/hosts", "names.py"]))[0], "unknown");
+});
+test("looking through a large file stays quick on text made to be slow", () => {
+  for (const x of ["def " + "verify".repeat(1_000_000), "c ".repeat(3_000_000), "func (".repeat(1_000_000), "g" + " ".repeat(6_000_000), ".Set(" + "a".repeat(6_000_000), "request.state.".repeat(400_000)]) { const t = process.cpuUsage(); aside(x); assert.ok(process.cpuUsage(t).user < 3_000_000, x.slice(0, 20)); }
 });
