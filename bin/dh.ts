@@ -73,6 +73,11 @@ if (cmd === "mcp") {
     stderr: (s) => { process.stderr.write(s); },
     cwd: process.cwd(),
   });
+  if (process.exitCode === 0 && !process.argv.includes("--show-payload")) {
+    const [{ saveHint }, { xwatchHome }] = await Promise.all([import("../engine/src/cli/save.ts"), import("../engine/src/brain/sent-log.ts")]);
+    const hint = await saveHint(process.env, process.stdout.isTTY === true, xwatchHome(process.env));
+    if (hint) process.stderr.write(`\n${hint}\n`);
+  }
 } else if (cmd === "defend") {
   const toErr = (...a: unknown[]) => { process.stderr.write(a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ") + "\n"); };
   console.log = toErr;
@@ -104,6 +109,23 @@ if (cmd === "mcp") {
     stdout: (s) => { process.stdout.write(s); },
     stderr: (s) => { process.stderr.write(s); },
   });
+} else if (cmd === "save") {
+  const toErr = (...a: unknown[]) => { process.stderr.write(a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ") + "\n"); };
+  console.log = toErr;
+  console.info = toErr;
+  console.debug = toErr;
+  const { runSave } = await import("../engine/src/cli/save.ts");
+  const ask = async (q: string) => {
+    const { createInterface } = await import("node:readline/promises");
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    try { return await rl.question(q); } catch { return null; } finally { rl.close(); }
+  };
+  process.exitCode = await runSave(process.argv.slice(3), process.env, {
+    stdout: (s) => { process.stdout.write(s); },
+    stderr: (s) => { process.stderr.write(s); },
+    cwd: process.cwd(),
+    ...(process.stdin.isTTY && process.stdout.isTTY ? { ask } : {}),
+  });
 } else if (cmd === "login") {
   const { runLogin } = await import("../engine/src/cli/login.ts");
   // Ctrl+C: the same line and exit code as the Python port (nothing is ever stored, so there is nothing to undo)
@@ -115,6 +137,6 @@ if (cmd === "mcp") {
 } else if (cmd === "a2a") {
   await (await import("../engine/src/a2a/entry.ts")).startA2a(process.argv.slice(3));
 } else {
-  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n       xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]\n                   [--format sarif|asff|ocsf|scc|sentinel[,…] --out dir [--only-proven]]\n       xwatch check [--repo dir] [--format sarif|asff|ocsf|scc|sentinel[,…] --out dir [--only-proven]]\n       xwatch check --show-payload [--repo dir]\n       xwatch brain allow | off | status | share on|off|status\n       xwatch sent --last\n       xwatch defend [--repo dir]\n       xwatch login\n       xwatch --version\n(also installed as xtarwall-watch)");
+  console.log("XWatch: local, change-aware security checks for coding agents.\nusage: xwatch mcp | xwatch a2a serve [--host h] [--port p] [--allow-remote]\n       xwatch scan [--repo dir] [--base ref] [--sarif file] [--comment file] [--json] [--fail-on confirmed|never]\n                   [--format sarif|asff|ocsf|scc|sentinel[,…] --out dir [--only-proven]]\n       xwatch check [--repo dir] [--format sarif|asff|ocsf|scc|sentinel[,…] --out dir [--only-proven]]\n       xwatch check --show-payload [--repo dir]\n       xwatch brain allow | off | status | share on|off|status\n       xwatch sent --last\n       xwatch defend [--repo dir]\n       xwatch save [--repo dir] [--app name]\n       xwatch login\n       xwatch --version\n(also installed as xtarwall-watch)");
   process.exit(cmd === "help" || cmd === "--help" ? 0 : 1);
 }
