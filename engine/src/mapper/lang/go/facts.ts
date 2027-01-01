@@ -35,6 +35,8 @@ export interface GoHandler {
   bodyKnown: boolean;
   /** identity of the resolved handler: the body facts are worked out once per handler, not once per route. */
   bodyRef?: object;
+  /** the helpers called in a text that lose the error of a verifying call: their answer proves nobody. */
+  losers?: (masked: string) => Set<string>;
 }
 
 export interface GoSignals {
@@ -151,7 +153,7 @@ function bodyPart(h: GoHandler): BodyPart {
     rate: RATE.test(masked),
     idemp: IDEMP.test(code),
   };
-  const proven = b.sig || b.admin || b.apikey || b.session ? proof(code, masked, "go") : null;
+  const proven = b.sig || b.admin || b.apikey || b.session ? proof(code, masked, "go", "handler", { distrust: h.losers?.(masked) ?? new Set() }) : null;
   b.held = proven === null ? null : provenKind(proven, b.sig ? "signature" : b.admin ? "admin" : b.apikey ? "api_key" : "session");
   if (h.bodyRef) bodyMemo.set(h.bodyRef, b);
   return b;

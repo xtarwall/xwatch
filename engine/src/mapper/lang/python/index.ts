@@ -8,7 +8,7 @@
  * the brain's rules fire on route facts, not on the framework.
  */
 import { first, reached } from "../../limits.ts";
-import { holds } from "../../flow.ts";
+import { holds, writesSomething } from "../../flow.ts";
 import type { RepoFile } from "../../files.ts";
 import type { CoverageEntry, CoverageReason, FoundRoute } from "../../types.ts";
 import type { AppFacts, Method } from "../../summary-v1.ts";
@@ -1027,11 +1027,15 @@ function sure(repo: Repo, lin: Lineage, kids: Kid[], wrap: Wrap): Wrap {
     if (d.name === "test_func") { if (!repo.asksWho(pf, m)) drop(/\bUserPassesTestMixin\b/g); continue; }
     if (d.name === "get_permissions") {
       const back = [...m.matchAll(/^[ \t]*(?:return\b|permission_classes[ \t]*=(?!=))[ \t]*([^\n]*)/gm)].map((x) => x[1]!);
-      if (/\b(?:AllowAny|\w*ReadOnly)\b/.test(m) || !back.some((x) => /\bsuper\s*\(|\bIs(?:Authenticated|AdminUser|SuperUser)\b/.test(x)) && !/\bself\.permission_classes\b/.test(m)) drop(/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/g);
+      // `return []` for one action: nobody is asked there
+      if (back.some((x) => /^(?:\[\s*\]|\(\s*\)|(?:list|tuple)\(\s*\)|None)?\s*$/.test(x)) || /\b(?:AllowAny|\w*ReadOnly)\b/.test(m) || !back.some((x) => /\bsuper\s*\(|\bIs(?:Authenticated|AdminUser|SuperUser)\b/.test(x)) && !/\bself\.permission_classes\b/.test(m)) drop(/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/g);
       continue;
     }
     const goesOn = new RegExp(`\\bsuper\\s*\\([^()]*\\)\\s*\\.\\s*${d.name}\\s*\\(`).test(m);
     if (!goesOn && !holds(c, m, "python", "filter")) drop(CHECKS);
+    // work before `super().dispatch(...)`: the check of the parent comes after it
+    const up = m.search(/\bsuper\s*\(/);
+    if (goesOn && writesSomething(c.slice(0, up), m.slice(0, up), "python")) drop(CHECKS);
     // a check written in the method itself counts only when nobody unknown gets past it
     if (/\bis_authenticated\b|\bis_staff\b|\bis_superuser\b|\bis_admin\b/.test(m) && !holds(c, m, "python", "filter")) { const at = masked.indexOf(m); if (at >= 0) { masked = masked.slice(0, at) + m.replace(/[^\n]/g, " ") + masked.slice(at + m.length); code = code.slice(0, at) + m.replace(/[^\n]/g, " ") + code.slice(at + m.length); } weak = true; }
   }

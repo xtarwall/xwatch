@@ -20,11 +20,15 @@ const NOTHING = /^\s*(?:None|nil|null|false|False|""|''|0|undefined)\s*$/;
 const ASKED = /\bparams\b|\brequest\.(?:args|form|json|values|GET|POST|data|query_params|params|get_json)\b|\$_(?:GET|POST|REQUEST|COOKIE)\b|->(?:input|query|post|get|cookie)\s*\(|\.(?:FormValue|PostFormValue|PathValue)\s*\(|\.URL\.Query\s*\(|\b[cC](?:tx)?\.(?:Query|Param|FormValue|QueryParam|DefaultQuery|PostForm)\s*\(/;
 const byCaller = (x: string): boolean => ASKED.test(x) || /^(?:person|other)$/.test(sentName(x) ?? "");
 
+/** a token that was unpacked and never verified: what stands in it is the caller's own word. */
+const UNVERIFIED = /\bJWT\.decode\s*\([^\n]{0,200},\s*false\b|\bJWT\.decode\s*\([^\n,]{0,200},\s*nil\b|["']verify_signature["']\s*:\s*False|\bunverified_|_unverified\b|\bloads_unsafe\b|(?:base64|b64)[^\n]{0,200}(?:split|explode)\s*\(?\s*["'][.]["']/i;
+/** Go: `token, _ := jwt.Parse(...)` above, and nobody asks for `token.Valid`. */
+const dropped = (name: string, above: string): boolean => new RegExp(`(?<![\\w.])${name}\\s*,\\s*_\\s*:?=\\s*[^\\n]{0,200}(?:\\bjwt\\w*\\.|(?:[pP]arse|[vV]erif|[vV]alidat)\\w*\\()`).test(above) && !new RegExp(`(?<![\\w.])${name}\\.Valid\\b`).test(above);
 /** is this value the caller's own word or a guest? Names set in the lines above are followed, three deep. */
 function empty(value: string, above: string, depth = 0): boolean {
   const v = value.trim();
   if (!v || NOTHING.test(v)) return false;
-  if (LITERAL.test(v) || byCaller(v)) return true;
+  if (LITERAL.test(v) || byCaller(v) || UNVERIFIED.test(v)) return true;
   if (/(?:\|\||\?\?|\bor\b|\?:|\belse\b)\s*(?!(?:None|nil|null|false|raise|abort|throw|halt|redirect)\b)[\w"'`:{[]/.test(v) && /guest|anonym|default|demo|\.new\b|["'`{]|\w\(\s*\)/i.test(v.replace(/^[\s\S]*?(?:\|\||\?\?|\bor\b|\?:|\belse\b)/, ""))) return true;
   const names = [...v.matchAll(/(?<![.\w"'>])(\$?[a-z_]\w*)(?![\w(])/g)];
   if (v.length >= 300 || names.length > 12) return true; // longer than is read
@@ -33,6 +37,7 @@ function empty(value: string, above: string, depth = 0): boolean {
   for (const n of names) {
     const name = n[1]!.replace("$", "\\$");
     const last = [...above.matchAll(new RegExp(`(?:^|[\\n;{])[ \\t]*${name}(?:\\s*,\\s*\\w+)?\\s*:?=(?!=)\\s*([^\\n]{1,300})`, "g"))].pop();
+    if (dropped(name, above)) return true;
     if (last && depth > 2) return true;
     if (last && empty(last[1]!, above.slice(0, last.index!), depth + 1)) return true;
   }
@@ -41,7 +46,7 @@ function empty(value: string, above: string, depth = 0): boolean {
 /** the function a place stands in, from its head to the place. */
 const since = (t: string, at: number, head: RegExp): string => { const from = Math.max(0, at - 2_000), x = t.slice(from, at); let cut = 0; for (const m of x.matchAll(head)) cut = m.index!; return x.slice(cut); };
 
-const PY_HEAD = /(?:^|\n)[ \t]*(?:async[ \t]+)?def[ \t]/g, RB_HEAD = /(?:^|\n)[ \t]*def[ \t]/g, GO_HEAD = /\bfunc\b/g, PHP_HEAD = /\bfunction\b/g;
+const PY_HEAD = /(?:^|\n)[ \t]*(?:async[ \t]+)?def[ \t]/g, RB_HEAD = /(?:^|\n)[ \t]*def[ \t]/g, GO_HEAD = /\bfunc\b(?!\s*\(\s*\w+\s+\*?(?:\w+\.)?Token\b)/g, PHP_HEAD = /\bfunction\b/g;
 const PLACES: Record<string, { head: RegExp; re: RegExp }[]> = {
   python: [
     { head: PY_HEAD, re: new RegExp(`\\b(g|request|request\\.state|self\\.request|flask\\.g)\\.(user|current_user|auth|account|role|is_admin|user_id)[ \\t]*=(?!=)[ \\t]*([^\\n]{1,300})`, "g") },
@@ -123,7 +128,7 @@ function currentUser(files: readonly RepoFile[], out: Set<string>): void {
   for (const [name, b] of bodies) {
     const guest = /(?:\|\|(?!=)|\bor\b|:)\s*(?:::)?[A-Z]\w*(?:::\w+)*\.(?:new|guest|anonymous|first|create|build)\b|\|\|(?!=)\s*(?:["':{]|\w*(?:guest|anonymous)\w*)/i.test(b) || /\.(?:first|new)\b(?!\s*\()\s*$/.test(b.trim());
     const asked = /\bparams\b(?!\s*\[\s*:?["']?\w*(?:token|key|jwt))/.test(b) || /^(?:person|other)$/.test(sentName(b) ?? "");
-    if (guest || asked || (/^(?:true|1)?$/.test(b.trim().split("\n").pop()!.trim()))) out.add(name);
+    if (guest || asked || UNVERIFIED.test(b) || (/^(?:true|1)?$/.test(b.trim().split("\n").pop()!.trim()))) out.add(name);
     else if (!SEEN.test(b) && !bodies.some(([n]) => n !== name && b.includes(n)) && !/^[\s(]*@?\w+\s*$/.test(b.trim())) out.add(name);
   }
   // `logged_in?` that asks a doubted `current_user` says no more than that

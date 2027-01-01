@@ -12,7 +12,7 @@
   refuses only a wrong credential, asks only whether a credential is there, compares two things the caller sent, unpacks a
   token without verifying it or asks a helper whose answer nobody can read. Middleware, filters, decorators, dependencies
   and helpers of the project are judged by their code, not by their name. A package is trusted for the name of its check
-  only when it is about sign-in or signatures. The tests hold more than 430 small unsafe apps and none of them reads as
+  only when it is about sign-in or signatures. The tests hold more than 500 small unsafe apps and none of them reads as
   protected.
 - Harder still to fool after an attack of our own with 138 small unsafe apps, 34 of which got through. None does now.
   A role or id the caller sends, a `req.user` that the app fills with a guess, an answer that is there for everybody
@@ -21,6 +21,11 @@
 - A second attack by somebody who had not seen the rules: 185 small unsafe apps, 17 got through. None does now. An empty
   place counts only when it is compared with the value it really holds, a list or a query result is not a person because it
   is there, Spring's anonymous caller is nobody, and a key out of the token itself is no key.
+- A third attack by somebody who had not seen the rules: 174 small unsafe apps, 20 got through (55 in 0.2.13). The three
+  that still do are on the page of what can fool it. A token whose verification failed is no person any more, in every
+  language: a Go `token, _ := jwt.Parse(...)` with `if token == nil`, an error only logged, a token unpacked without its
+  signature and a user looked up with what stood in it. Work in front of the check, a `get_permissions` that returns `[]`
+  and a user named by the address no longer count either. 72 more small unsafe apps are tests.
 - Useful again on ordinary projects: on 21 open source projects 2,567 routes read as protected, 1,528 in 0.2.13. Checks
   written in the handler itself (`if (!req.user)`), Flask's `"user_id" not in session`, gin sessions, Redmine's filters and
   middleware groups of Laravel apps are followed. Where it got less, docs/COVERAGE.md says why, project by project.

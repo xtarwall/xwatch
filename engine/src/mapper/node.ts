@@ -265,10 +265,10 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source, gap 
       }
       const wrappers = mid.map((a) => src.code.slice(a.start, a.end)).join("\n");
       // `post("/x", (req, res) => { ... }, requireAuth)`: the work stands before the check, so neither is taken for the handler
-      const inline = mid.findIndex((a) => /=>|\bfunction\b/.test(s.slice(a.start, a.end)) || js.answers(f.path, s.slice(a.start, a.end))); // a check after it comes after its work
+      const inline = mid.findIndex((a) => /=>|\bfunction\b/.test(s.slice(a.start, a.end)) || js.answers(f.path, s.slice(a.start, a.end)) || js.works(f.path, s.slice(a.start, a.end))); // a check after it comes after its work
       const late = mid.length > 0 && js.trusted(f.path, src.code.slice(last.start, last.end), s.slice(last.start, last.end)) !== "";
       if (late) { bodyKnown = false; code = ""; masked = ""; }
-      pending.push({ ownerKey, pos: callIdx, route: { file: f.path, line, method: method as Method, path: pathLit, code, masked, wrappers, trusted: late ? "" : (inline < 0 ? mid : mid.slice(0, inline)).map((a) => js.trusted(f.path, src.code.slice(a.start, a.end), s.slice(a.start, a.end))).filter(Boolean).join("\n"), imports: importSpecs, bodyKnown, ...(sinkCode !== undefined ? { sinkCode, sinkMasked, sinkFile } : {}) } });
+      pending.push({ ownerKey, pos: callIdx, route: { file: f.path, line, method: method as Method, path: pathLit, code, masked, wrappers, trusted: late ? "" : (inline < 0 ? mid : mid.slice(0, inline + (s[mid[inline]!.start + /^\s*/.exec(s.slice(mid[inline]!.start, mid[inline]!.end))![0].length] === "[" ? 1 : 0))).map((a) => js.trusted(f.path, src.code.slice(a.start, a.end), s.slice(a.start, a.end))).filter(Boolean).join("\n"), imports: importSpecs, bodyKnown, ...(sinkCode !== undefined ? { sinkCode, sinkMasked, sinkFile } : {}) } });
     };
     const pathOf = (a: { start: number; end: number } | undefined): string[] | null => {
       if (!a) return null;

@@ -18,7 +18,7 @@
  * worked out once per handler and once per distinct middleware set.
  */
 import { reached } from "../../limits.ts";
-import { holds } from "../../flow.ts";
+import { holds, losesError } from "../../flow.ts";
 import type { RepoFile } from "../../files.ts";
 import type { CoverageEntry, CoverageReason, FoundRoute } from "../../types.ts";
 import type { AppFacts, Method } from "../../summary-v1.ts";
@@ -381,6 +381,27 @@ export function mapGo(files: RepoFile[]): GoMapResult {
   const MAYBE_GATE = /\b(if|switch|select|panic)\b|\bRedirect\s*\(|\bNotFound\s*\(|\bError\s*\(|\bWriteHeader\s*\(|\bAbort\w*\s*\(|\bStatus\w*\s*\(|\b40[13]\b|\w*(auth|Auth|token|Token|session|Session|jwt|JWT|user|User|role|Role|admin|Admin|key|Key|claims|Claims)\w*|\.Header\b|\.Cookie\s*\(|\.BasicAuth\s*\(/;
   /** Does this middleware let nobody unknown on? Read as a small tree of statements (flow.ts), with the functions of the
    *  repo it asks: `if !a.known(r) { ... return }` counts by what `known` reads, `g.checkOr(c)` in gin when it aborts. */
+  /** helpers of the repo, by name, that hand back what a verifying call gave them and lose its error (`t, _ := jwt.Parse(...);
+   *  return t`): what they answer proves nobody, wherever they are called from. */
+  const MAY_LOSE = /\bjwt\w*\.|\b\w*(?:[vV]erif|[pP]arse|[vV]alidat|[cC]heck|[tT]oken|[cC]laims|[uU]ser|[sS]ession|[aA]uth|[iI]dentity)\w*\s*\(/;
+  const losesMemo = new Map<string, boolean>();
+  const loses = (name: string, depth = 0): boolean => {
+    const hit = losesMemo.get(name);
+    if (hit !== undefined) return hit;
+    losesMemo.set(name, false);
+    const ds = (byName.get(name) ?? []).filter((d) => d.result.trim());
+    const out = ds.some((d) => {
+      const { code, masked } = text(d.gf, { start: d.params.start, end: d.body.end });
+      return MAY_LOSE.test(masked.slice(d.body.start - d.params.start)) && losesError(code, masked, losers(masked, depth + 1));
+    });
+    losesMemo.set(name, out);
+    return out;
+  };
+  const losers = (masked: string, depth = 0): Set<string> => {
+    const out = new Set<string>();
+    if (depth < 4) for (const n of new Set([...masked.slice(0, BODY_CAP).matchAll(/([A-Za-z_]\w*)\s*\(/g)].map((x) => x[1]!))) if (byName.has(n) && loses(n, depth)) out.add(n);
+    return out;
+  };
   const gateMemo = new Map<string, boolean>();
   const gateHolds = (fn: FuncDecl, depth = 0): boolean => {
     const hit = gateMemo.get(fn.key);
@@ -402,6 +423,7 @@ export function mapGo(files: RepoFile[]): GoMapResult {
       else if (gin && gateHolds(d, depth + 1)) enforce.add(name);
       else if (d.result.trim() && (/\bHeader\b|\bGetHeader\s*\(|\bCookies?\s*\(|\bBasicAuth\s*\(/.test(b) || SAYS_401.test(b))) { if (/^\s*\{\s*return\s+(?:true|nil)\s*\}?\s*$/.test(b)) distrust.add(name); else read.add(name); }
     }
+    for (const n of losers(masked.slice(fn.body.start - fn.params.start))) { distrust.add(n); read.delete(n); }
     const out = holds(code, masked, "go", gin ? "filter" : "gate", { enforce, read, distrust, refuses, ...(gin ? { refuse: /\bAbort\w*\s*\(/ } : {}) });
     gateMemo.set(fn.key, out);
     return out;
@@ -1154,7 +1176,7 @@ export function mapGo(files: RepoFile[]): GoMapResult {
         const full = joinPath(p.prefix, path);
         const segments = full.split("/").filter((x) => x !== "" && x !== "{$}").map((x) => (x === "+" ? "*" : x));
         const shape = shapeOf(segments);
-        const facts = goHandlerFacts({ method: meth as Method, shape, segments, code: h.code, masked: h.masked, wrapMasked: "", wrapCode: "", wrapClear: "", weakMasked: "", imports: h.imports, bodyKnown: h.bodyKnown, bodyRef: (h as Resolved).ref ?? h }, sig, wrap);
+        const facts = goHandlerFacts({ method: meth as Method, shape, segments, code: h.code, masked: h.masked, wrapMasked: "", wrapCode: "", wrapClear: "", weakMasked: "", imports: h.imports, bodyKnown: h.bodyKnown, bodyRef: (h as Resolved).ref ?? h, losers }, sig, wrap);
         found.push({ file, line, method: meth as Method, segments, code: h.code, masked: h.masked, wrappers: "", imports: h.imports, bodyKnown: h.bodyKnown, facts, lang: "go", ...(h.file && h.file !== file ? { sinkFile: h.file } : {}), ...(anyMethod ? { anyMethod } : {}) });
       }
     }
@@ -1165,7 +1187,7 @@ export function mapGo(files: RepoFile[]): GoMapResult {
     if (!(METHODS as readonly string[]).includes(g.method)) { cover(g.gf.path, line, "unsupported_method", g.method); continue; }
     const segments = g.path.split("/").filter((x) => x !== "");
     const shape = shapeOf(segments);
-    const facts = goHandlerFacts({ method: g.method as Method, shape, segments, code: g.h.code, masked: g.h.masked, wrapMasked: "", wrapCode: "", wrapClear: "", weakMasked: "", imports: g.h.imports, bodyKnown: g.h.bodyKnown, bodyRef: g.h }, sig, gwWrap);
+    const facts = goHandlerFacts({ method: g.method as Method, shape, segments, code: g.h.code, masked: g.h.masked, wrapMasked: "", wrapCode: "", wrapClear: "", weakMasked: "", imports: g.h.imports, bodyKnown: g.h.bodyKnown, bodyRef: g.h, losers }, sig, gwWrap);
     found.push({ file: g.gf.path, line, method: g.method as Method, segments, code: g.h.code, masked: g.h.masked, wrappers: "", imports: g.h.imports, bodyKnown: g.h.bodyKnown, facts, lang: "go", ...(g.h.file && g.h.file !== g.gf.path ? { sinkFile: g.h.file } : {}) });
   }
   return { detected, found, uncovered, app, depTags: goDepTags(mods) };

@@ -11106,10 +11106,10 @@ async function changedFiles(repo, baseRef) {
   const untracked = splitZ(await git(top, ["ls-files", "-z", "--others", "--exclude-standard"]));
   const all = [.../* @__PURE__ */ new Set([...tracked, ...untracked])].sort();
   const paths = [];
-  let dropped = 0, truncated = false;
+  let dropped2 = 0, truncated = false;
   for (const p of all) {
     if (p.length > MAX_PATH_LEN || /[\u0000-\u001f\u007f]/.test(p)) {
-      dropped++;
+      dropped2++;
       continue;
     }
     const abs = join4(top, p);
@@ -11120,7 +11120,7 @@ async function changedFiles(repo, baseRef) {
     } catch {
     }
     if (!within(repo.root, real)) {
-      dropped++;
+      dropped2++;
       continue;
     }
     if (paths.length >= MAX_CHANGED) {
@@ -11129,7 +11129,7 @@ async function changedFiles(repo, baseRef) {
     }
     paths.push(p);
   }
-  return { paths, dropped, truncated, against };
+  return { paths, dropped: dropped2, truncated, against };
 }
 var RepoRefusal, MAX_CHANGED, MAX_PATH_LEN, EMPTY_TREE, SAFE_GIT, TRUST_ENV, versionOk, RISKY_CONFIG, REF_RE;
 var init_repo = __esm({
@@ -12300,6 +12300,10 @@ var init_known = __esm({
       boxes = /* @__PURE__ */ new Map();
       from = /* @__PURE__ */ new Map();
       put = [];
+      /** Go: what a call handed back next to an error nobody has asked about yet, and the error (or `ok`) that says so. Both hold
+       *  the number of that call. Such a value proves nobody: jwt.Parse hands a token back for a forged one as well. */
+      unsure = /* @__PURE__ */ new Map();
+      errOf = /* @__PURE__ */ new Map();
       /** Spring: the caller was found to be there; he was found not to be the anonymous one. */
       there = false;
       named = false;
@@ -12314,6 +12318,8 @@ var init_known = __esm({
         k2.boxes = new Map(this.boxes);
         k2.from = new Map(this.from);
         k2.put = [...this.put];
+        k2.unsure = new Map(this.unsure);
+        k2.errOf = new Map(this.errOf);
         k2.there = this.there;
         k2.named = this.named;
         return k2;
@@ -12328,6 +12334,15 @@ var init_known = __esm({
         this.many.delete(n);
         this.boxes.delete(n);
         this.from.delete(n);
+        this.unsure.delete(n);
+        this.errOf.delete(n);
+      }
+      /** these calls did not fail: what they handed back counts from here on. */
+      passed(calls2) {
+        for (const [n, c] of [...this.unsure]) if (calls2.includes(c)) {
+          this.unsure.delete(n);
+          this.ids.add(n);
+        }
       }
       blank(n) {
         const f2 = this.from.get(n);
@@ -12344,7 +12359,9 @@ var init_known = __esm({
         k2.sent = /* @__PURE__ */ new Set([...a.sent, ...b.sent]);
         k2.many = new Map([...a.many, ...b.many]);
         k2.boxes = new Map([...a.boxes, ...b.boxes]);
-        for (const n of k2.sent) k2.ids.delete(n);
+        k2.unsure = new Map([...a.unsure, ...b.unsure]);
+        k2.errOf = new Map([...a.errOf].filter(([n, c]) => b.errOf.get(n) === c));
+        for (const n of [...k2.sent, ...k2.unsure.keys()]) k2.ids.delete(n);
         for (const n of [...k2.many.keys(), ...k2.boxes.keys()]) {
           k2.ids.delete(n);
           k2.negs.delete(n);
@@ -12796,6 +12813,7 @@ function proof(code, masked, language, mode = "handler", o = {}) {
     }
     if (mode === "gate" || mode === "filter" && lang === "go") nodes = innermost(nodes, masked);
     const w = new Walk(masked, code, lang, mode, o);
+    if (lang === "php" && mode === "handler") w.given();
     const r = w.run(nodes, false);
     const ends = r.ok || r.out || w.refused;
     if (!w.bad && w.saw && (mode === "gate" ? w.passed : ends)) res = w.proof.join("\n");
@@ -12807,6 +12825,23 @@ function proof(code, masked, language, mode = "handler", o = {}) {
     memo.set(key, res);
   }
   return res;
+}
+function writesSomething(code, masked, language) {
+  const m = masked.slice(0, MAX_TEXT), short = shortRuns(m, false);
+  return short === null || masked.length > MAX_TEXT || new Walk(short, shortRuns(code.slice(0, m.length), true), language === "kotlin" ? "jvm" : language, "handler", {}).works();
+}
+function losesError(code, masked, distrust) {
+  if (masked.length > MAX_TEXT || code.length !== masked.length) return true;
+  const short = shortRuns(masked, false), pair2 = short === null ? null : brackets(short), unread = /\bjwt\w*\.|[vV]erif/.test(masked);
+  if (short === null || !pair2) return unread;
+  try {
+    const w = new Walk(short, shortRuns(code, true), "go", "handler", { distrust });
+    w.run(entry(short, new BraceReader(short, "go", pair2, false), "go", pair2), false);
+    return w.leaks;
+  } catch (e) {
+    if (!(e instanceof Bail) && !(e instanceof RangeError)) throw e;
+    return unread;
+  }
 }
 function fills(code, masked, language, o = {}) {
   if (masked.length > MAX_TEXT || code.length !== masked.length) return null;
@@ -12843,7 +12878,7 @@ function innermost(nodes, m) {
   }
   return nodes;
 }
-var MAX_TEXT, MAX_DEPTH2, MAX_NODES, NEVER, WORDS, WRITES, NOT_A_WRITE, MAKES, DIGEST, CALLEE, PREPARES, LOOKS, LEADS, TAILS, wordsOf, RAW_SQL, DB_NAME, NOT_DB, SENDS, REDIRECT, ERR_NAME, WHO_NAME, REFUSAL_PART, NULLISH, GIVES_NULL, GIVES_UNDEFINED, YES_OR_NO, COUNTED, SENT, WRITTEN_OUT, EQUAL_FN, UNPACKS, PY_ASYNC, YES_FN, NO_FN, RAW_OP, CALLER_WROTE, ROLE_WORD, HAS_PERSON, PERSON, ALWAYS_THERE, PERSON_PLACE, CHECKS_ITSELF, SENT_NAMES, SECRET_NAME2, PERSON_NAME, LISTS, ONE_ROW, MANY, FROM_MANY, NONE_OF_MANY, Bail, BraceReader, NOTHING, Walk, STRONG, ASYNC_READ, SYNC_ENFORCE, MAX_RUN, memo, doubted, KIND_WORDS, leavesEarly;
+var MAX_TEXT, MAX_DEPTH2, MAX_NODES, NEVER, WORDS, WRITES, NOT_A_WRITE, MAKES, DIGEST, CALLEE, PREPARES, LOOKS, LEADS, TAILS, wordsOf, RAW_SQL, DB_NAME, NOT_DB, SENDS, REDIRECT, ERR_NAME, WHO_NAME, REFUSAL_PART, NULLISH, GIVES_NULL, GIVES_UNDEFINED, YES_OR_NO, COUNTED, SENT, WRITTEN_OUT, EQUAL_FN, OK_NAME, COMMA_OK, VERIFYING, OPENS, BY_DOT, UNBASE, UNPACKS, PY_ASYNC, YES_FN, NO_FN, RAW_OP, CALLER_WROTE, ROLE_WORD, HAS_PERSON, PERSON, ALWAYS_THERE, PERSON_PLACE, CHECKS_ITSELF, SENT_NAMES, SECRET_NAME2, PERSON_NAME, LISTS, ONE_ROW, MANY, FROM_MANY, NONE_OF_MANY, Bail, BraceReader, NOTHING, Walk, STRONG, ASYNC_READ, SYNC_ENFORCE, MAX_RUN, memo, doubted, KIND_WORDS, leavesEarly;
 var init_flow = __esm({
   "engine/src/mapper/flow.ts"() {
     init_answer();
@@ -12874,7 +12909,7 @@ var init_flow = __esm({
       },
       php: {
         enforce: /\bdenyAccessUnlessGranted\s*\(|\bGate::authorize\s*\(|->authorize\s*\(|\bWebhook::constructEvent\s*\(|->authenticate\s*\(/,
-        read: /\bAuth::(?:check|user|id|guard|attempt)\s*\(|\bauth\s*\([^()]*\)\s*->\s*(?:check|user|id)\s*\(|->user\s*\(\s*\)|->getUser\s*\(\s*\)|\bGate::(?:allows|check)\s*\(|->(?:can|isGranted|hasRole|isAdmin|hasValid\w*Signature\w*|hasValidSignature)\s*\(|\bhash_equals\s*\(|\bhash_hmac\s*\(|\bverify\w*(?:Signature|Token|Webhook|Key|Hash|Header)\w*\s*\(|\bpassword_verify\s*\(|->(?:tokenCan|check|validate\w*Token)\s*\(/,
+        read: /\bAuth::(?:check|user|id|guard|attempt)\s*\(|\bauth\s*\([^()]*\)\s*->\s*(?:check|user|id)\s*\(|(?<!\$(?!(?:this|request|req|r)\b|\w{0,40}(?:[sS]ecurity|[aA]uth|[tT]oken|[gG]uard|[sS]torage))\w{1,60})->(?:user|getUser)\s*\(\s*\)|\bGate::(?:allows|check)\s*\(|->(?:can|isGranted|hasRole|isAdmin|hasValid\w*Signature\w*|hasValidSignature)\s*\(|\bhash_equals\s*\(|\bhash_hmac\s*\(|\bverify\w*(?:Signature|Token|Webhook|Key|Hash|Header)\w*\s*\(|\bpassword_verify\s*\(|->(?:tokenCan|check|validate\w*Token)\s*\(/,
         self: /^(?:\$\w+(?:->\w+)*->(?:is_admin|role)\b|\$user\b|\$_SESSION\b)/,
         guest: /\bAuth::guest\s*\(|\bauth\s*\([^()]*\)\s*->\s*guest\s*\(|\bGate::denies\s*\(|->cannot\s*\(/,
         raw: /->(?:get|query|input)\s*\(\s*['"]\w*(?:key|token|secret|signature)\w*['"]|->header\s*\(|->headers\b|->bearerToken\s*\(|->cookie\s*\(|\$_SERVER\b|->get(?:Password)\s*\(|->input\s*\(\s*['"](?:\w*token|api_?key)/i,
@@ -12944,6 +12979,12 @@ var init_flow = __esm({
     SENT = /\b(?:req|request|ctx|c|context)\b[\w.?>()-]{0,200}\b(?:body|query|params?|form|args|values|json|input|post|get|nexturl|url|data|files|getparameter|postform|formvalue|querystring|routevalues)\b|\$_(?:GET|POST|REQUEST)\b|->(?:input|query|post|json|all)\s*\(|\bparams\s*\[|\bsearchParams\b|\.(?:FormValue|PostFormValue|PathValue)\s*\(|\.URL\.Query\s*\(|\bgetParameter\s*\(/i;
     WRITTEN_OUT = /^(?:["'`\d:-]|(?:[\w$]+(?:\.|::))*[A-Z][A-Z0-9_]*$|\w*[rR]oles?\w*(?:\.|::)\w+$|(?:\w+\.)?Role[A-Z]\w*$)/;
     EQUAL_FN = /equal|compare|same|match/i;
+    OK_NAME = /^(?:ok|found|exists?|valid|is[A-Z]\w*|has[A-Z]\w*|\w+O[kK])$/;
+    COMMA_OK = /(?:\.\s*\([^()]*\)|\])\s*$|\b(?:c|ctx)\.Get\s*\([^()]*\)\s*$/;
+    VERIFYING = /\bjwt\w*\.|(?:[pP]arse|[vV]erif|[vV]alidat|[aA]uthenticat|[dD]ecode|[cC]heck|[rR]ead)\w*(?:Token|JWT|Jwt|Claims|Session|Credential|Auth|Signature|Cookie)?\w*\s*\(|\bFromContext\s*\(/;
+    OPENS = /\b(?:jwt_?decode|decode_?jwt|parse_?unverified|(?:get_)?unverified_\w+|loads_unsafe|ReadJwtToken|ReadJsonWebToken|parseClaimsJwt|parsePlaintextJwt|parseUnsecuredClaims)\s*\(|\b(?:SignedJWT|JWTParser)\.parse\s*\(|\bparser\s*\(\s*\)\s*->\s*parse\s*\(/i;
+    BY_DOT = /(?:split|Split|explode|partition)\s*\(?\s*["'](?:\\\\|\\)?\.["']/;
+    UNBASE = /base64|b64|atob|Base64/;
     UNPACKS = /^\s*(?:await\s+)?(?:[\w$]+(?:\([^()]*\))?\.)*(?:jwt_?decode|decode_?jwt|decode|decodeToken|atob|b64decode|b64_decode|base64\w*|parse_?unverified|get_?unverified\w*|unverified\w*|json_decode|parse|loads)\s*\(/i;
     PY_ASYNC = /^(?:get_current\w*|current_\w+|authenticate\w*|requires?_\w+|verify_(?:api_key|session|token|user)\w*|validate_session\w*|\w*(?:current_user|user_from|session_user|load_session)\w*)$/;
     YES_FN = /^(?!is_?(?:string|array|object|number|function|empty|blank|nil|null|defined|iterable|undefined|instance)\b)(?:is|has|check|verif|valid|known|allow|exist|match|contain|compare|auth|can|lookup|find|equal|ok|good|include|secure)/i;
@@ -13238,6 +13279,25 @@ var init_flow = __esm({
       text(s) {
         return this.m.slice(s.start, s.end);
       }
+      /** PHP: `destroy(User $user, Item $item)`: the framework loads that user by the address. Only `#[CurrentUser]` is the caller. */
+      given() {
+        const at = /\bfunction\b[^(){}]{0,200}\(/.exec(this.m);
+        if (at) for (const a of this.args(at.index + at[0].length, this.m.length)) {
+          const t = this.text(a), n = /(\$\w+)\s*(?:=[^=]*)?$/.exec(t)?.[1];
+          if (n && !/\bCurrentUser\b/.test(t)) this.k.from.set(n, "");
+        }
+      }
+      /** is anything written in this text? For a function that stands in front of the check. */
+      works() {
+        if (this.lang !== "ruby") return this.writes(this.m, this.c);
+        let at = 0;
+        return this.m.split("\n").some((x) => {
+          const c = this.c.slice(at, at + x.length);
+          at += x.length + 1;
+          const e = x.search(/\s(?:if|unless|rescue)\s/), n = e > 0 ? e : x.trimEnd().length;
+          return this.writes(x.slice(0, n), c.slice(0, n));
+        });
+      }
       /** is this expression the caller ("id"), the lack of one ("neg"), a credential nobody has looked at ("raw")? */
       kind(at) {
         let s = at.start;
@@ -13248,7 +13308,9 @@ var init_flow = __esm({
         if (!t) return null;
         const c = this.c.slice(s, e).trim();
         const root = /^[$@]?[A-Za-z_$][\w$]*/.exec(t)?.[0] ?? "";
+        if (this.open(t) !== void 0) return /^\w+\.Valid$/.test(t) ? "id" : null;
         if (this.w.guest?.test(t)) return "neg";
+        if (this.opened(t, c)) return null;
         const box = this.lang === "js" ? this.box(t) : null;
         if (box) return box.part === null ? null : PERSON.test(box.part) ? "id" : box.part === "error" && /getUser/.test(box.from) ? "neg" : null;
         const held = this.k.many.get(root);
@@ -13340,6 +13402,154 @@ ${this.k.from.get(root) ?? ""}`;
       halve(h) {
         if (h.includes("there")) this.k.there = true;
         if (h.includes("named")) this.k.named = true;
+      }
+      calls = 0;
+      lost = /* @__PURE__ */ new Set();
+      verifying = /* @__PURE__ */ new Set();
+      /** Go: this function hands on what a call gave it although the error was never asked, and does not say so. */
+      leaks = false;
+      /** the call behind the first name in this text whose error nobody has asked about. */
+      open(t) {
+        if (this.k.unsure.size) for (const x of t.matchAll(/(?<![\w.])[A-Za-z_]\w*/g)) {
+          const c = this.k.unsure.get(x[0]);
+          if (c !== void 0) return c;
+        }
+        return void 0;
+      }
+      /** [when true, when false]: the calls of which this condition says that they did not fail. */
+      vouch(at, depth = 0) {
+        const none = [[], []];
+        if (!this.k.unsure.size || depth > 8) return none;
+        let { start, end } = at;
+        while (start < end && /\s/.test(this.m[start])) start++;
+        while (end > start && /\s/.test(this.m[end - 1])) end--;
+        if (end - start > 2e3) return none;
+        for (const or of [true, false]) {
+          const p = this.split({ start, end }, or);
+          if (p.length < 2) continue;
+          const v = p.map((x) => this.vouch(x, depth + 1)), all = (k2) => v.flatMap((x) => x[k2]), common = (k2) => v[0][k2].filter((c2) => v.every((x) => x[k2].includes(c2)));
+          return or ? [common(0), all(1)] : [all(0), common(1)];
+        }
+        const t = this.m.slice(start, end);
+        if (/^!(?!=)/.test(t)) {
+          const v = this.vouch({ start: start + 1, end }, depth + 1);
+          return [v[1], v[0]];
+        }
+        if (t[0] === "(") {
+          let d = 0, k2 = 0;
+          for (; k2 < t.length; k2++) {
+            if (t[k2] === "(") d++;
+            else if (t[k2] === ")" && --d === 0) break;
+          }
+          if (k2 === t.length - 1) return this.vouch({ start: start + 1, end: end - 1 }, depth + 1);
+        }
+        const e = /^(\w+)\s*(==|!=)\s*nil$/.exec(t), c = this.k.errOf.get(e?.[1] ?? t);
+        if (e) return c === void 0 || OK_NAME.test(e[1]) ? none : e[2] === "==" ? [[c], []] : [[], [c]];
+        if (c !== void 0) return [[c], []];
+        const valid = /^(\w+)\.Valid$/.exec(t), token = valid ? this.k.unsure.get(valid[1]) : void 0;
+        return token === void 0 ? none : [[token], []];
+      }
+      /** the parts of `a || b` or `a && b` in turn: each one is asked only after the ones before it did not decide. */
+      inTurn(parts, or, ask) {
+        if (!this.k.unsure.size) return parts.map(ask);
+        const save = this.k;
+        const out = parts.map((x) => {
+          const r = ask(x), v = this.vouch(x)[or ? 1 : 0];
+          if (v.length) {
+            this.k = this.k.copy();
+            this.k.passed(v);
+          }
+          return r;
+        });
+        this.k = save;
+        return out;
+      }
+      /** Go: notes the names a call hands back next to its error. true = they wait for the error and prove nobody until then. */
+      waits(list2, t, known) {
+        const by = CALLEE.exec(t.slice(0, 600))?.[2], from = this.open(t);
+        for (const n of list2) {
+          this.k.unsure.delete(n);
+          this.k.errOf.delete(n);
+        }
+        const wait = (c2, names) => {
+          for (const n of names) if (n !== "_" && n !== "nil") this.k.unsure.set(n, c2);
+        };
+        if (from !== void 0 && !/^\s*\w+\.Valid\s*$/.test(t)) {
+          wait(from, list2.filter((n) => !ERR_NAME.test(n) && !OK_NAME.test(n)));
+          return true;
+        }
+        if (by && this.o.distrust?.has(by)) {
+          const c2 = ++this.calls;
+          this.lost.add(c2);
+          this.verifying.add(c2);
+          wait(c2, list2);
+          return true;
+        }
+        const last = list2[list2.length - 1], claims = /\bParseWithClaims\s*\(/.exec(t);
+        const fails = list2.length > 1 && (last === "_" || ERR_NAME.test(last) || OK_NAME.test(last)) && !COMMA_OK.test(t);
+        if (!claims && (!known || !fails)) return false;
+        const c = ++this.calls;
+        if (claims || VERIFYING.test(t)) this.verifying.add(c);
+        if (claims) {
+          const a = this.args(claims.index + claims[0].length, t.length, t)[1], n = a && /^\s*&?(\w+)\s*$/.exec(t.slice(a.start, a.end))?.[1];
+          if (n) {
+            this.k.forget(n);
+            this.k.from.set(n, "");
+            this.k.unsure.set(n, c);
+          }
+        }
+        if (!fails) return false;
+        wait(c, list2.slice(0, -1));
+        if (last === "_") this.lost.add(c);
+        else {
+          this.k.errOf.set(last, c);
+          if (OK_NAME.test(last)) this.k.ids.add(last);
+          else this.k.negs.add(last);
+        }
+        return true;
+      }
+      /** Go: `return token`, `return token, nil` after the error was dropped. */
+      handsOn(body) {
+        const t = this.text(body);
+        if (!t.trim()) {
+          if ([...this.k.unsure.values()].some((c2) => this.lost.has(c2) && this.verifying.has(c2))) this.leaks = true;
+          return;
+        }
+        const all = this.values(body), last = this.text(all[all.length - 1]).trim();
+        const c = this.open(t);
+        if (c === void 0 || !this.verifying.has(c) || /\.Valid\b/.test(t) || [...this.k.errOf].some(([n, x]) => x === c && new RegExp(`(?<![\\w.])${n}(?!\\w)`).test(t))) return;
+        if (all.length < 2 || /^(?:nil|true)$/.test(last)) this.leaks = true;
+      }
+      /** the values of a `return`, split at its top-level commas. */
+      values(s) {
+        const out = [];
+        let d = 0, from = s.start;
+        for (let k2 = s.start; k2 < s.end; k2++) {
+          const c = this.m[k2];
+          if (c === "(" || c === "[" || c === "{") d++;
+          else if (c === ")" || c === "]" || c === "}") d--;
+          else if (c === "," && d === 0) {
+            out.push({ start: from, end: k2 });
+            from = k2 + 1;
+          }
+        }
+        out.push({ start: from, end: s.end });
+        return out;
+      }
+      /** a token that was unpacked and never verified: what stands in it is what the caller wrote. */
+      opened(t, c) {
+        if (this.lang === "go" || t.length > 4e3) return false;
+        if (this.lang !== "ruby" && OPENS.test(t) || this.lang === "ruby" && /\bjwt_?decode\s*\(|\bunverified/i.test(t) && !/\bJWT\.decode/.test(t)) return true;
+        if (this.lang === "python" && /\bjwt\.decode\s*\(/.test(t)) return !this.decodes(c);
+        const at = /\b(?:jwt|JWT)\.decode\s*\(/.exec(t);
+        if (at) {
+          const a = this.args(at.index + at[0].length, t.length, t).map((x) => c.slice(x.start, x.end).trim()).filter(Boolean);
+          if (this.lang === "js") return !/^\s*(?:await\s+)?(?:[\w$]+\.)*(?:verify|jwtVerify)\s*\(/.test(t) && (a.length < 2 || a[1][0] === "{");
+          if (this.lang === "ruby") return a.length < 2 || a[1] === "nil" || a[2] === "false" || a.some((x) => /\bverify\w*:\s*false\b/.test(x) && /^verify:/.test(x));
+          if (this.lang === "jvm") return true;
+        }
+        if (!UNBASE.test(c)) return false;
+        return BY_DOT.test(c) || [...t.matchAll(/(?<![.\w$>])[$@]?[A-Za-z_$][\w$]*/g)].slice(0, 20).some((x) => BY_DOT.test(this.k.from.get(x[0]) ?? ""));
       }
       /** the caller says so himself (`req.body.role`), a role that hangs on nobody, or a place this repo fills with a guess. */
       claimed(t, c) {
@@ -13462,7 +13672,9 @@ ${this.k.from.get(root) ?? ""}`;
         const or = this.split({ start, end }, true), parts = or.length > 1 ? or : this.split({ start, end }, false);
         if (parts.length > 1) {
           if (or.length > 1 !== when) {
-            for (const x of parts) if (this.says(x).some(Boolean)) this.prove(x, when, depth + 1);
+            this.inTurn(parts, or.length > 1, (x) => {
+              if (this.says(x).some(Boolean)) this.prove(x, when, depth + 1);
+            });
             return;
           }
           const weak = parts.find((x) => !STRONG.test(this.sources(x))) ?? parts[0];
@@ -13519,12 +13731,12 @@ ${this.k.from.get(root) ?? ""}`;
         if (start >= end || end - start > 4e3) return NOTHING;
         const or = this.split(s, true);
         if (or.length > 1) {
-          const v = or.map((x) => this.says(x, depth + 1));
+          const v = this.inTurn(or, true, (x) => this.says(x, depth + 1));
           return [v.every((x) => x[0]), v.some((x) => x[1])];
         }
         const and = this.split(s, false);
         if (and.length > 1) {
-          const v = and.map((x) => this.says(x, depth + 1));
+          const v = this.inTurn(and, false, (x) => this.says(x, depth + 1));
           return [v.some((x) => x[0]), v.every((x) => x[1])];
         }
         const t = this.m.slice(start, end);
@@ -13646,6 +13858,8 @@ ${this.k.from.get(root) ?? ""}`;
             this.k.ids.delete(x[0]);
             this.k.raws.delete(x[0]);
             this.k.negs.delete(x[0]);
+            this.k.unsure.delete(x[0]);
+            this.k.errOf.delete(x[0]);
             this.k.from.set(x[0], "");
           }
           return;
@@ -13684,6 +13898,10 @@ ${this.k.from.get(root) ?? ""}`;
           this.k.from.set(n, c.slice(0, 1e3));
         }
         if (!DIGEST.test(t) && (SENT.test(c) || [...t.matchAll(/(?<![.\w$>])[$@]?[A-Za-z_$][\w$]*/g)].some((x) => this.k.sent.has(x[0]) && !list2.includes(x[0])))) for (const n of list2) this.k.sent.add(n);
+        if (this.opened(t, c)) {
+          for (const n of list2) this.k.sent.add(n);
+          return;
+        }
         if (this.lang === "js" && /^(?!.*(?:\|\||\?\?))/s.test(t)) {
           const b = this.box(t.trim().replace(/^await\s+/, ""));
           if (b && b.part === null) {
@@ -13715,6 +13933,10 @@ ${this.k.from.get(root) ?? ""}`;
           if (this.isSent(t, c)) for (const n of list2) this.k.sent.add(n);
           return;
         }
+        if (this.lang === "go" && list2.length && (this.open(t) !== void 0 || this.o.distrust?.has(by?.[2] ?? ""))) {
+          this.waits(list2, t, false);
+          return;
+        }
         const v = this.says(rhs);
         const root = this.kind(rhs);
         let kind = root === "id" || root === "raw" ? root : null;
@@ -13737,6 +13959,7 @@ ${this.k.from.get(root) ?? ""}`;
           }
           if (uses) kind = looked ? "id" : "raw";
         }
+        if (this.lang === "go" && list2.length && this.waits(list2, t, kind === "id")) return;
         if (!kind) return;
         if (kind === "id" && !(this.lang === "js" && (/^\s*(?:const|let|var)?\s*(?:\[\s*\[|\{\s*rows\s*:\s*\[)/.test(lhs) || /^\s*(?:const|let|var)?\s*\[/.test(lhs) && !/\.(?:query|execute)\s*\(/.test(flat(t)))) && !(this.lang === "jvm" && !/\b(?:Optional|List|Collection|Set|Stream|var)\b/.test(lhs)) && MANY[this.lang]?.test(flat(t))) {
           for (const n of list2) if (n !== "rowCount" && n !== "count") this.k.many.set(n, this.lang === "js" && !pattern && /\.(?:query|execute)\s*\(/.test(flat(t)) ? "result" : "list");
@@ -13838,6 +14061,8 @@ ${this.k.from.get(root) ?? ""}`;
             const said = this.said;
             const h = this.lang === "jvm" ? this.halves(n.cond) : null;
             if (h) this.halve(h[0]);
+            const calls2 = this.vouch(n.cond);
+            if (calls2[0].length) this.k.passed(calls2[0]);
             const in1 = h !== null && this.k.there && this.k.named;
             if (in1 && !ok2) {
               this.saw = true;
@@ -13849,6 +14074,7 @@ ${this.k.from.get(root) ?? ""}`;
             const afterA = this.k;
             this.k = save2;
             if (h) this.halve(h[1]);
+            if (calls2[1].length) this.k.passed(calls2[1]);
             const in2 = h !== null && this.k.there && this.k.named;
             if (in2 && !ok2) {
               this.saw = true;
@@ -14022,6 +14248,8 @@ ${this.k.from.get(root) ?? ""}`;
           this.learn(lhs, rhs);
           return { ok: ok2, out: false };
         }
+        if (this.lang === "go" && !ret && /\bParseWithClaims\s*\(/.test(t)) this.waits([], t, false);
+        if (ret && this.lang === "go") this.handsOn(body);
         if (ret) {
           ok2 = this.leaf(body, ok2, true, n.fns.length > 0 ? t.slice(ret[0].length) : void 0);
           return { ok: true, out: true };
@@ -14921,6 +15149,18 @@ var init_jsguard = __esm({
         const home = this.home(file, r[1] ?? r[2]), d = home ? this.def(home, r[2]) : null;
         return !!d?.fn && !/\bnext\b/.test(d.masked);
       }
+      /** a middleware of this repo that writes or deletes, also in a list or a wrapper (`[removeItem, requireAuth]`): a check
+       *  behind it comes after the work. */
+      works(file, masked, depth = 0) {
+        const m = masked.trim(), at = masked.indexOf(m);
+        if (!m || depth > 3) return false;
+        if (m[0] === "[") return (splitArgs(masked, at) ?? []).slice(0, 32).some((a) => this.works(file, masked.slice(a.start, a.end), depth + 1));
+        const r = /^(?:([A-Za-z_$][\w$]*)\.)?([A-Za-z_$][\w$]*)\s*(\(|$)/.exec(m);
+        if (!r) return false;
+        if (r[3] === "(" && matchClose(m, r[0].length - 1) === m.length && (splitArgs(m, r[0].length - 1) ?? []).slice(0, 8).some((a) => this.works(file, m.slice(a.start, a.end), depth + 1))) return true;
+        const home = this.home(file, r[1] ?? r[2]), d = home ? this.def(home, r[2]) : null;
+        return !!d?.fn && writesSomething(d.code, d.masked, "js");
+      }
       /** is the first argument of `.use(x, check)` a middleware for certain, and no path (`PREFIX`, `/^.api/`, `[A, B]`)? */
       isMiddleware(file, code, masked) {
         return /=>|\bfunction\b/.test(masked) || PLAIN_MIDDLEWARE.test(masked.trim()) || this.trusted(file, code, masked) !== "";
@@ -14931,7 +15171,8 @@ var init_jsguard = __esm({
         if (!m || masked.length > 16384 || depth > 3) return "";
         if (m[0] === "[") {
           const args = splitArgs(masked, at);
-          return args && matchClose(masked, at) === at + m.length ? args.slice(0, 32).map((a) => this.trusted(file, code.slice(a.start, a.end), masked.slice(a.start, a.end), depth + 1)).filter(Boolean).join("\n") : "";
+          const late = args ? args.findIndex((a) => this.works(file, masked.slice(a.start, a.end))) : -1;
+          return args && matchClose(masked, at) === at + m.length ? args.slice(0, late < 0 ? 32 : Math.min(32, late)).map((a) => this.trusted(file, code.slice(a.start, a.end), masked.slice(a.start, a.end), depth + 1)).filter(Boolean).join("\n") : "";
         }
         if (m[0] === "{") {
           const h = /\b(?:preHandler|onRequest|preValidation)\s*:\s*/.exec(masked);
@@ -15209,14 +15450,14 @@ function findNode(files, cache, gap = false) {
         }
       }
       const wrappers = mid.map((a) => src.code.slice(a.start, a.end)).join("\n");
-      const inline = mid.findIndex((a) => /=>|\bfunction\b/.test(s.slice(a.start, a.end)) || js.answers(f2.path, s.slice(a.start, a.end)));
+      const inline = mid.findIndex((a) => /=>|\bfunction\b/.test(s.slice(a.start, a.end)) || js.answers(f2.path, s.slice(a.start, a.end)) || js.works(f2.path, s.slice(a.start, a.end)));
       const late = mid.length > 0 && js.trusted(f2.path, src.code.slice(last.start, last.end), s.slice(last.start, last.end)) !== "";
       if (late) {
         bodyKnown = false;
         code = "";
         masked = "";
       }
-      pending.push({ ownerKey, pos: callIdx, route: { file: f2.path, line, method, path: pathLit, code, masked, wrappers, trusted: late ? "" : (inline < 0 ? mid : mid.slice(0, inline)).map((a) => js.trusted(f2.path, src.code.slice(a.start, a.end), s.slice(a.start, a.end))).filter(Boolean).join("\n"), imports: importSpecs, bodyKnown, ...sinkCode !== void 0 ? { sinkCode, sinkMasked, sinkFile } : {} } });
+      pending.push({ ownerKey, pos: callIdx, route: { file: f2.path, line, method, path: pathLit, code, masked, wrappers, trusted: late ? "" : (inline < 0 ? mid : mid.slice(0, inline + (s[mid[inline].start + /^\s*/.exec(s.slice(mid[inline].start, mid[inline].end))[0].length] === "[" ? 1 : 0))).map((a) => js.trusted(f2.path, src.code.slice(a.start, a.end), s.slice(a.start, a.end))).filter(Boolean).join("\n"), imports: importSpecs, bodyKnown, ...sinkCode !== void 0 ? { sinkCode, sinkMasked, sinkFile } : {} } });
     };
     const pathOf = (a) => {
       if (!a) return null;
@@ -17031,11 +17272,13 @@ function sure(repo, lin, kids, wrap) {
     }
     if (d.name === "get_permissions") {
       const back = [...m.matchAll(/^[ \t]*(?:return\b|permission_classes[ \t]*=(?!=))[ \t]*([^\n]*)/gm)].map((x) => x[1]);
-      if (/\b(?:AllowAny|\w*ReadOnly)\b/.test(m) || !back.some((x) => /\bsuper\s*\(|\bIs(?:Authenticated|AdminUser|SuperUser)\b/.test(x)) && !/\bself\.permission_classes\b/.test(m)) drop(/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/g);
+      if (back.some((x) => /^(?:\[\s*\]|\(\s*\)|(?:list|tuple)\(\s*\)|None)?\s*$/.test(x)) || /\b(?:AllowAny|\w*ReadOnly)\b/.test(m) || !back.some((x) => /\bsuper\s*\(|\bIs(?:Authenticated|AdminUser|SuperUser)\b/.test(x)) && !/\bself\.permission_classes\b/.test(m)) drop(/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/g);
       continue;
     }
     const goesOn = new RegExp(`\\bsuper\\s*\\([^()]*\\)\\s*\\.\\s*${d.name}\\s*\\(`).test(m);
     if (!goesOn && !holds(c, m, "python", "filter")) drop(CHECKS2);
+    const up = m.search(/\bsuper\s*\(/);
+    if (goesOn && writesSomething(c.slice(0, up), m.slice(0, up), "python")) drop(CHECKS2);
     if (/\bis_authenticated\b|\bis_staff\b|\bis_superuser\b|\bis_admin\b/.test(m) && !holds(c, m, "python", "filter")) {
       const at = masked.indexOf(m);
       if (at >= 0) {
@@ -19666,7 +19909,7 @@ function bodyPart(h) {
     rate: RATE3.test(masked),
     idemp: IDEMP4.test(code)
   };
-  const proven = b.sig || b.admin || b.apikey || b.session ? proof(code, masked, "go") : null;
+  const proven = b.sig || b.admin || b.apikey || b.session ? proof(code, masked, "go", "handler", { distrust: h.losers?.(masked) ?? /* @__PURE__ */ new Set() }) : null;
   b.held = proven === null ? null : provenKind(proven, b.sig ? "signature" : b.admin ? "admin" : b.apikey ? "api_key" : "session");
   if (h.bodyRef) bodyMemo.set(h.bodyRef, b);
   return b;
@@ -20159,6 +20402,27 @@ function mapGo(files) {
   const INSISTS = /(?:^|\.)(?:[Rr]equire|[Mm]ust|[Ee]nsure|[Oo]nly)[A-Z]\w*$/;
   const PATH_SKIP = /\bURL\.Path\b|\bURL\.RawPath\b|\bHasPrefix\s*\(\s*(?!\w*(?:[hH]eader|[tT]oken|[aA]uth|[bB]earer|[vV]alue|[cC]ookie)\w*\s*,)|\bSkipper\b|\bRequestURI\b|\.Path\s*\(\s*\)|\bFullPath\s*\(|\.OriginalURL\s*\(|\bstrings\.Contains\s*\(\s*\w+\.URL/;
   const MAYBE_GATE = /\b(if|switch|select|panic)\b|\bRedirect\s*\(|\bNotFound\s*\(|\bError\s*\(|\bWriteHeader\s*\(|\bAbort\w*\s*\(|\bStatus\w*\s*\(|\b40[13]\b|\w*(auth|Auth|token|Token|session|Session|jwt|JWT|user|User|role|Role|admin|Admin|key|Key|claims|Claims)\w*|\.Header\b|\.Cookie\s*\(|\.BasicAuth\s*\(/;
+  const MAY_LOSE = /\bjwt\w*\.|\b\w*(?:[vV]erif|[pP]arse|[vV]alidat|[cC]heck|[tT]oken|[cC]laims|[uU]ser|[sS]ession|[aA]uth|[iI]dentity)\w*\s*\(/;
+  const losesMemo = /* @__PURE__ */ new Map();
+  const loses = (name, depth = 0) => {
+    const hit = losesMemo.get(name);
+    if (hit !== void 0) return hit;
+    losesMemo.set(name, false);
+    const ds = (byName.get(name) ?? []).filter((d) => d.result.trim());
+    const out = ds.some((d) => {
+      const { code, masked } = text6(d.gf, { start: d.params.start, end: d.body.end });
+      return MAY_LOSE.test(masked.slice(d.body.start - d.params.start)) && losesError(code, masked, losers(masked, depth + 1));
+    });
+    losesMemo.set(name, out);
+    return out;
+  };
+  const losers = (masked, depth = 0) => {
+    const out = /* @__PURE__ */ new Set();
+    if (depth < 4) {
+      for (const n of new Set([...masked.slice(0, BODY_CAP).matchAll(/([A-Za-z_]\w*)\s*\(/g)].map((x) => x[1]))) if (byName.has(n) && loses(n, depth)) out.add(n);
+    }
+    return out;
+  };
   const gateMemo = /* @__PURE__ */ new Map();
   const gateHolds = (fn, depth = 0) => {
     const hit = gateMemo.get(fn.key);
@@ -20185,6 +20449,10 @@ function mapGo(files) {
         if (/^\s*\{\s*return\s+(?:true|nil)\s*\}?\s*$/.test(b)) distrust.add(name);
         else read.add(name);
       }
+    }
+    for (const n of losers(masked.slice(fn.body.start - fn.params.start))) {
+      distrust.add(n);
+      read.delete(n);
     }
     const out = holds(code, masked, "go", gin ? "filter" : "gate", { enforce, read, distrust, refuses, ...gin ? { refuse: /\bAbort\w*\s*\(/ } : {} });
     gateMemo.set(fn.key, out);
@@ -21049,7 +21317,7 @@ function mapGo(files) {
         const full = joinPath3(p.prefix, path);
         const segments = full.split("/").filter((x) => x !== "" && x !== "{$}").map((x) => x === "+" ? "*" : x);
         const shape = shapeOf(segments);
-        const facts = goHandlerFacts({ method: meth, shape, segments, code: h.code, masked: h.masked, wrapMasked: "", wrapCode: "", wrapClear: "", weakMasked: "", imports: h.imports, bodyKnown: h.bodyKnown, bodyRef: h.ref ?? h }, sig, wrap);
+        const facts = goHandlerFacts({ method: meth, shape, segments, code: h.code, masked: h.masked, wrapMasked: "", wrapCode: "", wrapClear: "", weakMasked: "", imports: h.imports, bodyKnown: h.bodyKnown, bodyRef: h.ref ?? h, losers }, sig, wrap);
         found.push({ file, line, method: meth, segments, code: h.code, masked: h.masked, wrappers: "", imports: h.imports, bodyKnown: h.bodyKnown, facts, lang: "go", ...h.file && h.file !== file ? { sinkFile: h.file } : {}, ...anyMethod ? { anyMethod } : {} });
       }
     }
@@ -21063,7 +21331,7 @@ function mapGo(files) {
     }
     const segments = g.path.split("/").filter((x) => x !== "");
     const shape = shapeOf(segments);
-    const facts = goHandlerFacts({ method: g.method, shape, segments, code: g.h.code, masked: g.h.masked, wrapMasked: "", wrapCode: "", wrapClear: "", weakMasked: "", imports: g.h.imports, bodyKnown: g.h.bodyKnown, bodyRef: g.h }, sig, gwWrap);
+    const facts = goHandlerFacts({ method: g.method, shape, segments, code: g.h.code, masked: g.h.masked, wrapMasked: "", wrapCode: "", wrapClear: "", weakMasked: "", imports: g.h.imports, bodyKnown: g.h.bodyKnown, bodyRef: g.h, losers }, sig, gwWrap);
     found.push({ file: g.gf.path, line, method: g.method, segments, code: g.h.code, masked: g.h.masked, wrappers: "", imports: g.h.imports, bodyKnown: g.h.bodyKnown, facts, lang: "go", ...g.h.file && g.h.file !== g.gf.path ? { sinkFile: g.h.file } : {} });
   }
   return { detected, found, uncovered, app, depTags: goDepTags(mods) };
@@ -23843,11 +24111,17 @@ function chainFor(ctx, cls, action, root) {
         }
         continue;
       }
+      const own2 = c === lineage[lineage.length - 1] && depth === 0;
+      const before = h.startsWith("prepend_") && ap !== "no" ? [...active] : null;
+      if (before) active.clear();
       for (const n of names) {
         if (ap === "no") active.delete(n);
-        else active.set(n, { weak: ap === "maybe", inline: null });
+        else active.set(n, { own: own2, weak: ap === "maybe", inline: null });
       }
-      if (ap !== "no") for (const t of inlines) active.set(`#inline${dyn++}`, { weak: ap === "maybe", inline: t });
+      if (ap !== "no") for (const t of inlines) active.set(`#inline${dyn++}`, { own: own2, weak: ap === "maybe", inline: t });
+      if (before) {
+        for (const [n, a] of before) if (!active.has(n)) active.set(n, a);
+      }
     }
   };
   for (const c of lineage) {
@@ -23864,7 +24138,7 @@ function chainFor(ctx, cls, action, root) {
     return null;
   };
   const guards = [];
-  let extraCode = "", extraMasked = "";
+  let extraCode = "", extraMasked = "", worked = false;
   for (const [name, a] of active) {
     let kind;
     if (a.kind) kind = a.kind;
@@ -23880,7 +24154,12 @@ function chainFor(ctx, cls, action, root) {
         }
       } else kind = namedKind(name) ?? (CLEAR_CALLBACKS.test(name) ? "clear" : "maybe");
     }
-    if (kind !== "clear") guards.push({ kind, weak: a.weak || kind === "maybe" });
+    if (kind !== "clear") guards.push({ kind, weak: a.weak || worked || kind === "maybe" });
+    const first2 = !a.own || a.kind || STRENGTH[kind] >= STRENGTH.session ? null : a.inline ?? find2(name);
+    if (first2 && !worked) {
+      const t = "file" in first2 ? defText(first2) : first2;
+      worked = writesSomething(t.code, t.masked, "ruby");
+    }
   }
   if (unknown2 || weakInclude || authzMaybe) guards.push(MAYBE);
   return { guards, extraCode, extraMasked, rate, authz, find: find2 };
@@ -31545,12 +31824,41 @@ function strip(masked, rs) {
   for (const [s, e] of rs) for (let k2 = s; k2 < e && k2 < a.length; k2++) if (a[k2] !== "\n") a[k2] = " ";
   return a.join("");
 }
+function lostChecks(masked) {
+  const out = [];
+  for (const m of masked.matchAll(/\b(?:decode|verify\w{0,30}|validate\w{0,30})\s*(?:::\s*<[^<>]{0,100}>\s*)?\(/g)) {
+    let s = m.index, e = s + m[0].length, d = 1;
+    while (s > 0 && m.index - s < 200 && !/[;{}]/.test(masked[s - 1])) s--;
+    for (; e < masked.length && e < m.index + 2e3; e++) {
+      const c = masked[e];
+      if (c === "(" || c === "[") d++;
+      else if (c === ")" || c === "]") d--;
+      else if (d <= 0 && (c === ";" || c === "{" || c === "}")) break;
+    }
+    const lead = masked.slice(s, m.index).trim(), rest = masked.slice(m.index, e);
+    if (/^if\s+let\s+Ok\s*\(/.test(lead)) {
+      let b = e, k2 = 0;
+      for (; b < masked.length && b < e + 4e3; b++) {
+        if (masked[b] === "{") k2++;
+        else if (masked[b] === "}" && --k2 === 0) break;
+      }
+      if (!/\breturn\b|\bnext\b|\?\s*;/.test(masked.slice(e, b)) && !/^\}\s*else\b/.test(masked.slice(b, b + 20))) out.push([s, e]);
+    } else if (masked[e] === ";" && (/^let\s+_\s*=/.test(lead) || /\.\s*unwrap_or(?:_default|_else)?\s*\(/.test(rest) || /^(?:[\w:]*::)?$/.test(lead) && !/\?\s*$|\bunwrap\s*\(|\bexpect\s*\(/.test(rest))) out.push([s, e]);
+  }
+  return out;
+}
 function bodyChecks(masked, code) {
   let out = null;
   const rank3 = { session: 1, api_key: 2, admin: 3 };
   const put = (k2) => {
     if (!out || rank3[k2] > rank3[out]) out = k2;
   };
+  if (UNSIGNED.test(masked)) return null;
+  const lost = lostChecks(masked);
+  if (lost.length) {
+    code = strip(code, lost);
+    masked = strip(masked, lost);
+  }
   const opt2 = optionalRegions(masked);
   const inOpt = regionCursor(opt2);
   const verifies = VERIFY.test(masked);
@@ -31587,6 +31895,8 @@ function classifyGuardBody(masked, code) {
   const mayReject = rejects || /\bErr\s*\(/.test(masked);
   if (/\.uri\s*\(\s*\)|\.path\s*\(\s*\)|\.method\s*\(\s*\)|\bmatch_info\s*\(/.test(masked)) return authish || mayReject ? "maybe" : "clear";
   if (authish && rejects) {
+    if (UNSIGNED.test(masked)) return "maybe";
+    masked = strip(masked, lostChecks(masked));
     if (!DENY7.test(strip(masked, optionalRegions(masked)))) return "maybe";
     if (!VERIFY.test(masked) && !OK_OR_DENY.test(masked) && PRESENCE.test(masked)) return "maybe";
     if (ADMIN_CODE2.test(code)) return "admin";
@@ -31596,7 +31906,7 @@ function classifyGuardBody(masked, code) {
   if (!authish && !mayReject) return "clear";
   return "maybe";
 }
-var SIG8, DENY7, ADMIN_CODE2, APIKEY_CODE, SESSION_CODE, AUTHISH_BODY4, SESSION_CALL, OK_OR_DENY, OWNER3, OWNER_MENTION7, ID_FIELD, OWNER_CMP, OWNER_CMP_REV, OWNER_EQ, SQL_OWNER, BIND_ID, DB_BY_ID8, MONEY7, CREDITS8, AI8, AI_IMPORT5, PERSONAL8, PERSONAL_SEGMENT8, PERSONAL_MODEL8, CREDS8, UPLOAD8, VALIDATES8, RS_RATE, IDEMP8, AUTHISH_BODY_G, AUTHISH_NOT_ROLE, BODY_MEMO, VERIFY, PRESENCE;
+var SIG8, DENY7, ADMIN_CODE2, APIKEY_CODE, SESSION_CODE, AUTHISH_BODY4, SESSION_CALL, OK_OR_DENY, OWNER3, OWNER_MENTION7, ID_FIELD, OWNER_CMP, OWNER_CMP_REV, OWNER_EQ, SQL_OWNER, BIND_ID, DB_BY_ID8, MONEY7, CREDITS8, AI8, AI_IMPORT5, PERSONAL8, PERSONAL_SEGMENT8, PERSONAL_MODEL8, CREDS8, UPLOAD8, VALIDATES8, RS_RATE, IDEMP8, AUTHISH_BODY_G, AUTHISH_NOT_ROLE, BODY_MEMO, VERIFY, PRESENCE, UNSIGNED;
 var init_facts8 = __esm({
   "engine/src/mapper/lang/rust/facts.ts"() {
     init_summary_v1();
@@ -31634,6 +31944,7 @@ var init_facts8 = __esm({
     BODY_MEMO = /* @__PURE__ */ new Map();
     VERIFY = /\b(?:decode\w{0,20}|verify\w{0,30}|validate\w{0,30}|valid\w{0,20}|is_valid\w{0,20}|authenticate\w{0,20}|authorize\w{0,20}|check\w{0,30}|introspect\w{0,20}|lookup\w{0,20}|find\w{0,30}|get_user\w{0,20}|load_user\w{0,20}|fetch\w{0,20}|ct_eq|constant_time_eq|compare\w{0,20})\s*(?:::\s*<[^<>]{0,100}>\s*)?\(|==|!=|\.eq\s*\(/;
     PRESENCE = /\.(?:is_none|is_empty|is_err)\s*\(\s*\)/;
+    UNSIGNED = /\binsecure_disable_signature_validation\s*\(|\b(?:dangerous_)?insecure_decode\w*\b|\bdecode_unverified\b|\bdangerous_unsafe_decode\b/;
   }
 });
 
@@ -32840,7 +33151,7 @@ var init_rust = __esm({
 function empty(value, above, depth = 0) {
   const v = value.trim();
   if (!v || NOTHING2.test(v)) return false;
-  if (LITERAL.test(v) || byCaller(v)) return true;
+  if (LITERAL.test(v) || byCaller(v) || UNVERIFIED.test(v)) return true;
   if (/(?:\|\||\?\?|\bor\b|\?:|\belse\b)\s*(?!(?:None|nil|null|false|raise|abort|throw|halt|redirect)\b)[\w"'`:{[]/.test(v) && /guest|anonym|default|demo|\.new\b|["'`{]|\w\(\s*\)/i.test(v.replace(/^[\s\S]*?(?:\|\||\?\?|\bor\b|\?:|\belse\b)/, ""))) return true;
   const names = [...v.matchAll(/(?<![.\w"'>])(\$?[a-z_]\w*)(?![\w(])/g)];
   if (v.length >= 300 || names.length > 12) return true;
@@ -32848,6 +33159,7 @@ function empty(value, above, depth = 0) {
   for (const n of names) {
     const name = n[1].replace("$", "\\$");
     const last = [...above.matchAll(new RegExp(`(?:^|[\\n;{])[ \\t]*${name}(?:\\s*,\\s*\\w+)?\\s*:?=(?!=)\\s*([^\\n]{1,300})`, "g"))].pop();
+    if (dropped(name, above)) return true;
     if (last && depth > 2) return true;
     if (last && empty(last[1], above.slice(0, last.index), depth + 1)) return true;
   }
@@ -32920,12 +33232,12 @@ ${m[1]}end`, from);
   for (const [name, b] of bodies) {
     const guest = /(?:\|\|(?!=)|\bor\b|:)\s*(?:::)?[A-Z]\w*(?:::\w+)*\.(?:new|guest|anonymous|first|create|build)\b|\|\|(?!=)\s*(?:["':{]|\w*(?:guest|anonymous)\w*)/i.test(b) || /\.(?:first|new)\b(?!\s*\()\s*$/.test(b.trim());
     const asked = /\bparams\b(?!\s*\[\s*:?["']?\w*(?:token|key|jwt))/.test(b) || /^(?:person|other)$/.test(sentName(b) ?? "");
-    if (guest || asked || /^(?:true|1)?$/.test(b.trim().split("\n").pop().trim())) out.add(name);
+    if (guest || asked || UNVERIFIED.test(b) || /^(?:true|1)?$/.test(b.trim().split("\n").pop().trim())) out.add(name);
     else if (!SEEN.test(b) && !bodies.some(([n]) => n !== name && b.includes(n)) && !/^[\s(]*@?\w+\s*$/.test(b.trim())) out.add(name);
   }
   for (let hop = 0; hop < 3; hop++) for (const [name, b] of bodies) if (!out.has(name) && [...out].some((x) => b.includes(x) && x !== "session")) out.add(name);
 }
-var MAX_FILE, MAX_PLACES2, KEY3, LITERAL, NOTHING2, ASKED, byCaller, since, PY_HEAD, RB_HEAD, GO_HEAD, PHP_HEAD, PLACES2, MEANS;
+var MAX_FILE, MAX_PLACES2, KEY3, LITERAL, NOTHING2, ASKED, byCaller, UNVERIFIED, dropped, since, PY_HEAD, RB_HEAD, GO_HEAD, PHP_HEAD, PLACES2, MEANS;
 var init_doubt = __esm({
   "engine/src/mapper/doubt.ts"() {
     init_flow();
@@ -32938,6 +33250,8 @@ var init_doubt = __esm({
     NOTHING2 = /^\s*(?:None|nil|null|false|False|""|''|0|undefined)\s*$/;
     ASKED = /\bparams\b|\brequest\.(?:args|form|json|values|GET|POST|data|query_params|params|get_json)\b|\$_(?:GET|POST|REQUEST|COOKIE)\b|->(?:input|query|post|get|cookie)\s*\(|\.(?:FormValue|PostFormValue|PathValue)\s*\(|\.URL\.Query\s*\(|\b[cC](?:tx)?\.(?:Query|Param|FormValue|QueryParam|DefaultQuery|PostForm)\s*\(/;
     byCaller = (x) => ASKED.test(x) || /^(?:person|other)$/.test(sentName(x) ?? "");
+    UNVERIFIED = /\bJWT\.decode\s*\([^\n]{0,200},\s*false\b|\bJWT\.decode\s*\([^\n,]{0,200},\s*nil\b|["']verify_signature["']\s*:\s*False|\bunverified_|_unverified\b|\bloads_unsafe\b|(?:base64|b64)[^\n]{0,200}(?:split|explode)\s*\(?\s*["'][.]["']/i;
+    dropped = (name, above) => new RegExp(`(?<![\\w.])${name}\\s*,\\s*_\\s*:?=\\s*[^\\n]{0,200}(?:\\bjwt\\w*\\.|(?:[pP]arse|[vV]erif|[vV]alidat)\\w*\\()`).test(above) && !new RegExp(`(?<![\\w.])${name}\\.Valid\\b`).test(above);
     since = (t, at, head) => {
       const from = Math.max(0, at - 2e3), x = t.slice(from, at);
       let cut2 = 0;
@@ -32946,7 +33260,7 @@ var init_doubt = __esm({
     };
     PY_HEAD = /(?:^|\n)[ \t]*(?:async[ \t]+)?def[ \t]/g;
     RB_HEAD = /(?:^|\n)[ \t]*def[ \t]/g;
-    GO_HEAD = /\bfunc\b/g;
+    GO_HEAD = /\bfunc\b(?!\s*\(\s*\w+\s+\*?(?:\w+\.)?Token\b)/g;
     PHP_HEAD = /\bfunction\b/g;
     PLACES2 = {
       python: [
@@ -37062,17 +37376,17 @@ function scanIacFiles(files, skipped = []) {
       else ctx.note(w.line, "networkpolicy_not_concluded");
     }
   }
-  let dropped = 0;
+  let dropped2 = 0;
   for (const c of ctxs) {
     for (const x of c.findings) {
       if (findings.length < MAX_IAC_FINDINGS) findings.push(x);
-      else dropped++;
+      else dropped2++;
     }
     if (c.dropped > 0) notUnderstood.push({ file: c.file, line: c.dropped, reason: "findings_cap" });
     notUnderstood.push(...c.coverage);
     if (c.notesDropped > 0) notUnderstood.push({ file: c.file, line: c.notesDropped, reason: "coverage_cap" });
   }
-  if (dropped > 0) notUnderstood.push({ file: `${dropped} finding(s) past the total cap`, line: 0, reason: "findings_cap" });
+  if (dropped2 > 0) notUnderstood.push({ file: `${dropped2} finding(s) past the total cap`, line: 0, reason: "findings_cap" });
   findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
   return { filesRead, formats, findings, notUnderstood, rootRel: "" };
 }

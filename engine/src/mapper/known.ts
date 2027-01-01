@@ -16,6 +16,9 @@ export class Known {
   sent = new Set<string>();
   many = new Map<string, Many>(); boxes = new Map<string, string>(); from = new Map<string, string>();
   put: string[] = [];
+  /** Go: what a call handed back next to an error nobody has asked about yet, and the error (or `ok`) that says so. Both hold
+   *  the number of that call. Such a value proves nobody: jwt.Parse hands a token back for a forged one as well. */
+  unsure = new Map<string, number>(); errOf = new Map<string, number>();
   /** Spring: the caller was found to be there; he was found not to be the anonymous one. */
   there = false; named = false;
 
@@ -23,11 +26,14 @@ export class Known {
     const k = new Known();
     k.ids = new Set(this.ids); k.negs = new Set(this.negs); k.raws = new Set(this.raws); k.helped = new Set(this.helped); k.sent = new Set(this.sent);
     k.many = new Map(this.many); k.boxes = new Map(this.boxes); k.from = new Map(this.from); k.put = [...this.put];
+    k.unsure = new Map(this.unsure); k.errOf = new Map(this.errOf);
     k.there = this.there; k.named = this.named;
     return k;
   }
   /** nothing is known of this name any more. */
-  forget(n: string): void { this.ids.delete(n); this.negs.delete(n); this.raws.delete(n); this.helped.delete(n); this.sent.delete(n); this.many.delete(n); this.boxes.delete(n); this.from.delete(n); }
+  forget(n: string): void { this.ids.delete(n); this.negs.delete(n); this.raws.delete(n); this.helped.delete(n); this.sent.delete(n); this.many.delete(n); this.boxes.delete(n); this.from.delete(n); this.unsure.delete(n); this.errOf.delete(n); }
+  /** these calls did not fail: what they handed back counts from here on. */
+  passed(calls: readonly number[]): void { for (const [n, c] of [...this.unsure]) if (calls.includes(c)) { this.unsure.delete(n); this.ids.add(n); } }
   private blank(n: string): boolean { const f = this.from.get(n); return f !== undefined && EMPTY.test(f) && !this.sent.has(n) && !this.many.has(n) && !this.boxes.has(n); }
 
   /** both ways lead here. */
@@ -38,7 +44,8 @@ export class Known {
     k.negs = new Set([...a.negs].filter((n) => b.negs.has(n))); k.helped = new Set([...a.helped].filter((n) => b.helped.has(n)));
     k.sent = new Set([...a.sent, ...b.sent]);
     k.many = new Map([...a.many, ...b.many]); k.boxes = new Map([...a.boxes, ...b.boxes]);
-    for (const n of k.sent) k.ids.delete(n);
+    k.unsure = new Map([...a.unsure, ...b.unsure]); k.errOf = new Map([...a.errOf].filter(([n, c]) => b.errOf.get(n) === c));
+    for (const n of [...k.sent, ...k.unsure.keys()]) k.ids.delete(n);
     for (const n of [...k.many.keys(), ...k.boxes.keys()]) { k.ids.delete(n); k.negs.delete(n); }
     for (const [n, f] of [...a.from, ...b.from]) { const x = a.from.get(n), y = b.from.get(n); k.from.set(n, x === y ? f : (DIFFERS + [x, y].filter((z) => z !== undefined).map((z) => z!.replace(DIFFERS, "")).join("\n")).slice(0, 2_000)); }
     k.put = [...new Set([...a.put, ...b.put])];

@@ -200,6 +200,26 @@ function strip(masked: string, rs: [number, number][]): string {
   return a.join("");
 }
 
+/** The signature is not looked at: nothing in this text proves who sent the token. */
+const UNSIGNED = /\binsecure_disable_signature_validation\s*\(|\b(?:dangerous_)?insecure_decode\w*\b|\bdecode_unverified\b|\bdangerous_unsafe_decode\b/;
+/** verifying calls whose failure is lost: `let _ = decode(..);`, `.unwrap_or_default()`, `decode(..).ok();`, and an
+ *  `if let Ok(..) = decode(..) { .. }` without an `else` that neither returns nor goes on itself. */
+function lostChecks(masked: string): [number, number][] {
+  const out: [number, number][] = [];
+  for (const m of masked.matchAll(/\b(?:decode|verify\w{0,30}|validate\w{0,30})\s*(?:::\s*<[^<>]{0,100}>\s*)?\(/g)) {
+    let s = m.index!, e = s + m[0].length, d = 1;
+    while (s > 0 && m.index! - s < 200 && !/[;{}]/.test(masked[s - 1]!)) s--;
+    for (; e < masked.length && e < m.index! + 2_000; e++) { const c = masked[e]!; if (c === "(" || c === "[") d++; else if (c === ")" || c === "]") d--; else if (d <= 0 && (c === ";" || c === "{" || c === "}")) break; }
+    const lead = masked.slice(s, m.index!).trim(), rest = masked.slice(m.index!, e);
+    if (/^if\s+let\s+Ok\s*\(/.test(lead)) {
+      let b = e, k = 0;
+      for (; b < masked.length && b < e + 4_000; b++) { if (masked[b] === "{") k++; else if (masked[b] === "}" && --k === 0) break; }
+      if (!/\breturn\b|\bnext\b|\?\s*;/.test(masked.slice(e, b)) && !/^\}\s*else\b/.test(masked.slice(b, b + 20))) out.push([s, e]);
+    } else if (masked[e] === ";" && (/^let\s+_\s*=/.test(lead) || /\.\s*unwrap_or(?:_default|_else)?\s*\(/.test(rest) || (/^(?:[\w:]*::)?$/.test(lead) && !/\?\s*$|\bunwrap\s*\(|\bexpect\s*\(/.test(rest)))) out.push([s, e]);
+  }
+  return out;
+}
+
 /** A sign-in check in the handler body: an `if` whose condition reads credentials and whose block denies, an
  *  `.ok_or(UNAUTHORIZED)?`, or a decode / verify call. Admin when the condition checks an admin role. A deny that runs only
  *  when the credential is present (inside `if let Some(..)`), or a presence-only test (`is_none()` / `is_empty()` with
@@ -208,6 +228,9 @@ export function bodyChecks(masked: string, code: string): "admin" | "api_key" | 
   let out: "admin" | "api_key" | "session" | null = null;
   const rank = { session: 1, api_key: 2, admin: 3 } as const;
   const put = (k: "admin" | "api_key" | "session") => { if (!out || rank[k] > rank[out]) out = k; };
+  if (UNSIGNED.test(masked)) return null;
+  const lost = lostChecks(masked);
+  if (lost.length) { code = strip(code, lost); masked = strip(masked, lost); }
   const opt = optionalRegions(masked);
   const inOpt = regionCursor(opt);
   const verifies = VERIFY.test(masked);
@@ -245,6 +268,8 @@ export function classifyGuardBody(masked: string, code: string): WrapKind {
   const mayReject = rejects || /\bErr\s*\(/.test(masked);
   if (/\.uri\s*\(\s*\)|\.path\s*\(\s*\)|\.method\s*\(\s*\)|\bmatch_info\s*\(/.test(masked)) return authish || mayReject ? "maybe" : "clear";
   if (authish && rejects) {
+    if (UNSIGNED.test(masked)) return "maybe";
+    masked = strip(masked, lostChecks(masked));
     // optional auth: every deny sits inside `if let Some(..)` / `if let Ok(..)` on the credential (a request without it passes)
     if (!DENY.test(strip(masked, optionalRegions(masked)))) return "maybe";
     // presence only: the denies test is_none() / is_empty() and nothing anywhere verifies, decodes or compares

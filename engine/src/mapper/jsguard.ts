@@ -15,7 +15,7 @@ import { importsOf, literalAt, matchClose, splitArgs } from "./source.ts";
 import type { Source } from "./source.ts";
 import { resolveSpec } from "./node.ts";
 import { PERSON_PLACE } from "./facts.ts";
-import { fills, holds, proof } from "./flow.ts";
+import { fills, holds, proof, writesSomething } from "./flow.ts";
 import type { FlowOptions } from "./flow.ts";
 import { EVERYBODY, NO_APP_CODE } from "./limits.ts";
 
@@ -325,6 +325,18 @@ export class JsGuards {
     const home = this.home(file, r[1] ?? r[2]!), d = home ? this.def(home, r[2]!) : null;
     return !!d?.fn && !/\bnext\b/.test(d.masked);
   }
+  /** a middleware of this repo that writes or deletes, also in a list or a wrapper (`[removeItem, requireAuth]`): a check
+   *  behind it comes after the work. */
+  works(file: string, masked: string, depth = 0): boolean {
+    const m = masked.trim(), at = masked.indexOf(m);
+    if (!m || depth > 3) return false;
+    if (m[0] === "[") return (splitArgs(masked, at) ?? []).slice(0, 32).some((a) => this.works(file, masked.slice(a.start, a.end), depth + 1));
+    const r = /^(?:([A-Za-z_$][\w$]*)\.)?([A-Za-z_$][\w$]*)\s*(\(|$)/.exec(m);
+    if (!r) return false;
+    if (r[3] === "(" && matchClose(m, r[0].length - 1) === m.length && (splitArgs(m, r[0].length - 1) ?? []).slice(0, 8).some((a) => this.works(file, m.slice(a.start, a.end), depth + 1))) return true;
+    const home = this.home(file, r[1] ?? r[2]!), d = home ? this.def(home, r[2]!) : null;
+    return !!d?.fn && writesSomething(d.code, d.masked, "js");
+  }
   /** is the first argument of `.use(x, check)` a middleware for certain, and no path (`PREFIX`, `/^.api/`, `[A, B]`)? */
   isMiddleware(file: string, code: string, masked: string): boolean {
     return /=>|\bfunction\b/.test(masked) || PLAIN_MIDDLEWARE.test(masked.trim()) || this.trusted(file, code, masked) !== "";
@@ -335,7 +347,8 @@ export class JsGuards {
     if (!m || masked.length > 16_384 || depth > 3) return "";
     if (m[0] === "[") {
       const args = splitArgs(masked, at);
-      return args && matchClose(masked, at) === at + m.length ? args.slice(0, 32).map((a) => this.trusted(file, code.slice(a.start, a.end), masked.slice(a.start, a.end), depth + 1)).filter(Boolean).join("\n") : "";
+      const late = args ? args.findIndex((a) => this.works(file, masked.slice(a.start, a.end))) : -1;
+      return args && matchClose(masked, at) === at + m.length ? args.slice(0, late < 0 ? 32 : Math.min(32, late)).map((a) => this.trusted(file, code.slice(a.start, a.end), masked.slice(a.start, a.end), depth + 1)).filter(Boolean).join("\n") : "";
     }
     if (m[0] === "{") { // Fastify: `{ preHandler: [app.authenticate] }`
       const h = /\b(?:preHandler|onRequest|preValidation)\s*:\s*/.exec(masked);

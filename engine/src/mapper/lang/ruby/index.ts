@@ -11,7 +11,7 @@
  * blocks a "none" and never gives a guard.
  */
 import { first } from "../../limits.ts";
-import { holds } from "../../flow.ts";
+import { holds, writesSomething } from "../../flow.ts";
 import type { RepoFile } from "../../files.ts";
 import type { CoverageEntry, CoverageReason, FoundRoute } from "../../types.ts";
 import type { AppFacts, Method } from "../../summary-v1.ts";
@@ -467,7 +467,9 @@ function chainFor(ctx: Ctx, cls: ClassInfo, action: string, root: string): Chain
     c = p;
   }
   const scopes: Map<string, Def>[] = [];
-  const active = new Map<string, { weak: boolean; inline: { code: string; masked: string } | null; kind?: GuardKind }>();
+  // `own`: written in the controller itself. Only its work in front of the check is looked at: what the base class counts or
+  // notes on every request (a page counter, the age of the session) is not the work of the route
+  const active = new Map<string, { own?: boolean; weak: boolean; inline: { code: string; masked: string } | null; kind?: GuardKind }>();
   let rate = false, authz = false, authzMaybe = false, weakInclude = false, weakAll = false, dyn = 0;
   const run = (c: ClassInfo, stmts: Stmt[], depth: number, mods: Map<string, Def>[], condAll: boolean) => {
     for (const s of stmts) {
@@ -517,8 +519,12 @@ function chainFor(ctx: Ctx, cls: ClassInfo, action: string, root: string): Chain
         }
         continue;
       }
-      for (const n of names) { if (ap === "no") active.delete(n); else active.set(n, { weak: ap === "maybe", inline: null }); }
-      if (ap !== "no") for (const t of inlines) active.set(`#inline${dyn++}`, { weak: ap === "maybe", inline: t });
+      const own = c === lineage[lineage.length - 1] && depth === 0;
+      const before = h.startsWith("prepend_") && ap !== "no" ? [...active] : null; // it runs before all of these
+      if (before) active.clear();
+      for (const n of names) { if (ap === "no") active.delete(n); else active.set(n, { own, weak: ap === "maybe", inline: null }); }
+      if (ap !== "no") for (const t of inlines) active.set(`#inline${dyn++}`, { own, weak: ap === "maybe", inline: t });
+      if (before) for (const [n, a] of before) if (!active.has(n)) active.set(n, a);
     }
   };
   for (const c of lineage) { const mods: Map<string, Def>[] = []; run(c, c.stmts, 0, mods, false); scopes.push(...mods, c.defs); }
@@ -526,7 +532,7 @@ function chainFor(ctx: Ctx, cls: ClassInfo, action: string, root: string): Chain
   if (weakAll) for (const a of active.values()) a.weak = true;
   const find = (n: string): Def | null => { for (let i = scopes.length - 1; i >= 0; i--) { const d = scopes[i].get(n); if (d) return d; } return null; };
   const guards: RbGuard[] = [];
-  let extraCode = "", extraMasked = "";
+  let extraCode = "", extraMasked = "", worked = false; // a filter in front has written something: a check behind it is too late
   for (const [name, a] of active) {
     let kind: GuardKind;
     if (a.kind) kind = a.kind;
@@ -538,7 +544,9 @@ function chainFor(ctx: Ctx, cls: ClassInfo, action: string, root: string): Chain
         if (kind === "clear") { const t = defText(d); extraCode += "\n" + t.code; extraMasked += "\n" + t.masked; }
       } else kind = namedKind(name) ?? (CLEAR_CALLBACKS.test(name) ? "clear" : "maybe");
     }
-    if (kind !== "clear") guards.push({ kind, weak: a.weak || kind === "maybe" });
+    if (kind !== "clear") guards.push({ kind, weak: a.weak || worked || kind === "maybe" });
+    const first = !a.own || a.kind || STRENGTH[kind] >= STRENGTH.session ? null : a.inline ?? find(name);
+    if (first && !worked) { const t = "file" in first ? defText(first) : first; worked = writesSomething(t.code, t.masked, "ruby"); }
   }
   if (unknown || weakInclude || authzMaybe) guards.push(MAYBE);
   return { guards, extraCode, extraMasked, rate, authz, find };

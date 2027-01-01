@@ -72,7 +72,7 @@ const WORDS: Record<Exclude<FlowLang, "kotlin">, Words> = {
   },
   php: {
     enforce: /\bdenyAccessUnlessGranted\s*\(|\bGate::authorize\s*\(|->authorize\s*\(|\bWebhook::constructEvent\s*\(|->authenticate\s*\(/,
-    read: /\bAuth::(?:check|user|id|guard|attempt)\s*\(|\bauth\s*\([^()]*\)\s*->\s*(?:check|user|id)\s*\(|->user\s*\(\s*\)|->getUser\s*\(\s*\)|\bGate::(?:allows|check)\s*\(|->(?:can|isGranted|hasRole|isAdmin|hasValid\w*Signature\w*|hasValidSignature)\s*\(|\bhash_equals\s*\(|\bhash_hmac\s*\(|\bverify\w*(?:Signature|Token|Webhook|Key|Hash|Header)\w*\s*\(|\bpassword_verify\s*\(|->(?:tokenCan|check|validate\w*Token)\s*\(/,
+    read: /\bAuth::(?:check|user|id|guard|attempt)\s*\(|\bauth\s*\([^()]*\)\s*->\s*(?:check|user|id)\s*\(|(?<!\$(?!(?:this|request|req|r)\b|\w{0,40}(?:[sS]ecurity|[aA]uth|[tT]oken|[gG]uard|[sS]torage))\w{1,60})->(?:user|getUser)\s*\(\s*\)|\bGate::(?:allows|check)\s*\(|->(?:can|isGranted|hasRole|isAdmin|hasValid\w*Signature\w*|hasValidSignature)\s*\(|\bhash_equals\s*\(|\bhash_hmac\s*\(|\bverify\w*(?:Signature|Token|Webhook|Key|Hash|Header)\w*\s*\(|\bpassword_verify\s*\(|->(?:tokenCan|check|validate\w*Token)\s*\(/,
     self: /^(?:\$\w+(?:->\w+)*->(?:is_admin|role)\b|\$user\b|\$_SESSION\b)/,
     guest: /\bAuth::guest\s*\(|\bauth\s*\([^()]*\)\s*->\s*guest\s*\(|\bGate::denies\s*\(|->cannot\s*\(/,
     raw: /->(?:get|query|input)\s*\(\s*['"]\w*(?:key|token|secret|signature)\w*['"]|->header\s*\(|->headers\b|->bearerToken\s*\(|->cookie\s*\(|\$_SERVER\b|->get(?:Password)\s*\(|->input\s*\(\s*['"](?:\w*token|api_?key)/i,
@@ -154,6 +154,14 @@ const SENT = /\b(?:req|request|ctx|c|context)\b[\w.?>()-]{0,200}\b(?:body|query|
 /** a value that stands in the code: a text, a number, a constant, a name of a list (`Role.ADMIN`, `RoleAdmin`, `:admin`). */
 const WRITTEN_OUT = /^(?:["'`\d:-]|(?:[\w$]+(?:\.|::))*[A-Z][A-Z0-9_]*$|\w*[rR]oles?\w*(?:\.|::)\w+$|(?:\w+\.)?Role[A-Z]\w*$)/;
 const EQUAL_FN = /equal|compare|same|match/i;
+/** Go: the second answer that is true or false; and the forms whose second answer is no error: `x.(T)`, `m[k]`, `c.Get(k)`. */
+const OK_NAME = /^(?:ok|found|exists?|valid|is[A-Z]\w*|has[A-Z]\w*|\w+O[kK])$/, COMMA_OK = /(?:\.\s*\([^()]*\)|\])\s*$|\b(?:c|ctx)\.Get\s*\([^()]*\)\s*$/;
+/** Go: a call that says whether a credential is good, not one that looks a row up. */
+const VERIFYING = /\bjwt\w*\.|(?:[pP]arse|[vV]erif|[vV]alidat|[aA]uthenticat|[dD]ecode|[cC]heck|[rR]ead)\w*(?:Token|JWT|Jwt|Claims|Session|Credential|Auth|Signature|Cookie)?\w*\s*\(|\bFromContext\s*\(/;
+/** a token taken apart by a function that never looks at its signature. */
+const OPENS = /\b(?:jwt_?decode|decode_?jwt|parse_?unverified|(?:get_)?unverified_\w+|loads_unsafe|ReadJwtToken|ReadJsonWebToken|parseClaimsJwt|parsePlaintextJwt|parseUnsecuredClaims)\s*\(|\b(?:SignedJWT|JWTParser)\.parse\s*\(|\bparser\s*\(\s*\)\s*->\s*parse\s*\(/i;
+/** the same by hand: `atob(token.split(".")[1])`. */
+const BY_DOT = /(?:split|Split|explode|partition)\s*\(?\s*["'](?:\\\\|\\)?\.["']/, UNBASE = /base64|b64|atob|Base64/;
 /** a token that is unpacked and never verified is still only what the caller sent. */
 const UNPACKS = /^\s*(?:await\s+)?(?:[\w$]+(?:\([^()]*\))?\.)*(?:jwt_?decode|decode_?jwt|decode|decodeToken|atob|b64decode|b64_decode|base64\w*|parse_?unverified|get_?unverified\w*|unverified\w*|json_decode|parse|loads)\s*\(/i;
 /** checks of Python that answer at once; any other one inside an `async def` is a promise until it is awaited. */
@@ -570,6 +578,17 @@ class Walk {
     this.pass = o.pass ?? (lang === "go" ? /\b\w+\.ServeHTTP\s*\(|\b\w*[nN]ext\w*\s*\(|\b(?:h|fn|f|handler|inner|hf|wrapped)\s*\(\s*\w+\s*(?:,\s*\w+\s*)?\)/ : lang === "php" ? /\$next\s*\(|\bparent::handle\s*\(/ : /\bnext\s*\(\s*\)|\bnext\s*\(\s*(?:req|ctx|request|context)\b/);
   }
   private text(s: Span): string { return this.m.slice(s.start, s.end); }
+  /** PHP: `destroy(User $user, Item $item)`: the framework loads that user by the address. Only `#[CurrentUser]` is the caller. */
+  given(): void {
+    const at = /\bfunction\b[^(){}]{0,200}\(/.exec(this.m);
+    if (at) for (const a of this.args(at.index + at[0].length, this.m.length)) { const t = this.text(a), n = /(\$\w+)\s*(?:=[^=]*)?$/.exec(t)?.[1]; if (n && !/\bCurrentUser\b/.test(t)) this.k.from.set(n, ""); }
+  }
+  /** is anything written in this text? For a function that stands in front of the check. */
+  works(): boolean {
+    if (this.lang !== "ruby") return this.writes(this.m, this.c);
+    let at = 0; // a call without brackets ends with its line, or with the `if` behind it
+    return this.m.split("\n").some((x) => { const c = this.c.slice(at, at + x.length); at += x.length + 1; const e = x.search(/\s(?:if|unless|rescue)\s/), n = e > 0 ? e : x.trimEnd().length; return this.writes(x.slice(0, n), c.slice(0, n)); });
+  }
 
   /** is this expression the caller ("id"), the lack of one ("neg"), a credential nobody has looked at ("raw")? */
   private kind(at: Span): "id" | "neg" | "raw" | null {
@@ -580,7 +599,9 @@ class Walk {
     if (!t) return null;
     const c = this.c.slice(s, e).trim();
     const root = /^[$@]?[A-Za-z_$][\w$]*/.exec(t)?.[0] ?? "";
+    if (this.open(t) !== undefined) return /^\w+\.Valid$/.test(t) ? "id" : null; // its error was not asked
     if (this.w.guest?.test(t)) return "neg";
+    if (this.opened(t, c)) return null;
     const box = this.lang === "js" ? this.box(t) : null;
     if (box) return box.part === null ? null : PERSON.test(box.part) ? "id" : box.part === "error" && /getUser/.test(box.from) ? "neg" : null;
     const held = this.k.many.get(root);
@@ -652,6 +673,95 @@ class Walk {
     return none;
   }
   private halve(h: readonly string[]): void { if (h.includes("there")) this.k.there = true; if (h.includes("named")) this.k.named = true; }
+  private calls = 0; private readonly lost = new Set<number>(); private readonly verifying = new Set<number>();
+  /** Go: this function hands on what a call gave it although the error was never asked, and does not say so. */
+  leaks = false;
+  /** the call behind the first name in this text whose error nobody has asked about. */
+  private open(t: string): number | undefined {
+    if (this.k.unsure.size) for (const x of t.matchAll(/(?<![\w.])[A-Za-z_]\w*/g)) { const c = this.k.unsure.get(x[0]); if (c !== undefined) return c; }
+    return undefined;
+  }
+  /** [when true, when false]: the calls of which this condition says that they did not fail. */
+  private vouch(at: Span, depth = 0): readonly [readonly number[], readonly number[]] {
+    const none = [[], []] as const;
+    if (!this.k.unsure.size || depth > 8) return none;
+    let { start, end } = at;
+    while (start < end && /\s/.test(this.m[start]!)) start++;
+    while (end > start && /\s/.test(this.m[end - 1]!)) end--;
+    if (end - start > 2_000) return none;
+    for (const or of [true, false]) {
+      const p = this.split({ start, end }, or);
+      if (p.length < 2) continue;
+      const v = p.map((x) => this.vouch(x, depth + 1)), all = (k: 0 | 1) => v.flatMap((x) => x[k]), common = (k: 0 | 1) => v[0]![k].filter((c) => v.every((x) => x[k].includes(c)));
+      return or ? [common(0), all(1)] : [all(0), common(1)];
+    }
+    const t = this.m.slice(start, end);
+    if (/^!(?!=)/.test(t)) { const v = this.vouch({ start: start + 1, end }, depth + 1); return [v[1], v[0]]; }
+    if (t[0] === "(") { let d = 0, k = 0; for (; k < t.length; k++) { if (t[k] === "(") d++; else if (t[k] === ")" && --d === 0) break; } if (k === t.length - 1) return this.vouch({ start: start + 1, end: end - 1 }, depth + 1); }
+    const e = /^(\w+)\s*(==|!=)\s*nil$/.exec(t), c = this.k.errOf.get(e?.[1] ?? t);
+    if (e) return c === undefined || OK_NAME.test(e[1]!) ? none : e[2] === "==" ? [[c], []] : [[], [c]];
+    if (c !== undefined) return [[c], []]; // `ok`
+    const valid = /^(\w+)\.Valid$/.exec(t), token = valid ? this.k.unsure.get(valid[1]!) : undefined;
+    return token === undefined ? none : [[token], []];
+  }
+  /** the parts of `a || b` or `a && b` in turn: each one is asked only after the ones before it did not decide. */
+  private inTurn<T>(parts: Span[], or: boolean, ask: (x: Span) => T): T[] {
+    if (!this.k.unsure.size) return parts.map(ask);
+    const save = this.k;
+    const out = parts.map((x) => { const r = ask(x), v = this.vouch(x)[or ? 1 : 0]; if (v.length) { this.k = this.k.copy(); this.k.passed(v); } return r; });
+    this.k = save;
+    return out;
+  }
+  /** Go: notes the names a call hands back next to its error. true = they wait for the error and prove nobody until then. */
+  private waits(list: string[], t: string, known: boolean): boolean {
+    const by = CALLEE.exec(t.slice(0, 600))?.[2], from = this.open(t);
+    for (const n of list) { this.k.unsure.delete(n); this.k.errOf.delete(n); }
+    const wait = (c: number, names: string[]) => { for (const n of names) if (n !== "_" && n !== "nil") this.k.unsure.set(n, c); };
+    if (from !== undefined && !/^\s*\w+\.Valid\s*$/.test(t)) { wait(from, list.filter((n) => !ERR_NAME.test(n) && !OK_NAME.test(n))); return true; }
+    if (by && this.o.distrust?.has(by)) { const c = ++this.calls; this.lost.add(c); this.verifying.add(c); wait(c, list); return true; } // read: it loses the error itself
+    const last = list[list.length - 1]!, claims = /\bParseWithClaims\s*\(/.exec(t);
+    const fails = list.length > 1 && (last === "_" || ERR_NAME.test(last) || OK_NAME.test(last)) && !COMMA_OK.test(t);
+    if (!claims && (!known || !fails)) return false;
+    const c = ++this.calls;
+    if (claims || VERIFYING.test(t)) this.verifying.add(c);
+    if (claims) { const a = this.args(claims.index + claims[0].length, t.length, t)[1], n = a && /^\s*&?(\w+)\s*$/.exec(t.slice(a.start, a.end))?.[1]; if (n) { this.k.forget(n); this.k.from.set(n, ""); this.k.unsure.set(n, c); } } // it fills them for a forged token as well
+    if (!fails) return false;
+    wait(c, list.slice(0, -1));
+    if (last === "_") this.lost.add(c);
+    else { this.k.errOf.set(last, c); if (OK_NAME.test(last)) this.k.ids.add(last); else this.k.negs.add(last); }
+    return true;
+  }
+  /** Go: `return token`, `return token, nil` after the error was dropped. */
+  private handsOn(body: Span): void {
+    const t = this.text(body);
+    if (!t.trim()) { if ([...this.k.unsure.values()].some((c) => this.lost.has(c) && this.verifying.has(c))) this.leaks = true; return; }
+    const all = this.values(body), last = this.text(all[all.length - 1]!).trim();
+    const c = this.open(t);
+    if (c === undefined || !this.verifying.has(c) || /\.Valid\b/.test(t) || [...this.k.errOf].some(([n, x]) => x === c && new RegExp(`(?<![\\w.])${n}(?!\\w)`).test(t))) return;
+    if (all.length < 2 || /^(?:nil|true)$/.test(last)) this.leaks = true;
+  }
+  /** the values of a `return`, split at its top-level commas. */
+  private values(s: Span): Span[] {
+    const out: Span[] = []; let d = 0, from = s.start;
+    for (let k = s.start; k < s.end; k++) { const c = this.m[k]!; if (c === "(" || c === "[" || c === "{") d++; else if (c === ")" || c === "]" || c === "}") d--; else if (c === "," && d === 0) { out.push({ start: from, end: k }); from = k + 1; } }
+    out.push({ start: from, end: s.end });
+    return out;
+  }
+  /** a token that was unpacked and never verified: what stands in it is what the caller wrote. */
+  private opened(t: string, c: string): boolean {
+    if (this.lang === "go" || t.length > 4_000) return false;
+    if (this.lang !== "ruby" && OPENS.test(t) || this.lang === "ruby" && /\bjwt_?decode\s*\(|\bunverified/i.test(t) && !/\bJWT\.decode/.test(t)) return true;
+    if (this.lang === "python" && /\bjwt\.decode\s*\(/.test(t)) return !this.decodes(c);
+    const at = /\b(?:jwt|JWT)\.decode\s*\(/.exec(t);
+    if (at) {
+      const a = this.args(at.index + at[0].length, t.length, t).map((x) => c.slice(x.start, x.end).trim()).filter(Boolean);
+      if (this.lang === "js") return !/^\s*(?:await\s+)?(?:[\w$]+\.)*(?:verify|jwtVerify)\s*\(/.test(t) && (a.length < 2 || a[1]![0] === "{");
+      if (this.lang === "ruby") return a.length < 2 || a[1] === "nil" || a[2] === "false" || a.some((x) => /\bverify\w*:\s*false\b/.test(x) && /^verify:/.test(x));
+      if (this.lang === "jvm") return true;
+    }
+    if (!UNBASE.test(c)) return false;
+    return BY_DOT.test(c) || [...t.matchAll(/(?<![.\w$>])[$@]?[A-Za-z_$][\w$]*/g)].slice(0, 20).some((x) => BY_DOT.test(this.k.from.get(x[0]) ?? ""));
+  }
   /** the caller says so himself (`req.body.role`), a role that hangs on nobody, or a place this repo fills with a guess. */
   private claimed(t: string, c: string): boolean {
     if (CALLER_WROTE.test(c)) return true;
@@ -755,7 +865,7 @@ class Walk {
     if (inner[0] === "(" && !no && inner[inner.length - 1] === ")") { let d = 0, k = start; for (; k < end; k++) { if (this.m[k] === "(") d++; else if (this.m[k] === ")" && --d === 0) break; } if (!this.m.slice(k + 1, end).trim()) return this.prove({ start: start + 1, end: k }, when, depth + 1); }
     const or = this.split({ start, end }, true), parts = or.length > 1 ? or : this.split({ start, end }, false);
     if (parts.length > 1) {
-      if ((or.length > 1) !== when) { for (const x of parts) if (this.says(x).some(Boolean)) this.prove(x, when, depth + 1); return; }
+      if ((or.length > 1) !== when) { this.inTurn(parts, or.length > 1, (x) => { if (this.says(x).some(Boolean)) this.prove(x, when, depth + 1); }); return; }
       const weak = parts.find((x) => !STRONG.test(this.sources(x))) ?? parts[0]!;
       this.proof.push(this.sources(weak)); return;
     }
@@ -801,11 +911,11 @@ class Walk {
     if (start >= end || end - start > 4_000) return NOTHING;
     const or = this.split(s, true);
     if (or.length > 1) {
-      const v = or.map((x) => this.says(x, depth + 1));
+      const v = this.inTurn(or, true, (x) => this.says(x, depth + 1));
       return [v.every((x) => x[0]), v.some((x) => x[1])];
     }
     const and = this.split(s, false);
-    if (and.length > 1) { const v = and.map((x) => this.says(x, depth + 1)); return [v.some((x) => x[0]), v.every((x) => x[1])]; }
+    if (and.length > 1) { const v = this.inTurn(and, false, (x) => this.says(x, depth + 1)); return [v.some((x) => x[0]), v.every((x) => x[1])]; }
     const t = this.m.slice(start, end);
     const no = /^(?:!(?!=)|not\b)\s*/.exec(t);
     if (no) { const v = this.says({ start: start + no[0].length, end }, depth + 1); return [v[1], v[0]]; }
@@ -900,7 +1010,7 @@ class Walk {
   }
   private learn(lhs: string, rhs: Span): void {
     // Go: a query for a list, and gorm's Find, find nothing without an error. The rows say something, the error does not
-    if (this.lang === "go" && LISTS.test(chain(this.text(rhs))) && !ONE_ROW.test(chain(this.text(rhs))) && (!/\.(?:Select|SelectContext|Find|Scan|Pluck|Count)\s*\(/.test(chain(this.text(rhs))) || /\.(?:Select|SelectContext|Find|Scan|Pluck|Count)\s*\([^()]*&/.test(this.text(rhs)))) { for (const x of lhs.matchAll(/[A-Za-z_]\w*/g)) { this.k.ids.delete(x[0]); this.k.raws.delete(x[0]); this.k.negs.delete(x[0]); this.k.from.set(x[0], ""); } return; }
+    if (this.lang === "go" && LISTS.test(chain(this.text(rhs))) && !ONE_ROW.test(chain(this.text(rhs))) && (!/\.(?:Select|SelectContext|Find|Scan|Pluck|Count)\s*\(/.test(chain(this.text(rhs))) || /\.(?:Select|SelectContext|Find|Scan|Pluck|Count)\s*\([^()]*&/.test(this.text(rhs)))) { for (const x of lhs.matchAll(/[A-Za-z_]\w*/g)) { this.k.ids.delete(x[0]); this.k.raws.delete(x[0]); this.k.negs.delete(x[0]); this.k.unsure.delete(x[0]); this.k.errOf.delete(x[0]); this.k.from.set(x[0], ""); } return; }
     const place = /(?:^|\()\s*(?:req|request|ctx|context|c|event|res|r|rq|_req|g|self)\b(?:\s+as\s[^()]{1,80}\))?[\w.?]*\.(\w+)\s*(\|\||\?\?|&&|or)?\s*$/.exec(lhs);
     if (place && PERSON_PLACE.test(place[1]!)) this.fill(place[1]!, lhs, rhs, !!place[2]);
     else if (/^\s*(?:req|request)\s*\[/.test(lhs)) this.filled.push({ name: "user", good: false });
@@ -914,6 +1024,7 @@ class Walk {
     const t = this.text(rhs), c = this.c.slice(rhs.start, rhs.end);
     for (const n of list) { this.k.boxes.delete(n); this.k.ids.delete(n); this.k.negs.delete(n); this.k.raws.delete(n); this.k.sent.delete(n); this.k.helped.delete(n); this.k.many.delete(n); this.k.from.set(n, c.slice(0, 1_000)); }
     if (!DIGEST.test(t) && (SENT.test(c) || [...t.matchAll(/(?<![.\w$>])[$@]?[A-Za-z_$][\w$]*/g)].some((x) => this.k.sent.has(x[0]) && !list.includes(x[0])))) for (const n of list) this.k.sent.add(n);
+    if (this.opened(t, c)) { for (const n of list) this.k.sent.add(n); return; }
     if (this.lang === "js" && /^(?!.*(?:\|\||\?\?))/s.test(t)) {
       const b = this.box(t.trim().replace(/^await\s+/, ""));
       if (b && b.part === null) { // all of it: there for everybody
@@ -928,6 +1039,7 @@ class Walk {
     const by = CALLEE.exec(t.slice(0, 600));
     if (by && (this.o.read?.has(by[2]!) || /\bauth\.$/.test(by[1]!))) for (const n of list) this.k.helped.add(n);
     if (/\.catch\s*\(|(?:\|\||\?\?)\s*(?!\s*(?:null|undefined|false|throw)\b|(?:""|''|``)\s*;?\s*$)/.test(c) && this.lang === "js") { if (this.isSent(t, c)) for (const n of list) this.k.sent.add(n); return; } // `sent || KEY` may be what was sent
+    if (this.lang === "go" && list.length && (this.open(t) !== undefined || this.o.distrust?.has(by?.[2] ?? ""))) { this.waits(list, t, false); return; }
     const v = this.says(rhs);
     const root = this.kind(rhs);
     let kind: "id" | "raw" | null = root === "id" || root === "raw" ? root : null;
@@ -943,6 +1055,7 @@ class Walk {
       if (bare && (this.o.distrust?.has(bare[1]!) || !/\./.test(bare[0]))) { for (const n of list) this.k.sent.add(n); return; }
       if (uses) kind = looked ? "id" : "raw";
     }
+    if (this.lang === "go" && list.length && this.waits(list, t, kind === "id")) return;
     if (!kind) return;
     if (kind === "id" && !(this.lang === "js" && (/^\s*(?:const|let|var)?\s*(?:\[\s*\[|\{\s*rows\s*:\s*\[)/.test(lhs) || (/^\s*(?:const|let|var)?\s*\[/.test(lhs) && !/\.(?:query|execute)\s*\(/.test(flat(t))))) && !(this.lang === "jvm" && !/\b(?:Optional|List|Collection|Set|Stream|var)\b/.test(lhs)) && MANY[this.lang]?.test(flat(t))) { for (const n of list) if (n !== "rowCount" && n !== "count") this.k.many.set(n, this.lang === "js" && !pattern && /\.(?:query|execute)\s*\(/.test(flat(t)) ? "result" : "list"); else this.k.ids.add(n); return; }
     for (const n of list) {
@@ -1023,12 +1136,15 @@ class Walk {
         const said = this.said;
         const h = this.lang === "jvm" ? this.halves(n.cond) : null;
         if (h) this.halve(h[0]);
+        const calls = this.vouch(n.cond);
+        if (calls[0].length) this.k.passed(calls[0]);
         const in1 = h !== null && this.k.there && this.k.named;
         if (in1 && !ok) { this.saw = true; this.proof.push(this.sources(n.cond)); }
         const a = this.run(n.then, ok || v[0] || in1);
         const saidA = this.said; this.said = said;
         const afterA = this.k; this.k = save;
         if (h) this.halve(h[1]);
+        if (calls[1].length) this.k.passed(calls[1]);
         const in2 = h !== null && this.k.there && this.k.named;
         if (in2 && !ok) { this.saw = true; this.proof.push(this.sources(n.cond)); }
         const b = n.else ? this.run(n.else, ok || v[1] || in2) : { ok: ok || v[1] || in2, out: false };
@@ -1161,6 +1277,8 @@ class Walk {
       this.learn(lhs, rhs);
       return { ok, out: false };
     }
+    if (this.lang === "go" && !ret && /\bParseWithClaims\s*\(/.test(t)) this.waits([], t, false);
+    if (ret && this.lang === "go") this.handsOn(body);
     if (ret) { ok = this.leaf(body, ok, true, n.fns.length > 0 ? t.slice(ret[0].length) : undefined); return { ok: true, out: true }; }
     if (this.mode === "gate" && this.pass.test(t)) { this.passed = true; if (!ok) this.bad = true; return { ok, out: false }; }
     // `setTimeout(next, 0)`, `other(req, res, next)`: the way on is given to something that is not read here
@@ -1342,12 +1460,29 @@ export function proof(code: string, masked: string, language: FlowLang, mode: Fl
     else { const pair = brackets(masked); if (!pair) throw new Bail(); nodes = entry(masked, new BraceReader(masked, lang, pair, language === "csharp" || language === "jvm"), lang, pair); }
     if (mode === "gate" || (mode === "filter" && lang === "go")) nodes = innermost(nodes, masked);
     const w = new Walk(masked, code, lang, mode, o);
+    if (lang === "php" && mode === "handler") w.given();
     const r = w.run(nodes, false);
     const ends = r.ok || r.out || w.refused;
     if (!w.bad && w.saw && (mode === "gate" ? w.passed : ends)) res = w.proof.join("\n");
   } catch (e) { if (!(e instanceof Bail) && !(e instanceof RangeError)) throw e; }
   if (plain) { if (memo.size > 4_000) memo.clear(); memo.set(key, res); }
   return res;
+}
+/** does this function write or delete something? It stands in front of a check, so the check comes after that. */
+export function writesSomething(code: string, masked: string, language: FlowLang): boolean {
+  const m = masked.slice(0, MAX_TEXT), short = shortRuns(m, false);
+  return short === null || masked.length > MAX_TEXT || new Walk(short, shortRuns(code.slice(0, m.length), true)!, language === "kotlin" ? "jvm" : language, "handler", {}).works();
+}
+/** Go: does this helper hand back a token or a user although verifying it may have failed, and not say so? */
+export function losesError(code: string, masked: string, distrust: ReadonlySet<string>): boolean {
+  if (masked.length > MAX_TEXT || code.length !== masked.length) return true;
+  const short = shortRuns(masked, false), pair = short === null ? null : brackets(short), unread = /\bjwt\w*\.|[vV]erif/.test(masked);
+  if (short === null || !pair) return unread;
+  try {
+    const w = new Walk(short, shortRuns(code, true)!, "go", "handler", { distrust });
+    w.run(entry(short, new BraceReader(short, "go", pair, false), "go", pair), false);
+    return w.leaks;
+  } catch (e) { if (!(e instanceof Bail) && !(e instanceof RangeError)) throw e; return unread; }
 }
 /** what the function puts into the places that say who is calling (`req.user = ...`); null = it could not be followed. */
 export function fills(code: string, masked: string, language: FlowLang, o: FlowOptions = {}): { name: string; good: boolean }[] | null {

@@ -75,12 +75,21 @@ dependency for this (`engine/src/mapper/flow.ts`) and says "not known" for a che
 - runs only sometimes: behind a flag, for one method, in a loop or a callback, or joined with another condition;
 - lets a caller without a credential through and refuses only a wrong one, or asks only whether a credential is there;
 - answers 401 and goes on, or whose refusal is caught, suppressed or hangs on another condition;
-- comes after the work, is not awaited, or looks at another variable or in the wrong direction. Work is a write, raw SQL
+- comes after the work (also work in a middleware in front of it: `app.delete(path, removeItem, requireAuth, ...)`, a
+  Django `dispatch()` that deletes before `super()`, a Rails `prepend_before_action`), is not awaited, or looks at another variable or in the wrong direction. Work is a write, raw SQL
   that is no plain SELECT, an answer already sent to the stranger and any call whose first word does not say that it only
   looks something up or gets something ready;
 - refuses with an answer that is not plainly empty. An answer counts only when all of it is a fixed text, a number, a
   status, a caught error and its message, a literal object or list of these, or a known answer or error call around these
   (`engine/src/mapper/answer.ts`). `unauthorized(loadRows())`, a spread, a joined text or a field of the request do not;
+- verifies a token and loses the answer that it failed. What a verifying call hands back proves a person only where the same
+  way through the code has also made sure that the call did not fail. In Go that is its error or `token.Valid`:
+  `token, _ := jwt.Parse(...)` with `if token == nil` lets forged tokens in, because jwt.Parse hands a token back for them
+  too. The same holds for an error that is only logged, for `claims, ok := token.Claims.(...)` and for a helper of the
+  project that drops the error. In JavaScript, Python, Ruby, PHP, Java, C# and Rust it holds for a catch that goes on, a
+  token that is unpacked without its signature (`jwt.decode` in JavaScript, `verify_signature: False`,
+  `JWT.decode(token, nil, false)`, `ReadJwtToken`, `insecure_decode`, the middle part read by hand), for a user looked up
+  with what stood in such a token, and in Rust for `let _ = decode(...)` and `.unwrap_or_default()`;
 - compares two things the caller sent, or unpacks a token without verifying it, or verifies it with a key the caller sent
   (`jwt.verify(token, req.headers["x-key"])`);
 - believes what the caller says about himself: `req.body.role !== "admin"`, `!req.query.isAdmin`, or a user looked up by
@@ -109,6 +118,9 @@ dependency for this (`engine/src/mapper/flow.ts`) and says "not known" for a che
 - is FastAPI's `HTTPBearer()`, `OAuth2PasswordBearer(...)`, `HTTPBasic()` or `APIKeyHeader(...)` alone: any text passes.
   The function that verifies what they hand over counts. So does a dependency replaced by `app.dependency_overrides`
   outside the tests: it reads as "not known";
+- is switched off for one action: a Django REST framework `get_permissions` that returns `[]`;
+- compares a record with a user the address names (`purge(User $user, Item $item)` in Symfony and Laravel). Only
+  `#[CurrentUser]`, `$this->getUser()` and the like are the caller;
 - stands where the framework never looks: `@permission_classes` above `@api_view`, a misspelled `permissions_classes`,
   a `test_func` or `user_passes_test` that asks only whether there is a user object;
 - is Laravel's `can:` with a rule that is also asked for guests (`?User $user`), or Laravel's `Authenticate` class with
@@ -121,7 +133,7 @@ dependency for this (`engine/src/mapper/flow.ts`) and says "not known" for a che
   (JavaScript imports and Python decorators).
 
 "Not known" means neither open nor safe. `engine/test/support/unsafe-twins.ts`, `unsafe-twins-more.ts`,
-`unsafe-apps.ts` and `unsafe-apps-more.ts` hold small apps for each.
+`unsafe-apps.ts`, `unsafe-apps-more.ts` and `unsafe-apps-failed.ts` hold small apps for each.
 
 ### What this means on real projects
 
@@ -172,10 +184,17 @@ XWatch reads text and runs nothing. It takes these on trust, so a route that rea
 
 - **a sign-in package is set up wrongly** or does not do what the well-known name of its check says. Example: a passport
   strategy that ends in `done(null, { id: 0 })` for everybody, a Devise strategy or a next-auth callback that hands back a
-  session to everybody. XWatch does not read the setup of packages;
+  session to everybody. XWatch does not read the setup of packages. Three more that get through: Flask-Login with
+  `app.config["LOGIN_DISABLED"] = True`, echo-jwt with `ContinueOnIgnoredError: true` and an error handler that returns
+  `nil`, and Fiber's jwt middleware with `ErrorHandler: func(c *fiber.Ctx, err error) error { return c.Next() }`;
 - **a check has a good name and comes from a package XWatch does not know.** For Go, PHP, Java, Ruby and C# the name
   alone decides then. Example: `r.Use(mylib.RequireAuth)`;
-- **the app is written in Rust:** there the name of a check still decides and the statements around it are not followed;
+- **the app is written in Rust:** there the name of a check still decides and the statements around it are not followed.
+  Example: `match decode(...) { Ok(_) => {}, Err(_) => {} }` with a refusal for an empty token only;
+- **a Rails base class works before its own filter:** `before_action :drop` above `before_action :require_login` in
+  `ApplicationController`. In the controller itself such work is seen;
+- **Go hands a token on whose error was only logged:** one middleware logs the error and puts `token.Claims` into the
+  context, another one asks whether something is there. With the error dropped (`token, _ :=`) it is seen;
 - **a place is filled in a way XWatch does not recognise.** It looks for the usual names (`req.user`, `res.locals.user`,
   `c.set("user", ...)`, `g.user`, `request.user`, `session[:user_id]`, a Go context value). Example that gets through: an
   Express helper whose parameter is called `thing` and that sets `thing.user`, or a guess that another function makes: a

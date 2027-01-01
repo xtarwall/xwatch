@@ -9,6 +9,7 @@ import { SAFE_APPS, UNSAFE_APPS } from "./support/unsafe-apps.ts";
 import { KNOWN_GAPS, MORE_SAFE, MORE_UNSAFE } from "./support/unsafe-apps-more.ts";
 import { SECOND_SAFE, SECOND_UNSAFE } from "./support/unsafe-apps-second.ts";
 import { STRICT_SAFE, STRICT_UNSAFE } from "./support/unsafe-apps-strict.ts";
+import { FAILED_GAPS, FAILED_SAFE, FAILED_UNSAFE, LATE_SAFE, LATE_UNSAFE } from "./support/unsafe-apps-failed.ts";
 
 type App = { name: string; route: string; files: Record<string, string>; why?: string };
 const PROTECTED = new Set(["session", "admin", "api_key", "signature"]);
@@ -57,8 +58,15 @@ test("a check that is there and turns nobody away, and the same check done right
   assert.deepEqual(Object.entries(STRICT_UNSAFE as Record<string, Record<string, string>>).filter(([, f]) => { const g = guard(f); return !g.length || g.every((x) => PROTECTED.has(x)); }).map(([n]) => n), []);
   assert.deepEqual(Object.entries(STRICT_SAFE as Record<string, Record<string, string>>).filter(([, f]) => { const g = guard(f); return !g.length || !g.every((x) => PROTECTED.has(x)); }).map(([n]) => n), []);
 });
+test("a token whose verification failed is no person, in every language; work in front of the check", () => {
+  const judge = (o: object) => Object.entries(o as Record<string, Record<string, string>>).map(([n, f]) => [n, mapFiles(files(f)).allRoutes.filter((x) => x.path.endsWith("/purge")).map((x) => x.facts.guard)] as const);
+  const good = (g: readonly string[]) => g.length > 0 && g.every((x) => PROTECTED.has(x));
+  assert.equal(Object.keys(FAILED_UNSAFE).length + Object.keys(LATE_UNSAFE).length, 72);
+  for (const set of [FAILED_UNSAFE, LATE_UNSAFE]) assert.deepEqual(judge(set).filter(([, g]) => !g.length || good(g)).map(([n]) => n), []);
+  for (const set of [FAILED_SAFE, LATE_SAFE]) assert.deepEqual(judge(set).filter(([, g]) => !good(g)).map(([n]) => n), []);
+});
 test("what docs/COVERAGE.md says can still fool it is still true: close one, take it off the page", () => {
-  for (const [n, f] of Object.entries(KNOWN_GAPS as Record<string, Record<string, string>>)) assert.ok(mapFiles(files(f)).allRoutes.filter((x) => x.path.endsWith("/purge")).every((x) => PROTECTED.has(x.facts.guard)), n);
+  for (const [n, f] of Object.entries({ ...KNOWN_GAPS, ...FAILED_GAPS } as Record<string, Record<string, string>>)) assert.ok(mapFiles(files(f)).allRoutes.filter((x) => x.path.endsWith("/purge")).every((x) => PROTECTED.has(x.facts.guard)), n);
 });
 
 const owner = (body: string, path = "/notes/:id") => mapFiles(files({ "package.json": '{"dependencies":{"express":"5.0.0"}}', "server.js": `import express from "express";\nconst app = express();\nfunction requireAuth(req, res, next) {\n  if (!req.user) return res.status(401).end();\n  next();\n}\napp.delete("${path}", requireAuth, async (req, res) => {\n  ${body}\n  res.end();\n});\n` })).allRoutes[0]!.facts.ownerCheck;
