@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mapFiles } from "../src/mapper/map.ts";
 import { holds } from "../src/mapper/flow.ts";
-import { SAFE, UNSAFE } from "./support/unsafe-twins.ts";
+import { SAFE, UNSAFE } from "./support/unsafe-twins-more.ts";
 import type { Twin } from "./support/unsafe-twins.ts";
 
 const files = (f: Record<string, string>) => Object.entries(f).map(([path, text]) => ({ path, text }));
@@ -21,11 +21,11 @@ const guardOf = (t: Twin) => {
 
 for (const lang of ["js", "python", "go", "php", "java", "ruby", "csharp"] as const) {
   test(`${lang}: a check that does not hold is never called a sign-in check`, () => {
-    const fooled = UNSAFE.filter((t) => t.lang === lang && t.point !== "14").map((t) => [t.name, guardOf(t)] as const).filter(([, g]) => PROTECTED.has(g));
+    const fooled = UNSAFE.filter((t) => t.lang === lang && t.point !== "14").map((t) => [`${t.point} ${t.name}`, guardOf(t), t.is] as const).filter(([, g, is]) => (is ? g === is : PROTECTED.has(g))); // `is`: that kind is never claimed
     assert.deepEqual(fooled, []);
   });
   test(`${lang}: a check that holds still counts`, () => {
-    const lost = SAFE.filter((t) => t.lang === lang).map((t) => [t.name, guardOf(t)] as const).filter(([, g]) => !PROTECTED.has(g));
+    const lost = SAFE.filter((t) => t.lang === lang).map((t) => [`${t.point} ${t.name}`, guardOf(t), t.is] as const).filter(([, g, is]) => (is ? g !== is : !PROTECTED.has(g)));
     assert.deepEqual(lost, []);
   });
 }
@@ -70,6 +70,21 @@ test("the reader of statements says no to what it cannot follow", () => {
   assert.equal(js("wipe();"), false);
   assert.equal(js(`if (!req.user) return res.status(401).end(); ${"if (a) {".repeat(60)}x();${"}".repeat(60)}`), false); // too deep
   assert.equal(js(`if (!req.user) return res.status(401).end(); ${"x();".repeat(20_000)}`), false); // too long
+});
+
+test("one hostile line cannot hold the reader: long chains, blanks, nested router blocks", () => {
+  const body = (x: string) => `async (req, res) => { ${x}\n if (!req.user) return res.status(401).end(); wipe(); }`;
+  const lines: Record<string, string> = {
+    "a chain of a?.b?.": body(`x = ${"a?.b?.".repeat(4_000)}c`), "a chain of a!.": body(`${"a!.".repeat(10_000)}c`), "a chain of a->": body(`${"a->".repeat(10_000)}c`),
+    "empty lines inside a statement": body(`x = ${"\n".repeat(40_000)}y`), "a word again and again": body(`x = ${"verify_".repeat(6_000)}`), "one long name": body(`${"a".repeat(50_000)} (`.slice(0, 50_000)), "blanks after a write": body(`x.delete${" ".repeat(50_000)}y`), "blanks after query": body(`db.query${" ".repeat(50_000)}y`),
+    "query again and again": body("db.query(x);".repeat(3_000)), "many equal( )": body(`y = ${"equal(".repeat(300)}x${")".repeat(300)}`), "many names": body(Array.from({ length: 1_500 }, (_, i) => `const a${i} = req.body.b${i};`).join("\n")),
+  };
+  for (const lang of ["js", "php", "jvm", "kotlin", "csharp", "go", "python", "ruby"] as const) for (const [what, s] of Object.entries(lines)) { const t = performance.now(); holds(s, s, lang); const ms = performance.now() - t; assert.ok(ms < 1_500, `${lang}, ${what}: ${ms.toFixed(0)} ms`); }
+  const t = performance.now();
+  mapFiles(files({ "package.json": '{"dependencies":{"express":"5.0.0"}}', "a.js": `import express from "express";\nimport { requireAuth } from "./b.js";\nconst app = express();\napp.post("/x", requireAuth, h);\napp.post("/y", async (req, res) => { await requireAuth(req); });\n`, "b.js": `${`function${" ".repeat(3_000)}`.repeat(100)}\n` }));
+  const nested = spring(`  Object r = ${"router { ".repeat(400)}${'GET("/x", h) '.repeat(400)}${"}".repeat(400)};`);
+  assert.equal(nested.coverage.filter((c) => c.method === "GET").length, 400); // each verb once
+  assert.ok(performance.now() - t < 3_000);
 });
 
 test("a repository made to be slow is read in a bounded time", () => {

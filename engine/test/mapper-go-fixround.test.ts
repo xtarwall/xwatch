@@ -88,7 +88,7 @@ test("B3: chi jwtauth.Verifier never rejects: not a guard; Authenticator is", ()
 });
 test("B4: a Use inside if / for / switch is conditional (unknown); the same Use unconditionally is a guard", () => {
   const gin = MOD("\tgithub.com/gin-gonic/gin v1.9.1");
-  const mw = `func AuthRequired() gin.HandlerFunc { return func(c *gin.Context) { if c.GetHeader("A") == "" { c.AbortWithStatus(401) } } }\nfunc export(c *gin.Context) { c.JSON(200, nil) }\n`;
+  const mw = `func AuthRequired() gin.HandlerFunc { return func(c *gin.Context) { if !verifyToken(c.GetHeader("A")) { c.AbortWithStatus(401) } } }\nfunc export(c *gin.Context) { c.JSON(200, nil) }\n`;
   for (const wrap of ["if cfg.EnableAuth {\n\t\tr.Use(AuthRequired())\n\t}", "for _, m := range []int{1} {\n\t\t_ = m\n\t\tr.Use(AuthRequired())\n\t}", "switch mode {\n\tcase 1:\n\t\tr.Use(AuthRequired())\n\t}"]) {
     const { found } = run({ "go.mod": gin, "main.go": `package main\nimport "github.com/gin-gonic/gin"\nfunc main() {\n\tr := gin.Default()\n\t${wrap}\n\tr.GET("/admin/export", export)\n\tr.Run()\n}\n${mw}` });
     assert.deepEqual(found, ["GET /admin/export unknown"], wrap);

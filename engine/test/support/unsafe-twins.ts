@@ -145,12 +145,12 @@ export const drf = (base: string, own: string, extra = "") => ({
 {
   const bad = list(fast, UNSAFE), ok = list(fast, SAFE), badF = list(flask, UNSAFE), okF = list(flask, SAFE), badD = list(drf, UNSAFE), okD = list(drf, SAFE);
   const dep = (b: string) => `def signed_in(request: Request):\n    token = request.cookies.get("sid")\n${b}`;
-  bad("1", "a missing token passes", dep("    if token and bad(token):\n        raise HTTPException(status_code=401)\n    return token\n"));
+  bad("1", "a missing token passes", dep("    if token and not verify_token(token):\n        raise HTTPException(status_code=401)\n    return token\n"));
   bad("1", "refuses only a long token", dep("    if len(token or '') > 90:\n        raise HTTPException(status_code=401)\n    return token\n"));
   bad("1", "refuses only while a flag is on", dep("    if settings.LOCKED:\n        if token is None:\n            raise HTTPException(status_code=401)\n    return token\n"));
   bad("1", "the refusal is swallowed", dep("    try:\n        if token is None:\n            raise HTTPException(status_code=401)\n    except Exception:\n        pass\n    return token\n"));
   bad("1", "refuses a closed shop, not a stranger", dep("    if not shop_open():\n        raise HTTPException(status_code=401)\n    return token\n"));
-  ok("1", "refuses a missing token", dep("    if token is None or bad(token):\n        raise HTTPException(status_code=401)\n    return token\n"));
+  ok("1", "refuses a missing token", dep("    if token is None or not verify_token(token):\n        raise HTTPException(status_code=401)\n    return token\n"));
   ok("1", "refuses unless the token decodes", dep("    try:\n        user = jwt.decode(token, KEY)\n    except JWTError:\n        raise HTTPException(status_code=401)\n    return user\n"));
   badD("2", "annotated AllowAny on the nearer class", "Base", "    permission_classes: list = [AllowAny]\n");
   badD("2", "get_permissions of the nearer class", "Base", "    def get_permissions(self):\n        return [AllowAny()]\n");
@@ -186,7 +186,7 @@ export const drf = (base: string, own: string, extra = "") => ({
 
 /* ------------------------------------------------ Go ------------------------------------------------ */
 
-const GO_SAFE = "if r.Header.Get(\"X-Sid\") == \"\" || !known(r.Header.Get(\"X-Sid\")) {\n\t\t\tw.WriteHeader(http.StatusUnauthorized)\n\t\t\treturn\n\t\t}\n\t\tnext.ServeHTTP(w, r)";
+const GO_SAFE = "if r.Header.Get(\"X-Sid\") == \"\" || !verifyToken(r.Header.Get(\"X-Sid\")) {\n\t\t\tw.WriteHeader(http.StatusUnauthorized)\n\t\t\treturn\n\t\t}\n\t\tnext.ServeHTTP(w, r)";
 /** net/http: the middleware's inside, how the router leaves the function, the handler's body. */
 export const gohttp = (inner = GO_SAFE, last = "return requireAuth(mux)", body = "db.Exec(\"delete from items\")", route = "") => ({
   lang: "go" as const,
@@ -221,15 +221,15 @@ const grpc = (embed: string, req = "WipeRequest") => ({
   bad("5", "also handed to http.Handle", u, "http.Handle(\"/open/\", mux)\n\treturn requireAuth(mux)");
   bad("5", "also mounted without its prefix", u, "root := http.NewServeMux()\n\troot.Handle(\"/raw/\", http.StripPrefix(\"/raw\", mux))\n\tgo http.ListenAndServe(\":9\", root)\n\treturn requireAuth(mux)", undefined, "POST /raw/wipe");
   bad("5", "also handed to a helper", u, "publish(mux)\n\treturn requireAuth(mux)");
-  bad("6", "refuses only a wrong token", "tok := r.Header.Get(\"Authorization\")\n\t\tif tok != \"\" {\n\t\t\tif !known(tok) { http.Error(w, \"no\", 401); return }\n\t\t}\n\t\tnext.ServeHTTP(w, r)");
-  bad("6", "refuses only a wrong token, one line", "tok := r.Header.Get(\"Authorization\")\n\t\tif tok != \"\" && !known(tok) { http.Error(w, \"no\", 401); return }\n\t\tnext.ServeHTTP(w, r)");
+  bad("6", "refuses only a wrong token", "tok := r.Header.Get(\"Authorization\")\n\t\tif tok != \"\" {\n\t\t\tif !verifyToken(tok) { http.Error(w, \"no\", 401); return }\n\t\t}\n\t\tnext.ServeHTTP(w, r)");
+  bad("6", "refuses only a wrong token, one line", "tok := r.Header.Get(\"Authorization\")\n\t\tif tok != \"\" && !verifyToken(tok) { http.Error(w, \"no\", 401); return }\n\t\tnext.ServeHTTP(w, r)");
   badP("7", "the method of another service", "UnimplementedDraftsServer");
   badP("7", "another request type", "UnimplementedNotesServer", "DraftWipeRequest");
   okP("7", "the service's own method", "UnimplementedNotesServer");
   bad("more", "answers 401 and goes on", "if r.Header.Get(\"X-Sid\") == \"\" {\n\t\t\thttp.Error(w, \"no\", 401)\n\t\t}\n\t\tnext.ServeHTTP(w, r)");
-  bad("more", "goes on first, checks after", "next.ServeHTTP(w, r)\n\t\tif !known(r.Header.Get(\"X-Sid\")) { http.Error(w, \"no\", 401); return }");
-  bad("more", "only while a variable is set", "if os.Getenv(\"LOCKED\") != \"\" {\n\t\t\tif !known(r.Header.Get(\"X-Sid\")) { http.Error(w, \"no\", 401); return }\n\t\t}\n\t\tnext.ServeHTTP(w, r)");
-  bad("more", "only for one method", "if r.Method == http.MethodDelete && !known(r.Header.Get(\"X-Sid\")) { http.Error(w, \"no\", 401); return }\n\t\tnext.ServeHTTP(w, r)");
+  bad("more", "goes on first, checks after", "next.ServeHTTP(w, r)\n\t\tif !verifyToken(r.Header.Get(\"X-Sid\")) { http.Error(w, \"no\", 401); return }");
+  bad("more", "only while a variable is set", "if os.Getenv(\"LOCKED\") != \"\" {\n\t\t\tif !verifyToken(r.Header.Get(\"X-Sid\")) { http.Error(w, \"no\", 401); return }\n\t\t}\n\t\tnext.ServeHTTP(w, r)");
+  bad("more", "only for one method", "if r.Method == http.MethodDelete && !verifyToken(r.Header.Get(\"X-Sid\")) { http.Error(w, \"no\", 401); return }\n\t\tnext.ServeHTTP(w, r)");
   bad("more", "the error is dropped", "claims, _ := verifyToken(r)\n\t\t_ = claims\n\t\tif r.ContentLength > 9 { http.Error(w, \"no\", 401); return }\n\t\tnext.ServeHTTP(w, r)");
   bad("more", "handler: answer of the check ignored", u, "return mux", "requireLogin(w, r)\n\tdb.Exec(\"delete from items\")");
   bad("more", "handler: refuses without a return", u, "return mux", "user, ok := r.Context().Value(\"user\").(string)\n\tif !ok || user == \"\" { http.Error(w, \"no\", 401) }\n\tdb.Exec(\"delete from items\")");
@@ -241,11 +241,11 @@ const grpc = (embed: string, req = "WipeRequest") => ({
   bad("more", "handler: a form check that sounds like a user check", u, "return mux", "me, _ := currentUser(r)\n\tif err := ValidateUsername(r.FormValue(\"n\")); err != nil { http.Error(w, \"no\", 400); return }\n\tif me != nil && me.Banned { http.Error(w, \"no\", 403); return }\n\tdb.Exec(\"delete from items\")");
   badG("more", "gin: 401 without Abort", "if c.GetHeader(\"X-Sid\") == \"\" { c.JSON(401, nil); return }\n\tc.Next()");
   badG("more", "gin: Abort only in production", "if gin.Mode() == gin.ReleaseMode && c.GetHeader(\"X-Sid\") == \"\" { c.AbortWithStatus(401); return }\n\tc.Next()");
-  badG("more", "gin: Use below the route", "if !known(c.GetHeader(\"X-Sid\")) { c.AbortWithStatus(401); return }\n\tc.Next()", "r.POST(\"/wipe\", wipe)\n\tr.Use(requireAuth)\n\tr = gin.New()");
+  badG("more", "gin: Use below the route", "if !verifyToken(c.GetHeader(\"X-Sid\")) { c.AbortWithStatus(401); return }\n\tc.Next()", "r.POST(\"/wipe\", wipe)\n\tr.Use(requireAuth)\n\tr = gin.New()");
   bad("more", "handler: the check runs in the background", u, "return mux", "go func() {\n\t\tif currentUser(r) == nil { http.Error(w, \"no\", 401); return }\n\t}()\n\tdb.Exec(\"delete from items\")");
-  badG("more", "gin: Use below an if", "if !known(c.GetHeader(\"X-Sid\")) { c.AbortWithStatus(401); return }\n\tc.Next()", "if os.Getenv(\"LOCKED\") != \"\" { r.Use(requireAuth) }");
-  badG("more", "gin: a helper that never aborts", "stop(c)\n\tc.Next()\n}\nfunc stop(c *gin.Context) {\n\tif !known(c.GetHeader(\"X-Sid\")) { c.JSON(401, nil) }");
-  okG("more", "gin: Abort for every stranger", "if !known(c.GetHeader(\"X-Sid\")) { c.AbortWithStatus(401); return }\n\tc.Next()");
+  badG("more", "gin: Use below an if", "if !verifyToken(c.GetHeader(\"X-Sid\")) { c.AbortWithStatus(401); return }\n\tc.Next()", "if os.Getenv(\"LOCKED\") != \"\" { r.Use(requireAuth) }");
+  badG("more", "gin: a helper that never aborts", "stop(c)\n\tc.Next()\n}\nfunc stop(c *gin.Context) {\n\tif !verifyToken(c.GetHeader(\"X-Sid\")) { c.JSON(401, nil) }");
+  okG("more", "gin: Abort for every stranger", "if !verifyToken(c.GetHeader(\"X-Sid\")) { c.AbortWithStatus(401); return }\n\tc.Next()");
 }
 
 /* ------------------------------------------------ PHP ------------------------------------------------ */
@@ -268,7 +268,7 @@ export const laravel = (routes: string, handle = L_OK, body = "Item::query()->de
   const M = "Route::post('wipe', WipeController::class)->middleware('member');", P = "Route::post('wipe', WipeController::class);";
   ok("16", "alias of a real check", M);
   ok("16", "group of a real check", "Route::middleware('member')->group(function () { Route::post('wipe', WipeController::class); });");
-  bad("16", "refuses only a wrong token", M, "if ($request->bearerToken() && ! $this->known($request->bearerToken())) { abort(401); }\n    return $next($request);");
+  bad("16", "refuses only a wrong token", M, "if ($request->bearerToken() && ! $this->verifyToken($request->bearerToken())) { abort(401); }\n    return $next($request);");
   bad("16", "refuses only inside a flag", M, "if (config('app.locked')) {\n      if (! $request->user()) { abort(401); }\n    }\n    return $next($request);");
   bad("16", "only with a condition beside it", M, "if (! $request->user() && app()->isProduction()) { abort(401); }\n    return $next($request);");
   bad("16", "goes on first, checks after", M, "$response = $next($request);\n    if (! $request->user()) { abort(401); }\n    return $response;");

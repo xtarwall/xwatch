@@ -50,6 +50,8 @@ const both = <T extends (...a: string[]) => Omit<Twin, "point" | "name">>(make: 
   const [badAlias, okAlias] = both(alias as never);
   badAlias("34", "a workspace name that package.json does not hold", "#lib/gate", "");
   badAlias("34", "a package that package.json does not name", "shop-gate", "");
+  badAlias("34", "a package that has nothing to do with sign-in", "shop-gate", ',"shop-gate":"1.0.0"');
+  badAlias("34", "a package of this workspace, not to be found", "@shop/auth", ',"@shop/auth":"workspace:*"');
   okAlias("34", "a sign-in package that package.json names", "next-auth", ',"next-auth":"5.0.0"');
   badNext("34", "a helper that never looks at the caller", `const user = await getCurrentUser();\n  if (!user) ${S401}\n  ${DEL}`, "export async function getCurrentUser() {\n  return { id: 'guest' };\n}\n");
   // 40: a field called error on the session itself
@@ -102,12 +104,18 @@ const both = <T extends (...a: string[]) => Omit<Twin, "point" | "name">>(make: 
     bad("30", `token unpacked in the handler, ${n}`, "", `    token = request.cookies.get("sid")\n    get_current_user = 1\n    try:\n        user = ${c}\n    except JWTError:\n${R}${W}`, none);
   }
   bad("30", "a header turned into text", "", `    get_current_user = 1\n    sid = request.headers.get("x-sid", b"").decode("utf8")\n    if not sid:\n${R}${W}`, none);
+  const own = (b: string) => `def signed_in(request: Request):\n    token = request.cookies.get("sid")\n${b}    return token\n`;
+  bad("more", "a credential that is only there", own(`    if token is None:\n${R}`));
+  bad("more", "a helper nobody has read says yes", own(`    if not known(token):\n${R}`));
+  bad("more", "a helper nobody has read says no", own(`    if token is None or bad(token):\n${R}`));
+  ok("more", "missing first, then wrong", own(`    if token is None:\n${R}    if not verify_token(token):\n${R}`));
   const HOLLOW = "def get_current_user(request: Request):\n    return request.cookies.get('sid')\n";
   bad("32", "a dependency of the whole app that lets strangers in", `${HOLLOW}app = FastAPI(dependencies=[Depends(get_current_user)])\n`, u, none);
+  badF("32", "a decorator of a package that has nothing to do with sign-in", '@app.post("/wipe")\n@requires_auth', u, "from shop_gate import requires_auth\n");
   badF("32", "the project's own decorator checks nothing", '@app.post("/wipe")\n@requires_auth', u, "def requires_auth(f):\n    def inner(*args, **kwargs):\n        log(request.headers.get('Authorization'))\n        return f(*args, **kwargs)\n    return inner\n");
-  badF("32", "the project's own decorator refuses a wrong token only", '@app.post("/wipe")\n@requires_auth', u, "def requires_auth(f):\n    def inner(*args, **kwargs):\n        token = request.headers.get('Authorization')\n        if token and not known(token):\n            abort(401)\n        return f(*args, **kwargs)\n    return inner\n");
+  badF("32", "the project's own decorator refuses a wrong token only", '@app.post("/wipe")\n@requires_auth', u, "def requires_auth(f):\n    def inner(*args, **kwargs):\n        token = request.headers.get('Authorization')\n        if token and not verify_token(token):\n            abort(401)\n        return f(*args, **kwargs)\n    return inner\n");
   okF("32", "the project's own decorator refuses strangers", '@app.post("/wipe")\n@requires_auth', u, "def requires_auth(f):\n    @wraps(f)\n    def inner(*args, **kwargs):\n        if not current_user.is_authenticated:\n            abort(401)\n        return f(*args, **kwargs)\n    return inner\n");
-  const adm = (extra: string) => `def require_admin(request: Request):\n    ${extra}\n    token = request.cookies.get("sid")\n    if token is None or bad(token):\n${R}    return token\n`;
+  const adm = (extra: string) => `def require_admin(request: Request):\n    ${extra}\n    token = request.cookies.get("sid")\n    if token is None or not verify_token(token):\n${R}    return token\n`;
   for (const [n, x] of [["a docstring", '"""only for an admin role"""'], ["a log line", 'log.info("admin role asked")'], ["a message", 'note = "admin role needed"']]) { bad("36", `admin only in ${n}`, adm(x), u, "who=Depends(require_admin)"); UNSAFE[UNSAFE.length - 1]!.is = "admin"; }
   badD("46", "the decorator is put on get, by position", "View", "    page = 1\n", 'from django.utils.decorators import method_decorator\nfrom django.contrib.auth.decorators import login_required\n@method_decorator(login_required, "get")');
   badD("46", "the decorator is put on a name of its own", "View", "    page = 1\n", 'from django.utils.decorators import method_decorator\nfrom django.contrib.auth.decorators import login_required\n@method_decorator(login_required, name=WHERE)');
@@ -128,10 +136,12 @@ const both = <T extends (...a: string[]) => Omit<Twin, "point" | "name">>(make: 
   bad("44", "two sent values, one from the form", "tok := r.Header.Get(\"X-Token\")\n\t\tif tok != r.FormValue(\"token\") { http.Error(w, \"no\", 401); return }\n\t\tnext.ServeHTTP(w, r)");
   bad("30", "a token that is only unpacked", "tok := r.Header.Get(\"Authorization\")\n\t\tclaims, _, err := parser.ParseUnverified(tok, jwt.MapClaims{})\n\t\tif err != nil { http.Error(w, \"no\", 401); return }\n\t\t_ = claims\n\t\tnext.ServeHTTP(w, r)");
   bad("24", "raw SQL before the check", u, "return mux", `rows, _ := db.Query("delete from items returning id")\n\t${USER}\n\tif !ok || user == "" { http.Error(w, "no", 401); return }\n\t_ = rows`);
-  const maker = (first: string): Twin["files"] => ({ "go.mod": "module shop\n\nrequire example.com/x v1.0.0\n", "web.go": `package web\nimport (\n\t"net/http"\n\t"os"\n)\nfunc requireAuth(next http.Handler) http.Handler {\n\t${first}\n\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\tif r.Header.Get("X-Sid") == "" || !known(r.Header.Get("X-Sid")) { w.WriteHeader(http.StatusUnauthorized); return }\n\t\tnext.ServeHTTP(w, r)\n\t})\n}\nfunc New() http.Handler {\n\tmux := http.NewServeMux()\n\tmux.HandleFunc("POST /wipe", wipe)\n\treturn requireAuth(mux)\n}\nfunc wipe(w http.ResponseWriter, r *http.Request) {\n\t${D}\n}\n` });
+  const maker = (first: string): Twin["files"] => ({ "go.mod": "module shop\n\nrequire example.com/x v1.0.0\n", "web.go": `package web\nimport (\n\t"net/http"\n\t"os"\n)\nfunc requireAuth(next http.Handler) http.Handler {\n\t${first}\n\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {\n\t\tif r.Header.Get("X-Sid") == "" || !verifyToken(r.Header.Get("X-Sid")) { w.WriteHeader(http.StatusUnauthorized); return }\n\t\tnext.ServeHTTP(w, r)\n\t})\n}\nfunc New() http.Handler {\n\tmux := http.NewServeMux()\n\tmux.HandleFunc("POST /wipe", wipe)\n\treturn requireAuth(mux)\n}\nfunc wipe(w http.ResponseWriter, r *http.Request) {\n\t${D}\n}\n` });
   UNSAFE.push({ lang: "go", point: "28", name: "the maker hands back the next handler while a flag is on", files: maker('if os.Getenv("OPEN") != "" { return next }'), route: "POST /wipe" });
   SAFE.push({ lang: "go", point: "28", name: "the maker prepares something first", files: maker('if os.Getenv("LOG") != "" { prepare() }'), route: "POST /wipe" });
-  badG("39", "gin: Abort only while a flag is on", 'if !known(c.GetHeader("X-Sid")) { if locked { c.AbortWithStatus(401) } }\n\tc.Next()');
+  bad("more", "a credential that is only there", "if r.Header.Get(\"Authorization\") == \"\" { http.Error(w, \"no\", 401); return }\n\t\tnext.ServeHTTP(w, r)");
+  bad("more", "a helper nobody has read says yes", "if !known(r.Header.Get(\"Authorization\")) { http.Error(w, \"no\", 401); return }\n\t\tnext.ServeHTTP(w, r)");
+  badG("39", "gin: Abort only while a flag is on", 'if !verifyToken(c.GetHeader("X-Sid")) { if locked { c.AbortWithStatus(401) } }\n\tc.Next()');
   bad("29", "handler: strangers are sent to a computed address", u, "return mux", `${USER}\n\tif !ok || user == "" { http.Redirect(w, r, store.SignedURL(r.FormValue("f")), http.StatusFound); return }\n\t${D}`);
 }
 
@@ -145,6 +155,7 @@ const both = <T extends (...a: string[]) => Omit<Twin, "point" | "name">>(make: 
   bad("43", "the user the caller asked for", P, u, `$user = User::find($request->input('id'));\n    if (! $user) { abort(401); }\n    $seen = Auth::check();\n    ${D}`);
   ok("29", "strangers are sent to the sign-in page", P, u, `if (! Auth::check()) { return redirect()->route('login'); }\n    ${D}`);
   bad("44", "two sent values compared by a safe function", P, u, `if (! hash_equals($request->header('X-Sig'), $request->input('sig'))) { abort(401); }\n    ${D}`);
+  bad("more", "a credential that is only there", "Route::post('wipe', WipeController::class)->middleware('member');", "if (! $request->bearerToken()) { abort(401); }\n    return $next($request);");
   bad("44", "two sent values, one through a variable", "Route::post('wipe', WipeController::class)->middleware('member');", "$want = $request->input('token');\n    if ($request->header('X-Token') !== $want) { abort(401); }\n    return $next($request);");
 }
 

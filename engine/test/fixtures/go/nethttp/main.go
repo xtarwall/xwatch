@@ -51,7 +51,7 @@ func main() {
 
 func (a *app) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") == "" {
+		if _, err := verifyToken(r.Header.Get("Authorization")); err != nil {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -147,3 +147,5 @@ func (a *app) deleteUser(w http.ResponseWriter, r *http.Request) {
 	a.db.Exec("DELETE FROM users WHERE id = $1", r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }
+
+func verifyToken(tok string) (string, error) { return jwtSubject(tok, os.Getenv("JWT_KEY")) }

@@ -144,9 +144,9 @@ const text = (pf: PyFile, s: Span) => ({ code: pf.src.code.slice(s.start, s.end)
 const depWrap = (repo: Repo, pf: PyFile, s: Span): Wrap => {
   const t = text(pf, s), deps = repo.depsIn(pf, t.masked);
   // a dependency or decorator of the repo whose own code lets strangers through is not trusted for its name
-  const hollow = [...deps.filter((d) => d.name && repo.hollow(pf, d)).map((d) => d.name), ...repo.hollowDecorator(pf, t.masked)];
+  const open = deps.filter((d) => d.name && repo.hollow(pf, d)), decs = repo.hollowDecorator(pf, t.masked), hollow = [...open.map((d) => d.name), ...decs];
   const out = (x: string) => hollow.reduce((y, n) => y.split(n).join("_".repeat(n.length)), x);
-  return { code: out(t.code), masked: out(t.masked), weak: hollow.length ? "auth" : "", deps: deps.map((d) => d.kind) };
+  return { code: out(t.code), masked: out(t.masked), weak: decs.length || open.some((d) => d.kind !== "clear") ? "auth" : "", deps: deps.map((d) => d.kind) };
 };
 
 /** A literal that is the WHOLE argument (not an f-string): its value; otherwise null. */
@@ -182,6 +182,7 @@ function literalList(pf: PyFile, v: Span): string[] | null {
 
 interface Lineage { classes: { pf: PyFile; d: PyDef }[]; bases: string; open: boolean }
 /** packages whose base classes never check sign-in unless their name says so (the name stays in the text we read). */
+const SIGN_IN_MODULE = /auth|login|jwt|security|principal|permission|^(?:django|rest_framework|fastapi|starlette|flask|ninja|allauth|guardian|functools|slowapi|drf)\w*(?:\.|$)/i;
 const ROLE_WORD = /\b[\w.]*(?:role|admin|superuser|staff|scope|perm)\w*/i;
 /** does this code ask for a role: in a condition, a comparison, a membership test or an argument of a call that answers?
  *  A docstring, a log line, a message or a text in a variable asks nothing. */
@@ -323,7 +324,8 @@ class Repo {
     if (parts.length === 1) {
       const n = parts[0];
       const imp = pf.imports.from.get(n);
-      if (imp) {
+      // written again in this file below the import: that one counts
+      if (imp && !pf.defs.some((d) => d.indent === 0 && d.name === n)) {
         const f = this.resolve(pf.path, imp.mod);
         if (f) return { file: f, name: imp.name };
         return null;
@@ -446,8 +448,12 @@ class Repo {
    *  unknown get to the call of the handler. Code that cannot be followed is not trusted either. */
   hollowDecorator(pf: PyFile, masked: string): string[] {
     const n = /^@\s*([\w.]+)/.exec(masked)?.[1];
+    if (!n || !DEP_AUTHISH.test(n) && !/user|require|session|role|member|staff|owner|guard|protect|secur/i.test(n)) return []; // no name of a check
     const sym = n ? this.symbol(pf, n) : null, f = sym ? this.files.get(sym.file) : undefined;
     const d = sym && f ? this.def(sym.file, sym.name, "def") : null;
+    // from a package: only one that is about sign-in, or the framework itself, is trusted for the name
+    const from = n && !sym ? pf.imports.from.get(n.split(".")[0]!)?.mod ?? pf.imports.mods.get(n.split(".")[0]!) : undefined;
+    if (n && from && !SIGN_IN_MODULE.test(from)) return [n.split(".").pop()!];
     if (!n || !f || !d) return [];
     const key = `${f.path}#${d.at}`;
     let bad = this.decorators.get(key);
@@ -480,7 +486,7 @@ class Repo {
     if (!/\b(token|credentials?|authorization|jwt)\b|\brequest\.(cookies|headers|session)\b/i.test(sig + "\n" + body)) return false;
     if (/^[ \t]*return[ \t]*(None|False|""|'')?[ \t]*$/m.test(body) || /\byield\b/.test(body)) return false;
     // every way out passes the refusal of a missing credential (`if token and bad(token): raise` lets a missing one through)
-    if (!holds(f.src.code.slice(d.at, d.body.end), f.src.masked.slice(d.at, d.body.end), "python", "filter", { presence: true })) return false;
+    if (!holds(f.src.code.slice(d.at, d.body.end), f.src.masked.slice(d.at, d.body.end), "python", "filter")) return false;
     const code = f.src.code.slice(d.body.start, d.body.end);
     const is401 = (x: string) => /\b(401|HTTP_401_UNAUTHORIZED|UNAUTHORIZED)\b/.test(x);
     for (const m of body.matchAll(/^[ \t]*raise[ \t]+([\w.]+)/gm)) {

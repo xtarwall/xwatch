@@ -33,6 +33,9 @@ interface Def { code: string; masked: string; fn: boolean }
 /** what a helper turns out to be. "blind": it never looks at the caller at all. "unclear": its code should be in the repo and cannot be
  *  read (too long, written twice, an import that leads nowhere). null: a package that package.json names. */
 type Helper = "enforce" | "read" | "weak" | "none" | "blind" | "unclear" | null;
+/** packages that are about sign-in or signatures. Only these are trusted for the name of a check; any other package with a
+ *  `requireUser` is "not known". */
+const SIGN_IN_PACKAGE = /auth|clerk|passport|jwt|jose|jsonwebtoken|iron-session|lucia|supabase|firebase|workos|supertokens|kinde|keycloak|openid|oidc|stytch|descope|logto|svix|webhook|stripe|^node:crypto$|^crypto$|csrf|session/i;
 const ASKS_CALLER = /cookie|header|session|token|auth|\breq\b|request|\bctx\b|context|jwt|user|principal|caller/i;
 /** middleware that comes first in `.use(x, check)` and is no path. */
 const PLAIN_MIDDLEWARE = /^(?:cors|helmet|compression|morgan|logger|cookieParser|csrf|session|cookieSession|(?:express|bodyParser)\.(?:json|urlencoded|text|raw|static)|json|urlencoded|\w*(?:[rR]ate)?[lL]imit\w*|\w*[mM]iddleware|passport\.(?:initialize|session|authenticate))\s*\(/;
@@ -64,10 +67,11 @@ export class JsGuards {
   private packaged(file: string, name: string): boolean {
     const spec = (this.home(file, name), this.imports.get(file)?.get(name));
     if (spec === undefined || /^[.~#/]|^@\//.test(spec)) return false;
-    if (spec.startsWith("node:")) return true;
+    if (!SIGN_IN_PACKAGE.test(spec)) return false;
+    if (/^(?:node:)?crypto$/.test(spec)) return true;
     if (!this.named) {
       this.named = new Set();
-      for (const [p, f] of this.byPath) if (/(?:^|\/)package\.json$/.test(p) && f.text.length < 1_000_000) for (const x of f.text.matchAll(/"((?:@[\w.-]{1,100}\/)?[\w.-]{1,100})"\s*:\s*"/g)) this.named.add(x[1]!);
+      for (const [p, f] of this.byPath) if (/(?:^|\/)package\.json$/.test(p) && f.text.length < 1_000_000) for (const x of f.text.matchAll(/"((?:@[\w.-]{1,100}\/)?[\w.-]{1,100})"\s*:\s*"(?!workspace:|file:|link:|portal:)/g)) this.named.add(x[1]!);
     }
     return this.named.has(spec.split("/").slice(0, spec[0] === "@" ? 2 : 1).join("/"));
   }

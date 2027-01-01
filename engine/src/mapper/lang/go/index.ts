@@ -401,7 +401,7 @@ export function mapGo(files: RepoFile[]): GoMapResult {
       else if (gin && gateHolds(d, depth + 1)) enforce.add(name);
       else if (d.result.trim() && (/\bHeader\b|\bGetHeader\s*\(|\bCookies?\s*\(|\bBasicAuth\s*\(/.test(b) || SAYS_401.test(b))) { if (/^\s*\{\s*return\s+(?:true|nil)\s*\}?\s*$/.test(b)) distrust.add(name); else read.add(name); }
     }
-    const out = holds(code, masked, "go", gin ? "filter" : "gate", { enforce, read, distrust, refuses, presence: true, ...(gin ? { refuse: /\bAbort\w*\s*\(/ } : {}) });
+    const out = holds(code, masked, "go", gin ? "filter" : "gate", { enforce, read, distrust, refuses, ...(gin ? { refuse: /\bAbort\w*\s*\(/ } : {}) });
     gateMemo.set(fn.key, out);
     return out;
   };

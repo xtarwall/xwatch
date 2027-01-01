@@ -21,8 +21,6 @@ export interface FlowOptions {
   read?: ReadonlySet<string>;
   /** names that sound like a check and, read in this repo, are none (or are told to be optional). */
   distrust?: ReadonlySet<string>;
-  /** a credential that is only there counts as a check (a dependency that asks for one). */
-  presence?: boolean;
   /** functions of the repo whose whole work is to refuse (`a.abort401(ctx)`). */
   refuses?: ReadonlySet<string>;
   /** the only answers that stop the request, where most do not (gin: `Abort...`). */
@@ -96,7 +94,7 @@ const WORDS: Record<Exclude<FlowLang, "kotlin">, Words> = {
     guest: /\bis_anonymous\b/,
     raw: /\brequest\.(?:headers|cookies|META)\b|\b(?:token|credentials?|authorization|api_?key|x_api_key|bearer|jwt|sid|session_id|cookie)\b/i,
     exit: /^(?:abort|flask\.abort|sys\.exit)\s*\(/,
-    refuse: /\b40[13]\b|\bUNAUTHORIZED\b|\bHTTP_40[13]|\bredirect\w*\s*\(|\bPermissionDenied\b|\bHttpResponseForbidden\b|\bNotAuthenticated\b|\bAuthenticationFailed\b|[uU]nauthori[sz]ed|\b\w*(?:credentials|auth)\w*_(?:exception|error)\b|\w*(?:Unauthori[sz]ed|Forbidden|Auth\w*)(?:Error|Exception)?\b/,
+    refuse: /\b40[13]\b|\bUNAUTHORIZED\b|\bHTTP_40[13]|\bredirect\w*\s*\(|\bPermissionDenied\b|\bHttpResponseForbidden\b|\bNotAuthenticated\b|\bAuthenticationFailed\b|[uU]nauthori[sz]ed|\b\w*(?:credentials|auth)\w*_(?:exception|error)\b|(?<!\w)\w{0,80}(?:Unauthori[sz]ed|Forbidden|Auth\w*)(?:Error|Exception)?\b/,
   },
   ruby: {
     enforce: /(?<![:\w.])(?:authenticate_[a-z]\w{0,40}!|authenticate!|authenticate_or_request_with_http_\w+|doorkeeper_authorize!|require_\w{1,40}!|ensure_\w{1,40}!|authorize_\w{1,40}!|verify_\w{1,40}!|check_\w{1,40}!)(?![\w:])|\bWebhook\.construct_event\b|\bconstruct_event\b/,
@@ -119,7 +117,7 @@ const CALLEE = /^\s*(?:await\s+)?((?:[\w$@]+\??(?:\.|->|::)){0,24})(\$?[A-Za-z_]
 /** a call with one of these words FIRST in its name only looks something up or gets something ready; any other call whose
  *  answer nobody takes does something. `disableAccount` is not `count`, `resetAll` is not `set`. */
 const PREPARES = new Set("connect init initialize log logger limit throttle set header headers parse validate valid check verify cors status wait load get read fetch debug trace metric metrics track start open close lock require ensure assert auth authenticate authorize warn info error print printf println fprintf config configure decode bind unmarshal abort end use prepare measure span cache response res next defer super sleep preload boot with when".split(" "));
-const LOOKS = new Set("find query select count list exists has is import cookies params form text json body cookie search lookup build make to from new format filter map sort parse resolve compute calculate all any min max len length string int str number array object first last one by current now date time uuid random hash hmac sign encode encrypt decrypt compare equal match include includes contains in can should may allow known trim lower upper split join slice concat replace keys values entries url path env param input request header session user token crypto buffer promise zod schema safe collect context model model_validate retrieve peek pick default optional try normalize sanitize clean convert serialize deserialize dump dumps loads".split(" "));
+const LOOKS = new Set("find query select count list exists has is import cookies params form text json body cookie search lookup build make to from new format filter map sort parse resolve compute calculate all any min max len length string int str number array object first last one by current extract cut now date time uuid random hash hmac sign encode encrypt decrypt compare equal match include includes contains in can should may allow known trim lower upper split join slice concat replace keys values entries url path env param input request header session user token crypto buffer promise zod schema safe collect context model model_validate retrieve peek pick client remote route default optional try normalize sanitize clean convert serialize deserialize dump dumps loads".split(" "));
 /** `dbConnect`, `applyRateLimit`: a preparing word at the END counts behind one of these only. */
 const LEADS = new Set("db mongo mongoose redis prisma orm sql apply with run do rate request req app server client".split(" ")), TAILS = new Set("connect connection init limit throttle log logger params headers cookies config context client".split(" "));
 const wordsOf = (name: string): string[] => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
@@ -130,7 +128,7 @@ const DB_NAME = /(?:^|\W)\$?\w*(?:db|pool|client|conn|connection|pg|sql|tx|trx|k
 const SENDS = /^\s*(?:await\s+)?(?:(?:res|response|reply|resp|w|rw|writer|ctx|c|context)\b[^;]{0,400}?\.\s*(?:json|jsonp|send|render|write|end|sendFile|download|pipe|respond\w*|Write|WriteString|JSON\w*|String|HTML|XML|File|Data|Stream|Blob|Render|getWriter|getOutputStream|Send\w*)\s*\(|[\w.()]{0,80}\bEncode\s*\(|fmt\.Fprint\w*\s*\(|io\.(?:Copy|WriteString)\s*\(|http\.Serve[A-Z]\w*\s*\(|render\b|echo\b|print\b|readfile\s*\(|send_file\b|send_data\b|call\.respond\w*\s*\()/;
 /* --- an early answer that gives nothing away: judged by its shape, never by a word somewhere in it --- */
 const TRIVIAL = /^(?:\(?\s*\)?|\[\s*\]|\{\s*\}|null|undefined|nil|None|false|False|err|error|void 0|0|""|''|``)$/;
-const BAD_STATUS = String.raw`(?:[45]\d\d|204|(?:[\w\\]+(?:\.|::))*(?:HTTP_|Status|HttpStatus(?:Code)?\.|StatusCodes\.|SC_|:)?(?:[45]\d\d_\w+|BAD_?REQUEST|UNAUTHORI[SZ]ED|FORBIDDEN|NOT_?FOUND|CONFLICT|GONE|NO_?CONTENT|TOO_?MANY_?REQUESTS|UNPROCESSABLE\w*|INTERNAL_?SERVER_?ERROR|SERVICE_?UNAVAILABLE|METHOD_?NOT_?ALLOWED|PAYMENT_?REQUIRED))`;
+const BAD_STATUS = String.raw`(?:[45]\d\d|204|304|(?:[\w\\]+(?:\.|::))*(?:HTTP_|Status|HttpStatus(?:Code)?\.|StatusCodes\.|SC_|:)?(?:[45]\d\d_\w+|BAD_?REQUEST|UNAUTHORI[SZ]ED|FORBIDDEN|NOT_?FOUND|CONFLICT|GONE|NO_?CONTENT|NOT_?MODIFIED|TOO_?MANY_?REQUESTS|UNPROCESSABLE\w*|INTERNAL_?SERVER_?ERROR|SERVICE_?UNAVAILABLE|METHOD_?NOT_?ALLOWED|PAYMENT_?REQUIRED))`;
 const STATUS_ARG = new RegExp(`^\\s*(?:\\w+\\s*[=:]\\s*)?${BAD_STATUS}(?:\\.value\\(\\))?\\s*$`, "i");
 const STATUS_KEY = new RegExp(`(?:^|[{,(\\s])["']?status(?:Code|_code)?["']?\\s*(?:[:=]|=>)\\s*${BAD_STATUS}\\s*(?:[,})]|$)`, "i");
 /** calls that take a status among their arguments. */
@@ -309,10 +307,10 @@ class BraceReader {
       if (open.length === 0) {
         if (c === ";") break;
         if (c === "\n" && this.lang !== "php" && k > i) {
+          if (this.semi) continue; // C# and Java end a statement with ";", never with the line
           if (/[=,+&|?:(.<]$/.test(m.slice(prevAt, prevAt + 1)) && !/\+\+$/.test(m.slice(Math.max(i, prevAt - 1), prevAt + 1))) continue;
           const nx = this.sp(k);
-          if (nx < end && /^(?:[.?:|&+=)]|\?\?|&&)/.test(m.slice(nx, nx + 2)) && this.lang !== "go") continue;
-          if (this.semi) continue; // C# and Java end a statement with ";", never with the line
+          if (nx < end && /^(?:[.?:|&+=)]|\?\?|&&)/.test(m.slice(nx, nx + 2)) && this.lang !== "go") { k = nx - 1; continue; }
           break;
         }
       }
@@ -525,7 +523,7 @@ class Walk {
       const own = f && (this.w.raw.test(f[0].slice(0, f[1]!.length)) || this.w.raw.test(c.slice(0, f.index)) || (f.index > 0 && this.raws.has(root))); // asked of the headers themselves (`headers.has("x")`): only that it is there
       if (UNPACKS.test(t)) return "raw";
       if (f && EQUAL_FN.test(f[1]!) && !this.fair(t, c)) return null;
-      if (f && !own && !RAW_OP.test(f[1]! + "(")) { if (NO_FN.test(f[1]!)) return this.o.presence ? "neg" : null; if (YES_FN.test(f[1]!)) return "id"; return null; }
+      if (f && !own && !RAW_OP.test(f[1]! + "(")) return inStore(t, f[1]!, f.index) ? "id" : null;
       return "raw";
     }
     const ix = /^[\w$.>-]+\[([^\[\]]+)\]$/.exec(t); // `keys[token]`: found by the credential
@@ -534,7 +532,8 @@ class Walk {
     if (f && !/^(?:await)$/.test(f[1]!)) {
       if (EQUAL_FN.test(f[1]!) && !this.fair(t, c)) return null;
       const a = [...f[2]!.matchAll(/[$@]?[A-Za-z_$][\w$]*/g)].slice(0, 40).map((x) => x[0]);
-      if (a.some((x) => this.ids.has(x) || this.raws.has(x)) ) { if (NO_FN.test(f[1]!)) return a.some((x) => this.ids.has(x)) || this.o.presence ? "neg" : null; if (YES_FN.test(f[1]!)) return "id"; if (/^len|^count|^isset|^typeof/.test(f[1]!)) return a.some((x) => this.ids.has(x)) ? "id" : "raw"; }
+      if (a.some((x) => this.ids.has(x) || this.raws.has(x)) ) { const known = a.some((x) => this.ids.has(x)); // asked about a credential only (`known(token)`): a helper nobody has read, so its answer proves nothing
+        if (NO_FN.test(f[1]!)) return known ? "neg" : null; if (YES_FN.test(f[1]!)) return known || inStore(t, f[1]!, t.indexOf(f[1]! )) ? "id" : null; if (/^len|^count|^isset|^typeof/.test(f[1]!)) return a.some((x) => this.ids.has(x)) ? "id" : "raw"; }
       if (/^(?:isset|empty)$/.test(f[1]!) && this.w.self.test(this.c.slice(this.c.indexOf("(", s) + 1, e))) return f[1] === "empty" ? "neg" : "id";
     }
     return null;
@@ -628,7 +627,10 @@ class Walk {
     const s = { start, end };
     if (start >= end || end - start > 4_000) return NOTHING;
     const or = this.split(s, true);
-    if (or.length > 1) { const v = or.map((x) => this.says(x, depth + 1)); return [v.every((x) => x[0]), v.some((x) => x[1])]; }
+    if (or.length > 1) {
+      const v = or.map((x) => this.says(x, depth + 1));
+      return [v.every((x) => x[0]), v.some((x) => x[1])];
+    }
     const and = this.split(s, false);
     if (and.length > 1) { const v = and.map((x) => this.says(x, depth + 1)); return [v.some((x) => x[0]), v.every((x) => x[1])]; }
     const t = this.m.slice(start, end);
@@ -655,7 +657,7 @@ class Walk {
       const other = nullR ? { start: typeofL ? l.start + this.text(l).indexOf(lt) : l.start, end: l.end } : nullL ? r : null;
       if (other) {
         const kd = this.kind(other);
-        const there = kd === "id" || (kd === "raw" && !!this.o.presence);
+        const there = kd === "id";
         const v: Says = there ? [false, true] : kd === "neg" ? [true, false] : NOTHING; // `== null`
         return eq ? v : [v[1], v[0]];
       }
@@ -666,7 +668,7 @@ class Walk {
       return same ? (eq ? [true, false] : [false, true]) : NOTHING;
     }
     const kd = this.kind(s);
-    return kd === "id" || (kd === "raw" && this.o.presence) ? [true, false] : kd === "neg" ? [false, true] : NOTHING;
+    return kd === "id" ? [true, false] : kd === "neg" ? [false, true] : NOTHING;
   }
 
   private learn(lhs: string, rhs: Span): void {
@@ -689,13 +691,13 @@ class Walk {
     if (!kind || kind === "raw") {
       const uses = this.w.raw.test(c) || [...t.matchAll(/[$@]?[A-Za-z_$][\w$]*/g)].slice(0, 80).some((x) => this.raws.has(x[0]));
       // something looked up with the credential (`users.byToken(token)`), not the credential cut to size
-      const looked = uses && /[\w\])]\s*(?:\(|\[)/.test(t) && !UNPACKS.test(t) && !(this.lang === "python" && !this.decodes(c)) && !this.w.raw.test(c.replace(/\([\s\S]*$|\[[\s\S]*$/, "")) && !RAW_OP.test(t.replace(/^\s*await\s+/, "").replace(/\([\s\S]*$/, "("));
+      const looked = uses && /[\w\])]\s*(?:\(|\[)/.test(t) && !UNPACKS.test(t) && !(this.lang === "python" && !this.decodes(c)) && !this.w.raw.test(c.replace(/\([\s\S]*$|\[[\s\S]*$/, "")) && !RAW_OP.test(t.replace(/^\s*await\s+/, "").replace(/[([][\s\S]*$/, "("));
       if (uses) kind = looked ? "id" : "raw";
     }
     if (!kind) return;
     for (const n of list) {
       if (n === "_" || n === "nil") continue;
-      if (ERR_NAME.test(n) && (list.length > 1 || pattern || /^(?:err|error|\w+(?:Err|Error|_err|_error))$/.test(n))) { if ((kind === "id" || this.o.presence) && /\(/.test(t) && !/\bgetSession\s*\(/.test(t)) this.negs.add(n); } // no session is no error there
+      if (ERR_NAME.test(n) && (list.length > 1 || pattern || /^(?:err|error|\w+(?:Err|Error|_err|_error))$/.test(n))) { if (kind === "id" && /\(/.test(t) && !/\bgetSession\s*\(/.test(t)) this.negs.add(n); } // no session is no error there
       else if (list.length > 1 && pattern && !WHO_NAME.test(n)) continue;
       else (kind === "id" ? this.ids : this.raws).add(n);
     }
@@ -899,7 +901,7 @@ class Walk {
   /** nothing in it but texts, numbers and words that carry no record. */
   private fixed(t: string): boolean {
     if (t.length > 2_000 || /`[^`]*\$\{/.test(t)) return false;
-    return [...t.replace(/["']?[\w$-]+["']?\s*(?::(?![:=])|=>|=(?!=))/g, " ").matchAll(/[A-Za-z_][\w]*/g)].every((x) => PLAIN.has(x[0].toLowerCase()) || ERR_HELPER.test(x[0]));
+    return [...t.replace(/"[^"\n]*"|'[^'\n]*'|`[^`]*`/g, "\"\"").replace(/(?:""|[\w$-]+)\s*(?::(?![:=])|=>|=(?!=))/g, " ").matchAll(/[A-Za-z_][\w]*/g)].every((x) => PLAIN.has(x[0].toLowerCase()) || ERR_HELPER.test(x[0]));
   }
   /** an early answer that gives a stranger nothing: judged by its outer calls, their status and their arguments. */
   private nothing(t0: string, c0: string, depth = 0): boolean {
@@ -977,6 +979,10 @@ class Walk {
 }
 /** a check that asks for more than a signed-in caller. */
 const STRONG = /admin|role|staff|superuser|owner|api_?key|sign(?:ature|ed)|hmac|digest/i;
+/** `ApiKey.exists?(token: t)`, `keys.has(t)`, `in_array($t, $keys)`: looked up by the credential in something that is kept. */
+function inStore(t: string, name: string, at: number): boolean {
+  return /^(?:exists|includes?|contains(?:Key)?|ContainsKey|Contains|has|find\w*|lookup\w*|any)$/.test(name) ? /[\w\])?!](?:\??\.|->|::)\s*$/.test(t.slice(0, at)) : /^(?:in_array|array_key_exists)$/.test(name);
+}
 /** does the pattern stand in the expression itself, and not inside the arguments of another call? */
 function atTop(re: RegExp, t: string): boolean {
   for (let from = 0, n = 0; n < 6; n++) {
@@ -1031,6 +1037,19 @@ function entry(m: string, r: BraceReader, lang: FlowLang, pair: Int32Array): Nod
   return out.slice(0, 1);
 }
 
+/** One name or chain (`a.b.c`) longer than this is no code a person wrote; the patterns here would read it slowly. */
+const MAX_RUN = 600;
+/** the text with the filling of long strings turned into blanks; null when a name or chain in the code itself is that long. */
+function shortRuns(t: string, strings: boolean): string | null {
+  let out = "", from = 0, start = 0, same = true;
+  for (let i = 0; i <= t.length; i++) {
+    const c = t.charCodeAt(i);
+    if (i < t.length && c > 32 && c !== 40 && c !== 41 && c !== 91 && c !== 93 && c !== 123 && c !== 125 && c !== 34 && c !== 39 && c !== 96) { if (c !== 120) same = false; continue; }
+    if (i - start > MAX_RUN) { if (!strings && !same) return null; out += t.slice(from, start) + " ".repeat(i - start); from = i; }
+    start = i + 1; same = true;
+  }
+  return from ? out + t.slice(from) : t;
+}
 const memo = new Map<string, string | null>();
 /** true = nobody unknown gets to the work (or past the middleware). Anything unread or unsure is false. */
 export function holds(code: string, masked: string, lang: FlowLang, mode: FlowMode = "handler", o: FlowOptions = {}): boolean { return proof(code, masked, lang, mode, o) !== null; }
@@ -1038,9 +1057,12 @@ export function holds(code: string, masked: string, lang: FlowLang, mode: FlowMo
 export function proof(code: string, masked: string, language: FlowLang, mode: FlowMode = "handler", o: FlowOptions = {}): string | null {
   if (masked.length > MAX_TEXT || code.length !== masked.length) return null;
   const plain = !o.enforce?.size && !o.read?.size && !o.distrust?.size && !o.refuses?.size && !o.pass;
-  const key = plain ? `${language}${mode}${o.presence ? 1 : 0}${o.refuse ? 1 : 0}\0${code}` : "";
+  const key = plain ? `${language}${mode}${o.refuse ? 1 : 0}\0${code}` : "";
   if (plain) { const hit = memo.get(key); if (hit !== undefined) return hit; }
   let res: string | null = null;
+  const short = shortRuns(masked, false);
+  if (short === null) { if (plain) memo.set(key, null); return null; }
+  masked = short; code = shortRuns(code, true)!;
   const lang = language === "kotlin" ? "jvm" : language;
   try {
     let nodes: Node[];

@@ -242,7 +242,7 @@ export function readMiddleware(cls: string, masked: string, code: string): MwKin
   for (; end < masked.length && end < open + 16_384; end++) { if (masked[end] === "{") d++; else if (masked[end] === "}" && --d === 0) break; }
   if (d !== 0) return undefined;
   // nobody unknown gets to `$next`: not past a wrong token only, a flag, a mode, a caught refusal, or after the fact
-  const held = holds(code.slice(h.index, end + 1), masked.slice(h.index, end + 1), "php", "gate", { presence: true });
+  const held = holds(code.slice(h.index, end + 1), masked.slice(h.index, end + 1), "php", "gate");
   // a class whose name alone would be trusted (`Authenticate`) is not, when its own code lets callers through
   const byName = !/^(?:clear|rate|maybe)$/.test(classifyClass(cls, ""));
   const named = /Auth|Login|SignedIn|Session|Member/.test(cls);

@@ -15,7 +15,7 @@ from .db import get_db
 
 def signed_in(request: Request):
     token = request.cookies.get("sid")
-    if token is None:
+    if token is None or not verify_token(token):
         raise HTTPException(status_code=401)
     return token
 
