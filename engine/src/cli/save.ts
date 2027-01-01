@@ -12,7 +12,8 @@
  * The body: kind, route, file, line and title of each weak spot, the app name, the number of routes, our version, a random run id. Never
  * code, a fix, a host name, a user name, an email or the install id of the brain.
  *
- * The terminal's own save key is made here, kept in the xwatch home (0600) and worth nothing until the person ticks "Let this terminal save"
+ * The terminal's own save key is made here, kept in the xwatch home (0600) as "<console address> <key>" and sent to that address only: with
+ * another XWATCH_CONSOLE_URL, or without an address in the file, it counts as unknown and a link with a new key is made. It is worth nothing until the person ticks "Let this terminal save"
  * on the page behind the link. It can only send results.
  *
  * Exit codes: 0 saved or link made · 1 nothing sent · 2 error. In CI a failed save never changes the verdict of a check: this command has none.
@@ -84,14 +85,15 @@ export async function runSave(argv: readonly string[], env: Env, io: SaveIo, sea
       if (x.status !== 200 && x.status !== 201) return failed(x);
       io.stdout(`\nSaved in your workspace: ${origin}/free\n`); return 0;
     }
-    const at = join(home, "save-key"), old = (await readFile(at, "utf8").catch(() => "")).trim(), known = KEY.test(old);
+    const at = join(home, "save-key"), parts = (await readFile(at, "utf8").catch(() => "")).trim().split(" ");
+    const old = parts.length === 2 && parts[0] === origin && KEY.test(parts[1]) ? parts[1] : null;   // a key belongs to the address it was made for
     const key = `xws_${randomBytes(32).toString("base64url")}`, keySha256 = createHash("sha256").update(key).digest("hex");
-    io.stdout(`\nThis would be sent to ${origin}:\n${JSON.stringify(body, null, 2)}\n\n${known ? "Sent with it: the save key of this terminal, made here last time. If the console does not know it, the result goes again with" : "Sent with it:"} "keySha256": "${keySha256}"\n`
+    io.stdout(`\nThis would be sent to ${origin}:\n${JSON.stringify(body, null, 2)}\n\n${old ? "Sent with it: the save key of this terminal, made for this address last time. If the console does not know it, the result goes again with" : "Sent with it:"} "keySha256": "${keySha256}"\n`
       + "That is a fingerprint (SHA-256) of a new save key made for this terminal just now. The key itself stays here. It does nothing until you tick \"Let this terminal save\" on the page behind the link; then this terminal can send results, and nothing more.\n");
     const yes = io.ask ? await io.ask("Send it? [y/N] ") : null;
     if (yes === null || !/^y(es)?$/i.test(yes.trim())) { io.stdout(io.ask ? "Nothing was sent to the console.\n" : "Nothing was sent to the console: there is no terminal to ask in. In CI set XWATCH_SAVE_KEY.\n"); return 1; }
     sent = true;
-    if (known) {
+    if (old) {
       const x = await post(doFetch, `${origin}/api/free/send`, body, old);
       if (x.status === 200 || x.status === 201) { io.stdout(`Saved in your workspace: ${origin}/free\n`); return 0; }
       if (x.status !== 401) return failed(x);   // 401 = never allowed, or removed: a link again, with a new key
@@ -101,7 +103,7 @@ export async function runSave(argv: readonly string[], env: Env, io: SaveIo, sea
     if (x.status !== 201) return failed(x);
     // the link must be the console's own page and nothing else: an answer can not send the person anywhere
     if (typeof link !== "string" || !link.startsWith(`${origin}/free#`) || !/^xwl_[A-Za-z0-9_-]{43}$/.test(link.slice(`${origin}/free#`.length))) { io.stderr("xwatch save: the console gave an answer this version does not understand.\n"); return 2; }
-    await mkdir(home, { recursive: true, mode: 0o700 }); await writeFile(at, key + "\n", { mode: 0o600 }); await chmod(at, 0o600);
+    await mkdir(home, { recursive: true, mode: 0o700 }); await writeFile(at, `${origin} ${key}\n`, { mode: 0o600 }); await chmod(at, 0o600);
     io.stdout(`Open this link to keep the result. It works once, for 24 hours. Whoever has it can read the result, so share it with care.\n${link}\n`);
     return 0;
   } catch (e) {

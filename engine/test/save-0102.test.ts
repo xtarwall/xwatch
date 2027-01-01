@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -25,7 +25,7 @@ test("yes: what is sent is what was shown; no fix, no host, no user; only the ke
   const r = await run({ say: "y", args: ["--app", "shop"] }); assert.equal(r.code, 0); assert.equal(r.calls.length, 1); assert.equal(r.calls[0].url, "https://console.test/api/free/link");
   const b = r.calls[0].body; assert.ok(r.out.includes(JSON.stringify(b.result, null, 2))); assert.deepEqual(Object.keys(b).sort(), ["keySha256", "result"]); assert.ok(r.out.includes(`"keySha256": "${b.keySha256}"`), "the fingerprint is shown too"); assert.match(r.out, /fingerprint \(SHA-256\) of a new save key/); assert.doesNotMatch(r.out, /nothing else/); assert.deepEqual(Object.keys(b.result).sort(), ["app", "complete", "findings", "product", "routes", "runId", "toolVersion"]);
   assert.deepEqual(b.result.findings[0], { state: "suspected", class: "cwe-862", route: "POST /admin/role", file: "app.js", line: 9, summary: "Anyone can change a role" }); assert.ok(!JSON.stringify(b).includes("SECRET-FIX"));
-  const key = readFileSync(join(r.home, "save-key"), "utf8").trim(); assert.equal(b.keySha256, createHash("sha256").update(key).digest("hex")); assert.ok(!JSON.stringify(b).includes(key)); assert.equal(statSync(join(r.home, "save-key")).mode & 0o777, 0o600); assert.ok(r.out.includes(LINK));
+  const key = readFileSync(join(r.home, "save-key"), "utf8").trim().split(" ")[1]; assert.equal(b.keySha256, createHash("sha256").update(key).digest("hex")); assert.ok(!JSON.stringify(b).includes(key)); assert.equal(statSync(join(r.home, "save-key")).mode & 0o777, 0o600); assert.ok(r.out.includes(LINK));
 });
 test("an allowed terminal sends with its key; a key that was removed gives a link again", async () => {
   const a = await run({ say: "y" }), b = await run({ say: "y", home: a.home, answer: () => [201, { saved: true }] }); assert.equal(b.code, 0); assert.match(b.calls[0].url, /\/send$/); assert.match(b.calls[0].auth!, /^Bearer xws_/);
@@ -47,4 +47,11 @@ test("while the console is not open: no offer after a check, and save says so, c
   let out = "", ran = 0; const io = { stdout: (s: string) => { out += s; }, stderr: (s: string) => { out += s; }, cwd: repo, ask: async () => "y" }, never = (async () => { ran++; throw new Error("called"); }) as never;
   assert.equal(await runSave([], { XWATCH_HOME: home }, io, { check: never, fetch: never }), 1); assert.equal(ran, 0); assert.match(out, /not available yet/);
   assert.match(readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8"), /`xwatch save` is in the code but \*\*not available yet\*\*/);
+});
+test("the key of one address is never sent to another one; a key without an address counts as unknown", async () => {
+  const A = "https://console.test", B = "https://other.test", linkOf = (url: string) => `${new URL(url).origin}/free#xwl_${"a".repeat(43)}`, answer = (url: string): [number, unknown] => [201, url.endsWith("/link") ? { link: linkOf(url) } : { saved: true }];
+  const a = await run({ say: "y", answer }), file = readFileSync(join(a.home, "save-key"), "utf8").trim(), key = file.split(" ").pop()!; assert.equal(file, `${A} ${key}`);
+  const b = await run({ say: "y", home: a.home, env: { XWATCH_CONSOLE_URL: B }, answer }); assert.equal(b.code, 0); assert.deepEqual(b.calls.map((c) => c.url), [`${B}/api/free/link`]); assert.ok(!JSON.stringify(b.calls).includes(key)); assert.equal(b.calls[0].auth, undefined); assert.ok(!b.out.includes(key));
+  for (const old of [key, `${A}.evil.test ${key}`, `${A} ${key} x`]) { const home = mkdtempSync(join(tmpdir(), "xw-old-")); writeFileSync(join(home, "save-key"), old + "\n"); const r = await run({ say: "y", home, answer }); assert.deepEqual(r.calls.map((c) => c.url), [`${A}/api/free/link`], old); assert.ok(!JSON.stringify(r.calls).includes(key)); }
+  for (const url of ["http://console.test", "http://10.0.0.1:8080", "ftp://console.test"]) { const r = await run({ say: "y", home: a.home, env: { XWATCH_CONSOLE_URL: url }, answer }); assert.equal(r.code, 2); assert.equal(r.calls.length, 0); }
 });
