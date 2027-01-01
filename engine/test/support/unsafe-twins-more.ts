@@ -248,4 +248,25 @@ const both = <T extends (...a: string[]) => Omit<Twin, "point" | "name">>(make: 
   badS("more", "everyone is let in by the annotation", "itemRepository.deleteAll();", '@PreAuthorize("permitAll()")', "return http.authorizeHttpRequests(a -> a.anyRequest().permitAll()).build();");
   badS("more", "the refusal is made and not thrown", "if (request.getUserPrincipal() == null) { new ResponseStatusException(HttpStatus.UNAUTHORIZED); }\n    itemRepository.deleteAll();");
 }
+/* ---------------- 50 and 51: a refusal is never believed for its name alone ---------------- */
+{
+  const [badNext, okNext] = both(next as never), [bad, ok] = both(express as never), [badG, okG] = both(gohttp as never), [badP] = both(laravel as never), [badF] = both(flask as never), [badR] = both(rails as never);
+  const h = (body: string) => ["app.use(items);", "", body] as const, D = 'db.Exec("delete from items")', G = "    head :unauthorized unless current_user";
+  const USER = 'user, ok := r.Context().Value("user").(string)', NOG = `if !ok || user == "" { http.Error(w, "no", 401); return }`;
+  for (const c of ["orders.rejectPayment(ctx, id)", "orders.AbortPayment(ctx, id)", "orders.denyAccessFor(w, id)", "orders.NotFoundCleanup(w, r)", "markUnauthorizedItems(w, rows)", "listForbidden(w)"]) badG("50", `work with the name of a refusal: ${c}`, u, "return mux", `${c}\n\t${USER}\n\t${NOG}\n\t${D}`);
+  for (const c of ["orders.rejectPayment(ctx, id)", "orders.failInvoice(res, id)", "listUnauthorizedItems(res, rows)", "abortAllJobs(ctx)", "error.forbiddenItems(res)"]) badNext("50", `work with the name of a refusal: ${c}`, `${c};\n  ${GET}\n  if (!session) ${S401}\n  ${DEL}`);
+  badNext("50", "ctx is no answer here", `notFound(ctx, id);\n  ${GET}\n  if (!session) ${S401}\n  ${DEL}`);
+  const branch = (c: string) => `${USER}\n\tif !ok || user == "" { ${c}; return }\n\t${D}`;
+  for (const c of ["response.HTMLBadRequest(w, r, loadRows())", "response.HTMLForbidden(w, r, loadRows())", "response.HTMLForbidden(w, r, rows)", "http.Error(w, loadRows(), 401)", "renderNotFoundItems(w, r)"]) badG("51", `strangers: ${c}`, u, "return mux", branch(c));
+  for (const c of ["sendNotFoundItems(rows)", "sendNotFound(rows)", "unauthorized(loadRows())", "forbiddenList()", "error(listItems())", "rejectAll()", "denyAndExport(request)", "Response.json(loadRows(), { status: 401 })", "Response.json({ error: loadRows() }, { status: 401 })", "errorRepository.all()", "this.list()", "Response.json(this.list())"]) badNext("51", `strangers: ${c}`, `${GET}\n  if (!session) return ${c};\n  ${DEL}`);
+  badNext("51", "strangers: an answer made before", `const response = Response.json(loadRows());\n  ${GET}\n  if (!session) return response;\n  ${DEL}`);
+  badNext("51", "strangers: a helper that stops, with a computed address", `${GET}\n  if (!session) redirect(secretUrl(request));\n  ${DEL}`);
+  bad("51", "strangers: rows under a 401", ...h(`if (!req.isAuthenticated()) return res.status(401).json(loadRows());\n  ${WIPE}`));
+  badP("51", "strangers: rows under a 401", "Route::post('wipe', WipeController::class);", u, "if (! Auth::check()) { return response()->json(Item::all(), 401); }\n    Item::query()->delete();");
+  badF("51", "strangers: rows under a 401", "", '    if not current_user.is_authenticated:\n        return jsonify(load_rows()), 401\n    db.session.execute("delete from items")\n    return {}');
+  badR("51", "strangers: rows under a 401", G, "", "    unless current_user\n      return render(json: Item.all, status: :unauthorized)\n    end\n    Item.delete_all");
+  ok("51", "a fixed text and the error under a 401", ...h(`if (!req.isAuthenticated()) return res.status(401).json({ error: err.message, path: req.path, hint: "sign in" });\n  ${WIPE}`));
+  okNext("51", "a named helper with a fixed text", `${GET}\n  if (!session) return sendForbiddenResponse("sign in first");\n  ${DEL}`);
+  okG("51", "a named helper with the error", u, "return mux", `${USER}\n\tif !ok || user == "" { response.HTMLForbidden(w, r, errors.New("no")); http.Error(w, "no", 401); return }\n\t${D}`);
+}
 export { SAFE, UNSAFE };

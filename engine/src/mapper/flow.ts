@@ -116,7 +116,7 @@ const DIGEST = /hmac|digest|createHash|hashlib|\bhash\w*\s*\(|\bsign(?:ature)?\w
 const CALLEE = /^\s*(?:await\s+)?((?:[\w$@]+\??(?:\.|->|::)){0,24})(\$?[A-Za-z_]\w*[!?]?)\s*(?:<[^<>()]{0,80}>)?\s*\(/;
 /** a call with one of these words FIRST in its name only looks something up or gets something ready; any other call whose
  *  answer nobody takes does something. `disableAccount` is not `count`, `resetAll` is not `set`. */
-const PREPARES = new Set("connect init initialize log logger limit throttle set header headers parse validate valid check verify cors status wait load get read fetch debug trace metric metrics track start open close lock require ensure assert auth authenticate authorize warn info error print printf println fprintf config configure decode bind unmarshal abort end use prepare measure span cache response res next defer super sleep preload boot with when".split(" "));
+const PREPARES = new Set("connect init initialize log logger limit throttle set header headers parse validate valid check verify cors status wait load get read fetch debug trace metric metrics track start open close lock require ensure assert auth authenticate authorize warn info error print printf println fprintf config configure decode bind unmarshal end use prepare measure span cache response res next defer super sleep preload boot with when".split(" "));
 const LOOKS = new Set("find query select count list exists has is import cookies params form text json body cookie search lookup build make to from new format filter map sort parse resolve compute calculate sum digest hexdigest all any min max len length string int str number array object first last one by current extract cut now date time uuid random hash hmac sign encode encrypt decrypt compare equal match include includes contains in can should may allow known trim lower upper split join slice concat replace keys values entries url path env param input request header session user token crypto buffer promise zod schema safe collect context model model_validate retrieve peek pick client remote route default optional try normalize sanitize clean convert serialize deserialize dump dumps loads".split(" "));
 /** `dbConnect`, `applyRateLimit`: a preparing word at the END counts behind one of these only. */
 const LEADS = new Set("db mongo mongoose redis prisma orm sql apply with run do rate request req app server client".split(" ")), TAILS = new Set("connect connection init limit throttle log logger params headers cookies config context client".split(" "));
@@ -133,11 +133,21 @@ const STATUS_ARG = new RegExp(`^\\s*(?:\\w+\\s*[=:]\\s*)?${BAD_STATUS}(?:\\.valu
 const STATUS_KEY = new RegExp(`(?:^|[{,(\\s])["']?status(?:Code|_code)?["']?\\s*(?:[:=]|=>)\\s*${BAD_STATUS}\\s*(?:[,})]|$)`, "i");
 /** calls that take a status among their arguments. */
 const TAKES_STATUS = /^(?:json\w*|JSON\w*|String|HTML|XML|Status\w*|status|sendStatus|SendStatus|code|sendError|Error|error|abort\w*|Abort\w*|NewHTTPError|NewError|head|make|problem|Problem|text|html|body|view|reply|send|respond\w*|render\w*|Render\w*|write\w*|Write\w*|setStatus|\w*Response\w*|\w*Exception|\w*Error)$/;
-const ERR_HELPER = /^(?:unauthori[sz]ed\w*|un_?authenticated\w*|forbid(?:den)?\w{0,20}|(?:(?:http|html|json|text|xml|send|respond)_?)?(?:bad_?request|not_?found|forbidden|unauthori[sz]ed)\w{0,20}|HttpResponse(?:Forbidden|BadRequest|NotFound|NotAllowed|Gone|ServerError|Unauthorized)|access_?denied\w*|permission_?denied\w*|deny\w*|reject\w*|abort\w*|challenge|(?:validation_?)?problem|conflict|fail(?:ed|ure|_?with\w*)?|(?:send|json|api|http|new|make|create|return|render|response|respond|reply|write|throw|handle|show|to|server|with|wrap|client|internal|auth|status|_){0,4}(?:err|error)s?_?(?:response|json|result|f|page|message|handler|reply)?|invalid_?(?:request|token|credentials|session|input)?|request_\w{0,30}authentication|request_authentication|raise\w{0,30})[!?]?$/i;
+/** Names of helpers that answer with an error: whole words, with the known endings only. `sendNotFoundItems`, `rejectPayment`
+ *  and `AbortPayment` are none. The name alone never decides: what is handed to the helper is read too (`quiet`). */
+const ERR_HELPER = /^(?:(?:send|json|html|text|xml|api|http|new|make|create|return|render|response|respond|reply|write|throw|raise|handle|show|to|server|with|client|internal|auth|status|abort|_){0,4}(?:unauthori[sz]ed|un_?authenticated|forbidden|bad_?request|not_?found|access_?denied|permission_?denied|not_?allowed|conflict|invalid_?(?:request|token|credentials|session)|(?:validation_?)?problem|err(?:or)?s?)_?(?:response|error|exception|json|result|page|handler|reply|message|f)?|HttpResponse(?:Forbidden|BadRequest|NotFound|NotAllowed|Gone|ServerError|Unauthorized)|deny|deny_access|reject|abort|challenge|forbid|fail|request_authentication|request_http_\w{1,12}_authentication)[!?]?$/i;
 const REDIRECT = /redirect|\bto_route\b|\bRedirect|->guest\s*\(/i;
 const SIGN_IN = /(?:log|sign)[-_]?(?:in|on)(?![a-z])|\bsessions?(?:[/_]new)?\b|\bsso\b|\boauth|\bauth\b|unauthori[sz]ed|(?:log|sign)in/i;
+/** an error value: what went wrong, not a record. */
+const ERR_ROOT = /^[$@]?(?:e|ex|exc|err|error|errors|exception|\w+(?:Err|Error|Exception|_err|_error))$/;
+const OF_ERROR = new Set("error errors message getmessage tostring string str format flatten tojson new is as wrap errorf code getcode status issues unwrap join".split(" "));
+const REQUEST_ROOT = /^(?:r|req|request|w|rw|res|reply|writer|c|ctx|context)$/;
+/** calls on the request that hand back what the caller sent. */
+const READS_BACK = new Set("get header headers input query path url context param params method host json status string text html send code type end xml".split(" "));
+/** calls that only put texts together or carry an answer. */
+const SAYS = new Set("t trans __ _ gettext i18n str string sprintf format stringify new map h object response json jsonify text html respond respondtext call send render head status code header headers build body end write writeheader encode newencoder fprint fprintln fprintf jsonresponse httpresponse nextresponse responseentity serverresponse url_for reverse route redirect to back array guest noop abortwithstatus abortwithstatusjson abortwithstatuspurejson abortwitherror sendstatus senderror setstatus statuscode withstatus withjson content problem ok empty fail".split(" "));
 /** words that may stand in a fixed answer beside its texts: they carry no record. */
-const PLAIN = new Set("true false null nil none undefined new map string any interface gin h fiber array err error message msg reason detail title code e t i18n ok success status json response jsonify nextresponse res w r c ctx context req request reply return await jsonresponse httpresponse resp send render end write writeheader encode newencoder fmt fprint fprintln fprintf http encoder body responseentity serverresponse stringify text html url_for reverse route redirect statusfound statusseeother statustemporaryredirect to back guest self this results typedresults list dict empty noop call respond respondtext header headers permanentredirect redirectresponse httpresponseredirect redirecttoaction redirecttopage sendredirect content_type contenttype".split(" "));
+const PLAIN = new Set("true false null nil none undefined new map string any interface gin h fiber array err error message msg reason detail title code e t i18n ok success status json response jsonify nextresponse res w r c ctx context req request reply return await jsonresponse httpresponse resp send render end write writeheader encode newencoder fmt fprint fprintln fprintf http encoder body responseentity serverresponse stringify text html url_for reverse route redirect statusfound statusseeother statustemporaryredirect to back guest self this results typedresults empty noop call respond respondtext header headers permanentredirect redirectresponse httpresponseredirect redirecttoaction redirecttopage sendredirect content_type contenttype".split(" "));
 const ERR_NAME = /^(?:e|err|error|denied|failure|problem|res|response|resp|failed|reject\w*|unauthori\w+|\w*(?:Err|Error|_err|_error|Response))$/;
 const WHO_NAME = /user|auth|session|claims|token|member|account|principal|identity|payload|^me$|caller|uid|^sub$|profile|admin|viewer|actor|owner|^data$|^ok$|login|^found$|exists|valid|cred/i;
 /** names a helper of the repo or a library gives the refusal it hands back. */
@@ -747,7 +757,7 @@ class Walk {
     const m = CALLEE.exec(t.slice(0, 600));
     if (!m || (!kept && NOT_A_WRITE.test(m[1]!))) return false;
     const w = wordsOf(m[2]!);
-    if (!w.length || PREPARES.has(w[0]!) || (kept && (LOOKS.has(w[0]!) || MAKES.test(m[2]!)))) return false;
+    if (!w.length || (w.length === 1 && w[0] === "abort") || PREPARES.has(w[0]!) || (kept && (LOOKS.has(w[0]!) || MAKES.test(m[2]!)))) return false;
     return !(w.length > 1 && LEADS.has(w[0]!) && TAILS.has(w[w.length - 1]!));
   }
   /** walks a list of statements; ok = everyone who is still here is known (or has been refused). */
@@ -878,15 +888,23 @@ class Walk {
     if (this.mode === "gate" && this.pass.test(t)) { this.passed = true; if (!ok) this.bad = true; return { ok, out: false }; }
     // `setTimeout(next, 0)`, `other(req, res, next)`: the way on is given to something that is not read here
     if (this.mode === "gate" && !ok && this.lang === "js" && /[(,]\s*next\s*[,)]/.test(t)) { this.passed = true; this.bad = true; }
-    if (this.w.exit?.test(t.trim())) return { ok: true, out: true };
+    if (this.w.exit?.test(t.trim())) { // `redirect(secretUrl())` stops the handler and still gives something away
+      if (!ok && this.mode === "handler" && /^\s*(?:await\s+)?(?:redirect|permanentRedirect|error|unauthorized|forbidden|notFound|abort|halt|error!)\b/.test(t) && !this.nothing(t, this.c.slice(at.start, at.end))) this.bad = true;
+      return { ok: true, out: true };
+    }
     if (this.mode === "filter" && !ok && this.lang !== "python" && this.lang !== "ruby" && this.pass.test(t)) this.bad = true;
     if (this.mode === "filter" && this.refuses(at, t)) return { ok: true, out: false };
     if (!ok && this.mode === "handler") {
       const c = this.c.slice(at.start, at.end), stops = this.refuses(at, t);
-      if (this.writes(t, c) || (n.fns.length === 0 && this.acts(t) && !stops && !SENDS.test(t) && !(/^\s*(?:await\s+)?[\w$.]+\s*\(\s*(?:w|rw|c|ctx|res|reply|response|writer)\s*[,)]/.test(t) && this.nothing(t, c))) || (SENDS.test(t) && !stops && !this.nothing(t, c))) this.bad = true;
+      if (this.writes(t, c) || (n.fns.length === 0 && this.acts(t) && !stops && !SENDS.test(t) && !(this.answers(t) && this.nothing(t, c))) || ((SENDS.test(t) || ERR_HELPER.test(CALLEE.exec(t.slice(0, 600))?.[2] ?? "")) && !stops && !this.nothing(t, c))) this.bad = true;
       this.said = stops || (this.said && /^(?:await\s+)?(?:res(?:ponse)?\.(?:end|send)\(\s*\)|(?:console|log\w*|slog)\b)/.test(t));
     }
     return { ok, out: false };
+  }
+  /** is the first argument of this call the answer itself? `ctx` is one only where the framework says so. */
+  private answers(t: string): boolean {
+    const a = /^\s*(?:await\s+)?[\w$.]+\s*\(\s*(\w+)\s*[,)]/.exec(t)?.[1];
+    return !!a && (/^(?:w|rw|res|reply|response|writer)$/.test(a) || (/^(?:c|ctx)$/.test(a) && new RegExp(this.lang === "go" ? `\\b${a}\\s+\\*?(?:gin\\.Context|echo\\.Context|fiber\\.Ctx)\\b` : `^[^{]{0,200}\\(\\s*${a}\\b[^{]{0,200}=>`).test(this.m.slice(0, 2_000))));
   }
   /** a refusal that happens for certain: not one behind `flag &&`, inside a `? :`, or a redirect to an address worked out. */
   private refuses(s: Span, t: string): boolean {
@@ -894,20 +912,31 @@ class Walk {
     if (!(this.w.refuse.test(t) || (!!this.o.refuses?.size && [...t.matchAll(/([A-Za-z_]\w*)\s*\(/g)].slice(0, 8).some((x) => this.o.refuses!.has(x[1]!))) || (this.lang === "ruby" && this.w.refuse.test(c)))) return false;
     if (this.split(s, true).length > 1 || this.split(s, false).length > 1 || this.ternary(s)) return false;
     if (REDIRECT.test(t) && !/\b40[13]\b|[uU]nauthori[sz]ed|[fF]orbidden/.test(t)) return this.signIn(t, c);
-    return !(this.lang === "ruby" && /^\s*(?:return\s*\(?\s*)?render\b/.test(t)) || this.nothing(t.replace(/^\s*return\b\s*/, ""), c.replace(/^\s*return\b\s*/, ""));
+    if (this.o.refuses?.size && [...t.matchAll(/([A-Za-z_]\w*)\s*\(/g)].slice(0, 8).some((x) => this.o.refuses!.has(x[1]!))) return true; // read already
+    return /^\s*(?:throw|raise)\b/.test(t) || this.nothing(t.replace(/^\s*return\b\s*/, ""), c.replace(/^\s*return\b\s*/, ""));
   }
   /** a redirect that tells a stranger nothing: to the sign-in page, or to an address written out here. */
   private signIn(t: string, c: string): boolean {
     if (/\bawait\b/.test(t)) return false;
     if (this.lang === "ruby" && /\bredirect_to\s*\(?\s*(?:main_app\.)?\w+_(?:path|url)\s*(?:\)|,|$)/.test(t)) return true;
-    if (this.fixed(t)) return true;
+    if (this.quiet(t, true)) return true;
     const names = c.replace(/^[^(]*\(/, "");
     return SIGN_IN.test(names) && !SENT.test(names.replace(/["'`][^"'`\n]*["'`]/g, (x) => (SIGN_IN.test(x) ? "" : x)).replace(/\b(?:req|request|r)\b\s*[,)]/g, "")) && !/\b\w*(?:[sS]igned|[sS]ign)(?:ed)?_?(?:url|Url|URL)/.test(names);
   }
-  /** nothing in it but texts, numbers and words that carry no record. */
-  private fixed(t: string): boolean {
+    /** Nothing in it but texts, numbers, a status, the request itself, an error, and calls that only put those into words.
+   *  `whole`: the text is all that is handed back, so a bare name (`return response`) may hold anything. */
+  private quiet(t: string, whole: boolean): boolean {
     if (t.length > 2_000 || /`[^`]*\$\{/.test(t)) return false;
-    return [...t.replace(/"[^"\n]*"|'[^'\n]*'|`[^`]*`/g, "\"\"").replace(/(?:""|[\w$-]+)\s*(?::(?![:=])|=>|=(?!=))/g, " ").matchAll(/[A-Za-z_][\w]*/g)].every((x) => PLAIN.has(x[0].toLowerCase()) || ERR_HELPER.test(x[0]));
+    const x = t.replace(/"[^"\n]*"|'[^'\n]*'|`[^`]*`/g, '""').replace(/(?:""|[\w$-]+)\s*(?::(?![:=])|=>|=(?!=))/g, " ");
+    if (whole && /^\s*[$@]?[A-Za-z_]\w*(?:\s*(?:\??\.|->|::)\s*\w+)*\s*$/.test(x)) return TRIVIAL.test(x.trim());
+    for (const m of x.matchAll(/(?<![\w$.>])[$@:]?[A-Za-z_]\w*(?:\s*(?:\??\.|->|::)\s*[A-Za-z_]\w*){0,8}(\s*(?:<[^<>()]{0,80}>)?\s*[({])?|(?<=[)\]}]\s*(?:\??\.|->))\s*([A-Za-z_]\w*)(\s*\()?/g)) {
+      const chain = (m[2] ?? m[0].replace(/[\s<({][\s\S]*$/, "")).trim(), parts = chain.replace(/^[$@:]/, "").split(/\??\.|->|::/), last = parts[parts.length - 1]!.toLowerCase(), root = parts[0]!;
+      if (STATUS_ARG.test(chain) || (root === "codes" && parts.length === 2 && !m[1]) || (ERR_ROOT.test(root) && (!(m[1] || m[3]) || parts.length === 1 || OF_ERROR.has(last)))) continue;
+      if (m[1] || m[3]) { if (SAYS.has(last) || ERR_HELPER.test(last) || /(?:Error|Exception)$/.test(parts[parts.length - 1]!) || (REQUEST_ROOT.test(root) && parts.length > 1 && READS_BACK.has(last))) continue; return false; }
+      if (parts.every((y) => PLAIN.has(y.toLowerCase())) || REQUEST_ROOT.test(root)) continue;
+      return false;
+    }
+    return true;
   }
   /** an early answer that gives a stranger nothing: judged by its outer calls, their status and their arguments. */
   private nothing(t0: string, c0: string, depth = 0): boolean {
@@ -918,11 +947,14 @@ class Walk {
     if (this.lang === "jvm" && /^"redirect:/.test(c)) return !/\+/.test(t) || SIGN_IN.test(c);
     const parts = this.args(0, t.length, t + ")").length > 1 && depth === 0 && this.lang !== "ruby" ? this.args(0, t.length + 1, t + ")") : [];
     if (parts.length > 1) { // `nil, err`, `{"error": 1}, 401`
-      if (this.lang === "python" && STATUS_ARG.test(t.slice(parts[1]!.start, parts[1]!.end))) return true;
+      if (this.lang === "python" && STATUS_ARG.test(t.slice(parts[1]!.start, parts[1]!.end))) return this.quiet(t.slice(parts[0]!.start, parts[0]!.end), false);
       return parts.every((x) => this.nothing(t.slice(x.start, x.end), c.slice(x.start, x.end), 1));
     }
     if (REDIRECT.test(t.slice(0, 200)) && !ERR_HELPER.test(/^\w+/.exec(t)?.[0] ?? "")) return this.signIn(t, c);
-    if (this.lang === "ruby" && /^(?:head|render)\b/.test(t)) return this.args(0, c.length + 1, c + ")").some((x) => /^\s*(?:head\s*\(?|status:)/.test(c.slice(x.start, x.end)) && STATUS_ARG.test(c.slice(x.start, x.end).replace(/^\s*(?:render\s+)?(?:head\s*\(?|status:)\s*/, "").replace(/\)\s*$/, ""))) || STATUS_ARG.test(t.replace(/^head\s*\(?\s*/, "").replace(/\)\s*$/, ""));
+    if (this.lang === "ruby" && /^(?:head|render)\b/.test(t)) return (this.args(0, c.length + 1, c + ")").some((x) => /^\s*(?:head\s*\(?|status:)/.test(c.slice(x.start, x.end)) && STATUS_ARG.test(c.slice(x.start, x.end).replace(/^\s*(?:render\s+)?(?:head\s*\(?|status:)\s*/, "").replace(/\)\s*$/, ""))) || STATUS_ARG.test(t.replace(/^head\s*\(?\s*/, "").replace(/\)\s*$/, ""))) && this.quiet(t.replace(/^(?:head|render)\b/, ""), false);
+    // a name or a status says "refused"; what is handed over with it must carry no record (`unauthorized(loadRows())`)
+    const rest = (from: number) => { const at = t.indexOf("(", from); return at < 0 || this.quiet(t.slice(at).replace(/\)\s*(?:\??\.|->)\s*(?:\w+)\s*\(/g, ") , ("), false) && (from === 0 || this.quiet(t.slice(0, from), false)); };
+    if (this.lang === "ruby" && ERR_HELPER.test(t)) return true; // `access_denied` stands without parentheses
     // the outer calls, one after the other: `res.status(401).json(...)`, `response()->json([...], 401)`
     for (let k = 0, hop = 0; k < t.length && hop < 12; hop++) {
       const m = /[(\[{]/.exec(t.slice(k));
@@ -931,17 +963,17 @@ class Walk {
       if (t[open] === "(") {
         const name = /([A-Za-z_$][\w$]*[!?]?)\s*(?:<[^<>()]{0,80}>)?\s*$/.exec(t.slice(Math.max(0, open - 200), open))?.[1];
         const args = this.args(open + 1, t.length, t).map((x) => [t.slice(x.start, x.end), c.slice(x.start, x.end)] as const);
-        if (name && ERR_HELPER.test(name)) return true;
+        if (name && ERR_HELPER.test(name)) return rest(k);
         if (name === "next" && args.length === 1 && /^\s*(?:e|err|error|new\s+\w*(?:Err|Exception)\w*\b)/i.test(args[0]![0])) return true;
-        if (name && TAKES_STATUS.test(name) && args.some((x) => STATUS_ARG.test(x[0]) || STATUS_ARG.test(x[1]))) return true;
+        if (name && TAKES_STATUS.test(name) && args.some((x) => STATUS_ARG.test(x[0]) || STATUS_ARG.test(x[1]))) return rest(k);
         const last = args[args.length - 1];
-        if (last && (args.length > 1 || /^\s*\w+\s*=(?!=)/.test(last[0])) && STATUS_KEY.test(last[0])) return true;
+        if (last && (args.length > 1 || /^\s*\w+\s*=(?!=)/.test(last[0])) && STATUS_KEY.test(last[0])) return rest(k);
       }
       let d = 0, e = open;
       for (; e < t.length; e++) { const x = t[e]!; if (x === "(" || x === "[" || x === "{") d++; else if ((x === ")" || x === "]" || x === "}") && --d === 0) break; }
       k = e + 1;
     }
-    return this.fixed(t);
+    return this.quiet(t, true);
   }
 
   /** a value handed back: in a handler unknown callers may get errors only; in a gate only the pass counts. */
