@@ -25,7 +25,7 @@ import { PACKAGE_VERSION } from "../version.ts";
 /**
  * The `client` value on the wire, chosen at runtime from package.json (engine/src/version.ts), never a string here.
  * The field is a closed list in the shared schema (CLIENT_VERSIONS) and the live brain refuses any value outside its
- * own copy of that list (0.2.0 to 0.2.14 since XWatch 0.2.14; the build refuses a version missing from it). So the package version is sent when the list has it, else
+ * own copy of that list (0.2.0 to 0.2.15 since XWatch 0.2.15; the build refuses a version missing from it). So the package version is sent when the list has it, else
  * the newest version the list accepts (CLIENT_VERSION). Adding a version to CLIENT_VERSIONS (here AND in the brain's
  * vendored copy, brain first) makes it go out as-is with no other change. engine/test/version.test.ts checks this.
  */

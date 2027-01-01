@@ -486,7 +486,7 @@ same name never hides a value. Library imports are not followed. Not followed ac
 same-package classes, Rust modules and method calls on an instance created in the handler
 (`repo = new Repo(); repo.find(id)`).
 
-Known gaps (0.2.14):
+Known gaps (0.2.15):
 - **PHP names in another case are listed, not followed.** PHP matches class, function and method names in any case. A
   call written in another case than the declaration (`new pinger($h)`, `Run_Ping($h)` or `PINGER::Run($h)` for a
   `class Pinger` / `function run_ping`) is listed under "Not assessed" (calls_unread), so check it by hand.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.15 (2 January 2027)
 
 - With your own OpenAI key and no model named, XWatch now uses `gpt-6-luna`. OpenAI shut down the earlier default,
   `gpt-5-nano`, on 11 December 2026. If you set `XTARWALL_MODEL_CHEAP=openai:gpt-5-nano` yourself, change it too.
