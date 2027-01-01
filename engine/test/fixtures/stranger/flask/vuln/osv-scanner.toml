@@ -1,0 +1,4 @@
+# A sample app that XWatch's own tests read. Its old versions are on purpose; it is never installed, run or shipped.
+[[PackageOverrides]]
+ignore = true
+reason = "test fixture, never installed or shipped"
