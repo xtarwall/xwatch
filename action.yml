@@ -60,7 +60,7 @@ runs:
   using: composite
   steps:
     - name: Set up Node 22
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: "22"
 
@@ -138,7 +138,7 @@ runs:
 
     - name: Upload SARIF to code scanning
       if: inputs.upload-sarif == 'true' && steps.scan.outputs.sarif-file != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
-      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
       with:
         sarif_file: ${{ steps.scan.outputs.sarif-file }}
         category: xwatch
