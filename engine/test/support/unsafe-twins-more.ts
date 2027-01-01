@@ -128,7 +128,7 @@ const both = <T extends (...a: string[]) => Omit<Twin, "point" | "name">>(make: 
 
 /* ---------------- Go ---------------- */
 {
-  const [bad] = both(gohttp as never), [badG] = both(gin as never);
+  const [bad, ok] = both(gohttp as never), [badG] = both(gin as never);
   const USER = 'user, ok := r.Context().Value("user").(string)', D = 'db.Exec("delete from items")';
   bad("22", "strangers get the list", u, "return mux", `${USER}\n\tif !ok || user == "" { json.NewEncoder(w).Encode(rows()); return }\n\t${D}`);
   bad("22", "strangers get a file", u, "return mux", `${USER}\n\tif !ok || user == "" { w.Write(report); return }\n\t${D}`);
@@ -141,6 +141,8 @@ const both = <T extends (...a: string[]) => Omit<Twin, "point" | "name">>(make: 
   SAFE.push({ lang: "go", point: "28", name: "the maker prepares something first", files: maker('if os.Getenv("LOG") != "" { prepare() }'), route: "POST /wipe" });
   bad("more", "a credential that is only there", "if r.Header.Get(\"Authorization\") == \"\" { http.Error(w, \"no\", 401); return }\n\t\tnext.ServeHTTP(w, r)");
   bad("more", "a helper nobody has read says yes", "if !known(r.Header.Get(\"Authorization\")) { http.Error(w, \"no\", 401); return }\n\t\tnext.ServeHTTP(w, r)");
+  ok("22", "handler: a bad request answered, then a signature of our own", u, "return mux", `if r.Header.Get("If-None-Match") != "" { w.WriteHeader(http.StatusNotModified); return }\n\tsum, err := hex.DecodeString(r.PathValue("sum"))\n\tif err != nil { response.HTMLBadRequest(w, r, errors.New("no")); return }\n\tmac := hmac.New(sha256.New, key())\n\tmac.Write(body(r))\n\twant := mac.Sum(nil)\n\tif !hmac.Equal(sum, want) { http.Error(w, "no", 403); return }\n\t${D}`);
+  bad("22", "handler: strangers get the rows from a helper", u, "return mux", `${USER}\n\tif !ok || user == "" { writeRows(w, r); return }\n\t${D}`);
   badG("39", "gin: Abort only while a flag is on", 'if !verifyToken(c.GetHeader("X-Sid")) { if locked { c.AbortWithStatus(401) } }\n\tc.Next()');
   bad("29", "handler: strangers are sent to a computed address", u, "return mux", `${USER}\n\tif !ok || user == "" { http.Redirect(w, r, store.SignedURL(r.FormValue("f")), http.StatusFound); return }\n\t${D}`);
 }
