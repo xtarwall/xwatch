@@ -108,7 +108,7 @@ const WORDS: Record<Exclude<FlowLang, "kotlin">, Words> = {
   ruby: {
     enforce: /(?<![:\w.])(?:authenticate_[a-z]\w{0,40}!|authenticate!|authenticate_or_request_with_http_\w+|doorkeeper_authorize!|require_\w{1,40}!|ensure_\w{1,40}!|authorize_\w{1,40}!|verify_\w{1,40}!|check_\w{1,40}!)(?![\w:])|\bWebhook\.construct_event\b|\bconstruct_event\b/,
     read: /(?<![:\w])(?:current_[a-z]\w{0,30}|user_signed_in\?|signed_in\?|logged_in\?|authenticated\?|secure_compare|valid_signature\?|verify_\w{0,30}(?:token|signature|key|session|webhook|auth)\w{0,10}|valid_\w{0,30}(?:token|key|session)\w{0,10}\?|authenticate_\w{1,40}|find_signed\w*|resume_session|find_session_by_\w+|has_role\?|admin\?|warden)(?![\w:])/,
-    self: /^(?:@?current_[a-z]\w*|Current\.(?:user|session|\w+)|session\s*\[|@(?:user|session|current\w*|account|member)\b|[\w.@&]*\b(?:admin\?|is_admin|superuser\?|staff\?|role|is_moderator\??|moderator\?))/,
+    self: /^(?:[A-Z]\w*\.current\.logged\?|@?current_[a-z]\w*|Current\.(?:user|session|\w+)|session\s*\[|@(?:user|session|current\w*|account|member)\b|[\w.@&]*\b(?:admin\?|is_admin|superuser\?|staff\?|role|is_moderator\??|moderator\?))/,
     guest: null,
     raw: /\brequest\.(?:headers|env|authorization)\b|\bcookies\b|\bparams\s*\[\s*:?["']?\w*(?:token|key)/i,
     exit: /^(?:halt|error!|not_found!?|raise|throw)\b/,
@@ -820,6 +820,9 @@ class Walk {
       const same = kl === "id" || kr === "id" || ((kl === "raw") !== (kr === "raw") && (kl === "raw" || kr === "raw") && !/^["'`]?\s*["'`]?$/.test(rt) && !/^["'`]/.test(rt));
       return same ? (eq ? [true, false] : [false, true]) : NOTHING;
     }
+    // Ruby: `session[:user_id].nil?`, `current_user.blank?`, `.present?`
+    const asks = this.lang === "ruby" ? /(?:&\.|\.)(nil|blank|present)\?$/.exec(t) : null;
+    if (asks && !/&\.$/.test(asks[0].slice(0, 2)) && this.kind({ start, end: start + asks.index }) === "id") return asks[1] === "present" ? [true, false] : [false, true];
     const kd = this.kind(s);
     return kd === "id" ? [true, false] : kd === "neg" ? [false, true] : NOTHING;
   }
@@ -969,6 +972,8 @@ class Walk {
       }
       if (out) continue;
       if (n.k === "if") {
+        // Rails: `return unless require_login`. The filter of the repo that is asked has sent the stranger away by then
+        if (this.lang === "ruby" && this.mode === "filter" && !ok && this.o.enforce?.has(this.text(n.cond).trim().replace(/^!\s*/, ""))) { ok = true; this.saw = true; this.proof.push(this.sources(n.cond)); }
         this.awaited = !/^(?!.*\bawait\b)/s.test(this.text(n.cond)) || !ASYNC_READ.test(this.text(n.cond));
         const v = this.says(n.cond);
         this.awaited = true;
@@ -1019,6 +1024,19 @@ class Walk {
     const body: Span = { start: at.start + (ret?.[0].length ?? 0), end: at.end };
     const eqAt = ret || thrown ? -1 : this.assign(at);
     this.awaited = /\bawait\b/.test(t) || !!ret;
+    // Rails: `respond_to do |format|` with an answer for each format. Every one of them has to send the stranger away
+    if (this.lang === "ruby" && this.mode === "filter" && !ok && /^respond_to\b/.test(t) && n.fns.length === 1) {
+      const all = n.fns[0]!.nodes, no = (x: Node): boolean => {
+        if (x.k === "if") return !!x.else && x.then.length > 0 && x.else.length > 0 && no(x.then[x.then.length - 1]!) && no(x.else[x.else.length - 1]!) && [...x.then, ...x.else].every((y) => y.k !== "stmt" || no(y));
+        if (x.k !== "stmt") return false;
+        const s = this.text(x.at), form = /^format\.\w+[!?]?\s*(?:\([^()]*\))?\s*/.exec(s);
+        if (!form) return this.refuses(x.at, s);
+        if (x.fns.length) return x.fns.length === 1 && x.fns[0]!.nodes.length > 0 && x.fns[0]!.nodes.every(no);
+        const o = s.indexOf("{", form[0].length - 1), e = s.lastIndexOf("}");
+        return o === form[0].length && e > o && this.refuses({ start: x.at.start + o + 1, end: x.at.start + e }, s.slice(o + 1, e).trim());
+      };
+      return { ok: all.length > 0 && all.length <= 24 && all.every((x) => x.k === "stmt" && /^format\./.test(this.text(x.at)) && no(x)), out: false };
+    }
     const inner = (known: boolean) => {
       for (const f of n.fns) {
         // Go: the function that hands jwt.Parse its key. It has to be a key of our own and must not switch the check off
@@ -1116,6 +1134,12 @@ class Walk {
   /** a refusal that happens for certain: not one behind `flag &&`, inside a `? :`, or a redirect to an address worked out. */
   private refuses(s: Span, t: string): boolean {
     const c = this.c.slice(s.start, s.end);
+    if (this.lang === "ruby") {
+      // `head :unauthorized, "WWW-Authenticate" => "..."`: headers only, and `redirect_to signin_path(back_url: url)`
+      if (/^\s*head\s*\(?\s*(?::(?:unauthorized|forbidden)|40[13])\b[^()\[\]#]*\)?\s*$/.test(c)) return true;
+      const to = /^\s*redirect_to\s*\(?\s*(?:new_)?(?:log_?in|sign_?in|(?:\w+_)?session)\w*_(?:path|url)\s*\(([^()]*)\)\s*\)?\s*$/.exec(t);
+      if (to && to[1]!.split(",").every((x) => { const v = /(?:=>|\w:)\s*(\w+)\s*$/.exec(x)?.[1]; return !!v && /^\s*(?:request\.\w+|url_for\b|params\b)/.test(this.from.get(v) ?? ""); })) return true;
+    }
     if (!(this.w.refuse.test(t) || (!!this.o.refuses?.size && [...t.matchAll(/([A-Za-z_]\w*)\s*\(/g)].slice(0, 8).some((x) => this.o.refuses!.has(x[1]!))) || (this.lang === "ruby" && this.w.refuse.test(c)))) return false;
     if (this.split(s, true).length > 1 || this.split(s, false).length > 1 || this.ternary(s)) return false;
     if (REDIRECT.test(t) && !/\b40[13]\b|[uU]nauthori[sz]ed|[fF]orbidden/.test(t)) return this.nothing(t, c);

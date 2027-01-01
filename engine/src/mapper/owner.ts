@@ -119,5 +119,6 @@ export function provesOwner(code: string, masked: string): boolean {
     }
   }
   if (!asked) return false;
-  return work.every((w) => w.own || w.writes && [...w.in].every((x) => (since.get(x) ?? Infinity) < w.at) || !w.writes && [...w.in].every((x) => ok.has(x)) || [...madeBy.values()].some((r) => r.at === w.at && [...r.in].every((x) => ok.has(x))));
+  return work.every((w) => w.own || (w.writes ? [...w.in].every((x) => (since.get(x) ?? Infinity) < w.at)
+    : [...w.in].every((x) => ok.has(x)) || [...madeBy.values()].some((r) => r.at === w.at && [...r.in].every((x) => ok.has(x)))));
 }

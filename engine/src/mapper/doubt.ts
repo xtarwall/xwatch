@@ -46,7 +46,11 @@ const PLACES: Record<string, { head: RegExp; re: RegExp }[]> = {
     { head: PY_HEAD, re: new RegExp(`\\b(g|request|request\\.state|self\\.request|flask\\.g)\\.(user|current_user|auth|account|role|is_admin|user_id)[ \\t]*=(?!=)[ \\t]*([^\\n]{1,300})`, "g") },
     { head: PY_HEAD, re: new RegExp(`\\b(session)[ \\t]*\\[[ \\t]*["']${KEY}["'][ \\t]*\\][ \\t]*=(?!=)[ \\t]*([^\\n]{1,300})`, "g") },
   ],
-  ruby: [{ head: RB_HEAD, re: new RegExp(`\\b(session)[ \\t]*\\[[ \\t]*:?["']?${KEY}["']?[ \\t]*\\][ \\t]*(?:\\|\\|)?=(?!=)[ \\t]*([^\\n]{1,300})`, "g") }],
+  ruby: [
+    // `User.current = User.find(params[:id])`; `User.current = user` in a method hands on what its caller has found
+    { head: RB_HEAD, re: /\b[A-Z]\w*\.(current|user)[ \t]*=(?!=)[ \t]*([^\n]{1,300})/g },
+    { head: RB_HEAD, re: new RegExp(`\\b(session)[ \\t]*\\[[ \\t]*:?["']?${KEY}["']?[ \\t]*\\][ \\t]*(?:\\|\\|)?=(?!=)[ \\t]*([^\\n]{1,300})`, "g") },
+  ],
   php: [
     // Laravel: whoever the caller says he is becomes the signed-in person
     { head: PHP_HEAD, re: /\b(?:Auth::|auth\s*\([^()]*\)\s*->\s*(?:guard\([^()]*\)\s*->\s*)?)(loginUsingId|onceUsingId|login|setUser)\s*\(\s*([^\n;]{1,300})/g },
@@ -71,6 +75,7 @@ export function filledByCaller(files: readonly RepoFile[], lang: "python" | "rub
       const above = since(t, m.index!, head), value = m[m.length - 1]!.replace(/[;)]+\s*$/, "");
       // where people sign in, the name they typed goes into the session after their password was compared
       if (/^(?:session|\$_SESSION|login\w*)$/.test(m[1]!) && !LITERAL.test(value) && /passw|compare|verif|check|valid|authenticate/i.test(above)) continue;
+      if (lang === "ruby" && m[1] !== "session" && (/^(?:@|self\.)?\w+$/.test(value.trim()) && !LITERAL.test(value) || /^[A-Z]\w*\.anonymous$/.test(value.trim()))) { if (/^\w+$/.test(value.trim()) && new RegExp(`\\b${value.trim()}[ \\t]*=(?!=)[^\\n]*(?:\\bparams\\b|\\brequest\\b|\\bcookies\\[|\\.(?:first|new)\\b)`).test(above)) out.add(m[1]!); continue; }
       if (!empty(value, above)) continue;
       const place = lang === "python" && m[2] && m.length > 3 ? m[2] : m[1]!;
       // the framework's own sign-in checks look at these places, whatever they are called
@@ -83,10 +88,20 @@ export function filledByCaller(files: readonly RepoFile[], lang: "python" | "rub
     const body = m[3]!;
     if (!/user_loader\b/.test(m[0]) && byCaller(body) || /^[ \t]*return[ \t]+(?:True|["'{]|\w*(?:[Gg]uest|[Dd]efault)\w*)/m.test(body) && !/check|verif|compar|==|hash|decode|loads|\bin\b/.test(body)) return new Set([EVERYBODY]);
   }
-  if (lang === "ruby") currentUser(mine, out);
+  if (lang === "ruby") { currentUser(mine, out); logged(mine, out); }
   return out;
 }
 
+/** `User.current.logged?`: believed when the app's guest class answers false and nobody else asks the caller. */
+function logged(files: readonly RepoFile[], out: Set<string>): void {
+  let guest = false, seen = 0;
+  for (const f of files) for (const m of f.text.matchAll(/(?:^|\n)[ \t]*def[ \t]+logged\?[ \t]*(?:;[ \t]*|\n[ \t]*)([^\n;]{0,80}?)[ \t]*(?:;[ \t]*|[ \t]|\n[ \t]*)end\b/g)) {
+    seen++;
+    if (m[1] === "false" && /\bclass[ \t]+\w*(?:Anonymous|Guest)\w*/.test(f.text)) guest = true;
+    else if (m[1] !== "true") { out.add("logged?"); return; }
+  }
+  if (!guest || seen !== files.reduce((n, f) => n + (f.text.match(/\bdef[ \t]+logged\?/g)?.length ?? 0), 0)) out.add("logged?");
+}
 /** `current_user` and its friends, where the app writes them itself: believed when they look at a session, a signed cookie
  *  or a token, and doubted when they end in a guest or ask the caller. */
 function currentUser(files: readonly RepoFile[], out: Set<string>): void {

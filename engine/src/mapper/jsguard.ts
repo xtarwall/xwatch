@@ -344,6 +344,8 @@ export class JsGuards {
       for (; e < masked.length; e++) { const c = masked[e]!; if (c === "(" || c === "[" || c === "{") d++; else if (c === ")" || c === "]" || c === "}") { if (d === 0) break; d--; } else if (c === "," && d === 0) break; }
       return this.trusted(file, code.slice(s, e), masked.slice(s, e), depth + 1);
     }
+    // a function written in place: judged by what it does, and it then counts as a sign-in check of its own
+    if (/^(?:async\s+)?(?:function\b|\([^()]*\)\s*(?::[^=(){};]{0,120})?=>|[A-Za-z_$][\w$]*\s*=>)/.test(m)) return !FOUR_PARAMETERS.test(m) && holds(code.slice(at, at + m.length), m, "js", "gate", { doubt: this.doubt(), always: this.always(file) }) ? "requireAuth" : "";
     return this.piece(file, code, masked) ? code.trim() : "";
   }
 }

@@ -112,6 +112,8 @@ const READS_INPUT = /\b(req|request)\.(json|formData|text)\s*\(|\breq\.body\b|\b
 const RATE = /\b(ratelimit|rateLimit|rateLimiter|RateLimiter|Ratelimit|limiter|slowDown|throttle|withRateLimit)\b/;
 const IDEMP = /idempotency|idempotencyKey|\bupsert\s*\(|\bonConflict\w*\s*\(|ON CONFLICT|\bprocessedEvents?\b|\bprocessed_events\b|\balreadyProcessed\b|\bisDuplicate\b|\bdedupe\w*\b/i;
 
+const PERSON_PLACE = /\b(?:req|request|ctx|c|res)\??\.(?:user\b|auth\b|session\b|locals\b|state\b|headers\b|cookies\b)/;
+
 export function handlerFacts(h: HandlerInput, sig: RepoSignals): HandlerFacts {
   const own = h.code + "\n" + h.wrappers;
   const scan = h.above ? own + "\n" + h.above : own;
@@ -123,7 +125,9 @@ export function handlerFacts(h: HandlerInput, sig: RepoSignals): HandlerFacts {
   const named = (x: string): AuthKind | null => SIG.test(x) ? "signature" : ADMIN.test(x) ? "admin" : APIKEY.test(x) ? "api_key" : SESSION.test(x) ? "session" : null;
   // a name says which check it is; it counts only where it stands in the way of the work (flow.ts), or in front of the route
   const front = named(h.trusted ?? ""), inside = named(h.code);
-  const proven = inside && inside !== front ? proof(h.code, h.masked, "js", "handler", h.flow) : null;
+  // `if (!req.user) return 401`: no name of a check, and still one. It counts when the statements prove it
+  const plain = !inside && !front && PERSON_PLACE.test(h.masked) && /\b40[13]\b|[uU]nauthori[sz]ed|[fF]orbidden|\bredirect\b/.test(h.masked);
+  const proven = (inside && inside !== front) || plain ? proof(h.code, h.masked, "js", "handler", h.flow) : null;
   // the kind is the one of the check that held, not of a name that stands elsewhere in the handler
   const kind = proven === null ? null : inside === "session" ? inside : named(proven) ?? "session";
   if (kind && (kind !== "session" || !front)) guard = kind;
