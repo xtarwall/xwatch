@@ -7,10 +7,13 @@ import assert from "node:assert/strict";
 import { mapFiles } from "../src/mapper/map.ts";
 import { SAFE_APPS, UNSAFE_APPS } from "./support/unsafe-apps.ts";
 import { KNOWN_GAPS, MORE_SAFE, MORE_UNSAFE } from "./support/unsafe-apps-more.ts";
+import { SECOND_SAFE, SECOND_UNSAFE } from "./support/unsafe-apps-second.ts";
 import { STRICT_SAFE, STRICT_UNSAFE } from "./support/unsafe-apps-strict.ts";
 
 type App = { name: string; route: string; files: Record<string, string>; why?: string };
 const PROTECTED = new Set(["session", "admin", "api_key", "signature"]);
+/** safe apps of the second attack that are not known: honest, and no more of them than these. */
+const SAFE_NOT_KNOWN: string[] = ["one row looked up by the token"];
 const files = (f: Record<string, string>) => Object.entries(f).map(([path, text]) => ({ path, text }));
 const at = (r: ReturnType<typeof mapFiles>, route: string) => r.allRoutes.filter((x) => `${x.method} ${x.path}` === route || (x.path === route.split(" ")[1] && !/^(GET|POST|PUT|DELETE|PATCH)$/.test(x.method)));
 
@@ -33,6 +36,15 @@ test("18 safe apps: no false finding, and the ones that were judged still are", 
     if (hits.some((x) => x.facts.guard === "unknown")) unknown.push(a.name);
   }
   assert.deepEqual(unknown, ["fa-safe-hook", "ho-safe", "axum-safe", "2go-safe-wrapped"]);
+});
+test("the second attack: 185 unsafe apps, none reads as protected; 31 of the 32 safe ones are judged", () => {
+  type Second = { lang: string; name: string; route: string; files: Record<string, string>; owner?: true };
+  const plain = (s: string) => s.replace(/:\w+|\{[^}]*\}|\[[^\]]*\]/g, ":x").replace(/\/$/, "");
+  const look = (a: Second) => mapFiles(files(a.files)).allRoutes.filter((x) => plain(`${x.method} ${x.path}`) === plain(a.route)).map((x) => x.facts);
+  assert.equal(SECOND_UNSAFE.length, 185);
+  assert.deepEqual((SECOND_UNSAFE as Second[]).filter((a) => { const h = look(a); return h.length > 0 && h.every((x) => a.owner ? x.ownerCheck === "yes" : PROTECTED.has(x.guard)); }).map((a) => a.name), []);
+  // a row looked up by a token in the handler itself, without the name of a check: how old the token is is not asked
+  assert.deepEqual((SECOND_SAFE as Second[]).filter((a) => !look(a).every((x) => PROTECTED.has(x.guard))).map((a) => a.name), SAFE_NOT_KNOWN);
 });
 test("further roads to the same holes", () => {
   const guard = (f: Record<string, string>) => mapFiles(files(f)).allRoutes.filter((x) => x.path.endsWith("/purge")).map((x) => x.facts.guard);
