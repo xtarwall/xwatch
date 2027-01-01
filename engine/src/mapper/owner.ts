@@ -78,7 +78,7 @@ export function provesOwner(code: string, masked: string): boolean {
     const person = (WHO_CALL.test(a[2]!) && !db) || (isMe().test(rhs) && !db && !mine.size);
     for (const [key, name] of names) {
       me.delete(name); from.delete(name);
-      if (person) { if (names.length === 1 && a[1]![0] !== "{" || /user|session|auth|account|claims|owner|sub|org|tenant|data/i.test(key)) me.add(name); }
+      if (person) { if (names.length === 1 && a[1]![0] !== "{" || /user|session|auth|account|claims|owner|sub|org|tenant|data/i.test(key + " " + name)) me.add(name); }
       else if (db) madeBy.set(name, { in: mine, at: n });
       else if (mine.size || /\b(?:params|body|query|searchParams)\b|\.json\s*\(\s*\)|\bformData\s*\(/.test(a[2]!)) from.set(name, a[1]![0] === "{" ? key : [...mine][0] ?? name);
     }
