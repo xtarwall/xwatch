@@ -14,7 +14,8 @@ import type { RepoFile } from "./files.ts";
 import { importsOf, literalAt, matchClose, splitArgs } from "./source.ts";
 import type { Source } from "./source.ts";
 import { resolveSpec } from "./node.ts";
-import { fills, holds } from "./flow.ts";
+import { PERSON_PLACE } from "./facts.ts";
+import { fills, holds, proof } from "./flow.ts";
 import type { FlowOptions } from "./flow.ts";
 import { EVERYBODY, NO_APP_CODE } from "./limits.ts";
 
@@ -345,7 +346,7 @@ export class JsGuards {
       return this.trusted(file, code.slice(s, e), masked.slice(s, e), depth + 1);
     }
     // a function written in place: judged by what it does, and it then counts as a sign-in check of its own
-    if (/^(?:async\s+)?(?:function\b|\([^()]*\)\s*(?::[^=(){};]{0,120})?=>|[A-Za-z_$][\w$]*\s*=>)/.test(m)) return !FOUR_PARAMETERS.test(m) && holds(code.slice(at, at + m.length), m, "js", "gate", { doubt: this.doubt(), always: this.always(file) }) ? "requireAuth" : "";
+    if (/^(?:async\s+)?(?:function\b|\([^()]*\)\s*(?::[^=(){};]{0,120})?=>|[A-Za-z_$][\w$]*\s*=>)/.test(m)) return !FOUR_PARAMETERS.test(m) && PERSON_PLACE.test(proof(code.slice(at, at + m.length), m, "js", "gate", { doubt: this.doubt(), always: this.always(file) }) ?? "") ? "requireAuth" : "";
     return this.piece(file, code, masked) ? code.trim() : "";
   }
 }

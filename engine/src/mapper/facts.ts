@@ -112,7 +112,8 @@ const READS_INPUT = /\b(req|request)\.(json|formData|text)\s*\(|\breq\.body\b|\b
 const RATE = /\b(ratelimit|rateLimit|rateLimiter|RateLimiter|Ratelimit|limiter|slowDown|throttle|withRateLimit)\b/;
 const IDEMP = /idempotency|idempotencyKey|\bupsert\s*\(|\bonConflict\w*\s*\(|ON CONFLICT|\bprocessedEvents?\b|\bprocessed_events\b|\balreadyProcessed\b|\bisDuplicate\b|\bdedupe\w*\b/i;
 
-const PERSON_PLACE = /\b(?:req|request|ctx|c|res)\??\.(?:user\b|auth\b|session\b|locals\b|state\b|headers\b|cookies\b)/;
+/** the places a framework keeps the signed-in person in. A header compared with a key that may not be set is not one of them. */
+export const PERSON_PLACE = /\b(?:req|request|ctx|c|res)\??\.(?:user\b|auth\b|session\b|locals\b|state\b)/;
 
 export function handlerFacts(h: HandlerInput, sig: RepoSignals): HandlerFacts {
   const own = h.code + "\n" + h.wrappers;
@@ -129,7 +130,7 @@ export function handlerFacts(h: HandlerInput, sig: RepoSignals): HandlerFacts {
   const plain = !inside && !front && PERSON_PLACE.test(h.masked) && /\b40[13]\b|[uU]nauthori[sz]ed|[fF]orbidden|\bredirect\b/.test(h.masked);
   const proven = (inside && inside !== front) || plain ? proof(h.code, h.masked, "js", "handler", h.flow) : null;
   // the kind is the one of the check that held, not of a name that stands elsewhere in the handler
-  const kind = proven === null ? null : inside === "session" ? inside : named(proven) ?? "session";
+  const kind = proven === null || (plain && !PERSON_PLACE.test(proven)) ? null : inside === "session" ? inside : named(proven) ?? "session";
   if (kind && (kind !== "session" || !front)) guard = kind;
   else if (front) guard = front;
   else if (!inside && !named(h.wrappers) && !named(h.above ?? "") && h.bodyKnown && !sig.globalGuard && !AUTHISH_CALL.test(maskedScan)
