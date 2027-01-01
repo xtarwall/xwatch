@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { mapFiles } from "../src/mapper/map.ts";
 import { SAFE_APPS, UNSAFE_APPS } from "./support/unsafe-apps.ts";
 import { KNOWN_GAPS, MORE_SAFE, MORE_UNSAFE } from "./support/unsafe-apps-more.ts";
+import { STRICT_SAFE, STRICT_UNSAFE } from "./support/unsafe-apps-strict.ts";
 
 type App = { name: string; route: string; files: Record<string, string>; why?: string };
 const PROTECTED = new Set(["session", "admin", "api_key", "signature"]);
@@ -38,6 +39,11 @@ test("further roads to the same holes", () => {
   const all = (o: object) => Object.entries(o as Record<string, Record<string, string>>);
   assert.deepEqual(all(MORE_UNSAFE).filter(([, f]) => { const g = guard(f); return !g.length || g.every((x) => PROTECTED.has(x)); }).map(([n]) => n), []);
   assert.deepEqual(all(MORE_SAFE).filter(([, f]) => { const g = guard(f); return !g.length || !g.every((x) => PROTECTED.has(x)); }).map(([n]) => n), ["flask g from session"]); // not known is honest there
+});
+test("a check that is there and turns nobody away, and the same check done right", () => {
+  const guard = (f: Record<string, string>) => mapFiles(files(f)).allRoutes.filter((x) => x.path.endsWith("/purge")).map((x) => x.facts.guard);
+  assert.deepEqual(Object.entries(STRICT_UNSAFE as Record<string, Record<string, string>>).filter(([, f]) => { const g = guard(f); return !g.length || g.every((x) => PROTECTED.has(x)); }).map(([n]) => n), []);
+  assert.deepEqual(Object.entries(STRICT_SAFE as Record<string, Record<string, string>>).filter(([, f]) => { const g = guard(f); return !g.length || !g.every((x) => PROTECTED.has(x)); }).map(([n]) => n), []);
 });
 test("what docs/COVERAGE.md says can still fool it is still true: close one, take it off the page", () => {
   for (const [n, f] of Object.entries(KNOWN_GAPS as Record<string, Record<string, string>>)) assert.ok(mapFiles(files(f)).allRoutes.filter((x) => x.path.endsWith("/purge")).every((x) => PROTECTED.has(x.facts.guard)), n);
