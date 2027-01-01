@@ -12,7 +12,10 @@ const quadratic = (n: number) => { const a = data(n); return () => { let c = 0; 
 test("W13A-3 selftest: a quadratic stand-in FAILS the growth check at 2x and 4x, a linear one passes", () => {
   quadratic(500)(); linear(1_000_000)(); linear(40_000_000)(); // warm-up: JIT tiering must not skew the base
   for (const g of [2, 4]) {
-    const q = growth(quadratic(2_500), quadratic(2_500 * g), g, 3);
+    // warm up the very work that is measured, as growthCal does: on a cold shared machine the first base runs were slow (24.3 ms
+    // instead of about 15), which makes a quadratic look linear. The bound and the attempts stay the same.
+    const qa = quadratic(2_500), qb = quadratic(2_500 * g); for (let i = 0; i < 4; i++) { qa(); qb(); }
+    const q = growth(qa, qb, g, 5);
     assert.ok(!q.ok, `quadratic must fail: ${q.msg}`);
     const l = growth(linear(40_000_000), linear(40_000_000 * g), g, 3);
     assert.ok(l.ok, `linear must pass: ${l.msg}`);
