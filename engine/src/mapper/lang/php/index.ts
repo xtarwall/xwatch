@@ -545,7 +545,9 @@ export function mapPhp(files: RepoFile[]): PhpMapResult {
       let g = applyNames(NO_GUARDS, groups.get(name) ?? [], aliases);
       // a group we cannot see (Laravel 11 keeps web / api inside the framework) never says "no rate limit"
       if (name === "api") g = { ...g, rate: g.rate || apiThrottle, rateUnknown: !kernel && !apiThrottle };
-      g = { ...g, kinds: g.kinds.filter((k) => k !== "session" && k !== "admin" && k !== "api_key"), weak: g.weak || g.kinds.some((k) => k !== "clear") };
+      // Laravel 11: `withRouting(api: ...)` puts the file into the group `api`, and the group is written out in the same file
+      const wired = !!boot && !kernel && !changed && groups.has(name) && new RegExp(`\\bwithRouting\\s*\\([^()]*\\b${name}\\s*:`).test(boot.src.masked);
+      if (!wired) g = { ...g, kinds: g.kinds.filter((k) => k !== "session" && k !== "admin" && k !== "api_key"), weak: g.weak || g.kinds.some((k) => k !== "clear") };
       return g;
     };
 
