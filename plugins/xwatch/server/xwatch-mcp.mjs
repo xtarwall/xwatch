@@ -31886,10 +31886,38 @@ function matchRefuses(masked, from) {
   const own2 = next ? arm.slice(0, next.index) : arm;
   return /\breturn\b|\bErr\s*\(|\bpanic!/.test(own2) || DENY7.test(own2);
 }
+function asksWithMark(text6, n) {
+  let left = 2e4;
+  for (const m of text6.matchAll(new RegExp(`(?<![\\w.!])${n}\\b`, "g"))) {
+    let i = m.index + m[0].length;
+    for (; left > 0; left--) {
+      while (/\s/.test(text6[i] ?? "")) {
+        i++;
+        left--;
+      }
+      if (text6[i] === "?") return true;
+      const call = /^\.\s{0,20}\w{1,80}\s{0,20}\(/.exec(text6.slice(i, i + 130));
+      if (!call) break;
+      i += call[0].length;
+      for (let d = 1; d > 0 && i < text6.length && left > 0; i++, left--) {
+        const c = text6[i];
+        if (c === "(") d++;
+        else if (c === ")") d--;
+        else if (c === ";") {
+          left--;
+          break;
+        }
+      }
+      if (text6[i - 1] !== ")") break;
+    }
+    if (left <= 0) return false;
+  }
+  return false;
+}
 function unasked(lead, rest, after) {
   const n = /^let\s+(?:mut\s+)?(\w+)\s*(?::[^=]{0,200})?=(?:[^=]|$)/.exec(lead)?.[1];
   if (!n || /\?\s*$|\?\s*\.|\b(?:unwrap|expect)\s*\(/.test(rest)) return false;
-  if (new RegExp(`\\breturn\\s+${n}\\b|(?<![\\w.!])${n}\\s*(?:\\.\\s*\\w+\\s*\\([^;{}]{0,300}\\)\\s*)*\\?|\\b${n}\\s*\\.\\s*(?:unwrap|expect)\\s*\\(`).test(after)) return false;
+  if (new RegExp(`\\breturn\\s+${n}\\b|\\b${n}\\s*\\.\\s*(?:unwrap|expect)\\s*\\(`).test(after) || asksWithMark(after, n)) return false;
   let looks = 0;
   for (const x of after.matchAll(new RegExp(`\\b(if|match)\\b([^{};]{0,300}(?<![\\w.])${n}\\b[^{};]{0,300})\\{`, "g"))) {
     if (++looks > 20) return true;

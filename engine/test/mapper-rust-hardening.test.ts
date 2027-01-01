@@ -233,3 +233,11 @@ test("nested layer arguments 20,000 deep stay linear and never 'none'", () => {
   const g = timed("20k nested layer args", () => guardOf(ax(`fn app() -> Router { Router::new().route("/zone", get(page)).layer(from_fn(${inner})) }`), "GET /zone"));
   assert.notEqual(g, "none");
 });
+
+test("a named result with a long chain of calls and no end is read in linear time (one pattern for the chain hung on it)", async () => {
+  const { bodyChecks } = await import("../src/mapper/lang/rust/facts.ts");
+  for (const tail of [".a(b)".repeat(40) + ".a()".repeat(40), ".map_err(f())".repeat(60), ".x(" + "(".repeat(3_000)]) {
+    const body = `{ let checked = decode::<Claims>(token, &key, &v);\n checked${tail} x;\n next.run(req).await }`, t = performance.now();
+    bodyChecks(body, body); assert.ok(performance.now() - t < 1_000, `${tail.slice(0, 30)}: ${Math.round(performance.now() - t)} ms`);
+  }
+});

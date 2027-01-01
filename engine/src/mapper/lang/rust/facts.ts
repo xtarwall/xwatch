@@ -220,11 +220,29 @@ function matchRefuses(masked: string, from: number): boolean {
   const own = next ? arm.slice(0, next.index) : arm;
   return /\breturn\b|\bErr\s*\(|\bpanic!/.test(own) || DENY.test(own);
 }
+/** `checked?` or `checked.map_err(|e| ..)?`. Walked once from the name on, each bracket counted: one pattern for the whole chain takes exponential time on a hostile file. */
+function asksWithMark(text: string, n: string): boolean {
+  let left = 20_000;
+  for (const m of text.matchAll(new RegExp(`(?<![\\w.!])${n}\\b`, "g"))) {
+    let i = m.index! + m[0].length;
+    for (; left > 0; left--) {
+      while (/\s/.test(text[i] ?? "")) { i++; left--; }
+      if (text[i] === "?") return true;
+      const call = /^\.\s{0,20}\w{1,80}\s{0,20}\(/.exec(text.slice(i, i + 130));
+      if (!call) break;
+      i += call[0].length;
+      for (let d = 1; d > 0 && i < text.length && left > 0; i++, left--) { const c = text[i]; if (c === "(") d++; else if (c === ")") d--; else if (c === ";") { left--; break; } }
+      if (text[i - 1] !== ")") break;
+    }
+    if (left <= 0) return false;   // too much to read: not asked, so the check is not believed
+  }
+  return false;
+}
 /** `let checked = decode(..);`: is there no place behind it where a failure of it refuses or leaves? Looking is not enough. */
 function unasked(lead: string, rest: string, after: string): boolean {
   const n = /^let\s+(?:mut\s+)?(\w+)\s*(?::[^=]{0,200})?=(?:[^=]|$)/.exec(lead)?.[1];
   if (!n || /\?\s*$|\?\s*\.|\b(?:unwrap|expect)\s*\(/.test(rest)) return false;
-  if (new RegExp(`\\breturn\\s+${n}\\b|(?<![\\w.!])${n}\\s*(?:\\.\\s*\\w+\\s*\\([^;{}]{0,300}\\)\\s*)*\\?|\\b${n}\\s*\\.\\s*(?:unwrap|expect)\\s*\\(`).test(after)) return false;
+  if (new RegExp(`\\breturn\\s+${n}\\b|\\b${n}\\s*\\.\\s*(?:unwrap|expect)\\s*\\(`).test(after) || asksWithMark(after, n)) return false;
   let looks = 0;
   for (const x of after.matchAll(new RegExp(`\\b(if|match)\\b([^{};]{0,300}(?<![\\w.])${n}\\b[^{};]{0,300})\\{`, "g"))) {
     if (++looks > 20) return true;
