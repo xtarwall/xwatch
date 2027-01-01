@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- `xwatch save`: keep the result of a check in the free Xtarwall console, or show it to a teammate. It prints the exact
-  body first and sends it only after your yes, then gives a one-time link (24 hours). In CI it needs your own key,
-  `XWATCH_SAVE_KEY`. Everything still works without it and without an account. `xwatch check` names the command in one line
-  at most once a day; `XWATCH_NO_SAVE_HINT=1` switches that line off.
+- `xwatch save` is in the code but **not available yet**: the free Xtarwall console it sends to is not open. Until then the
+  command says so and sends nothing, and `xwatch check` does not name it. When it opens: it prints the result it would send
+  and the fingerprint (SHA-256) of a save key made for your terminal, sends both only after your yes, then gives a one-time
+  link (24 hours). The key itself is not sent before you allow it on that page. In CI it needs your own key, `XWATCH_SAVE_KEY`.
+  Everything works without it and without an account.
 - With your own OpenAI key and no model named, XWatch now uses `gpt-6-luna`. OpenAI shut down the earlier default,
   `gpt-5-nano`, on 11 December 2026. If you set `XTARWALL_MODEL_CHEAP=openai:gpt-5-nano` yourself, change it too.
 

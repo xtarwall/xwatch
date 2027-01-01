@@ -2,7 +2,9 @@
  * `xwatch save`: keep the result of a check in the free Xtarwall console, or show it to a teammate. Only this command sends anything.
  *
  *   1. Runs the same check as `xwatch check` and prints the same complete report. Nothing is held back for the console.
- *   2. Prints the EXACT body it would send and asks. No, no answer or no terminal = nothing is sent (exit 1).
+ *   2. Prints everything it would send and asks: the result, and the SHA-256 of a save key that it just made for this terminal (never the key).
+ *      A terminal that was allowed before sends its save key itself, as a header: that is said too. No, no answer or no terminal = nothing
+ *      goes to the console (exit 1). The check before it follows its own consent for the free brain, exactly as `xwatch check` does.
  *   3. Terminal: POST <console>/api/free/link; prints a one-time link (24 hours). The secret is behind "#", so a browser sends it to no
  *      server. No finding, path or host name is in the link. Opening it needs an account; who does not open it has sent nothing for good.
  *   4. CI: with XWATCH_SAVE_KEY (a key made in the console, kept as a secret): POST <console>/api/free/send. No question, no link.
@@ -27,9 +29,13 @@ import { clean, consoleOrigin } from "./login.ts";
 export const SAVE_USAGE = "usage: xwatch save [--repo <dir>] [--app <name>]   (runs the check, shows what would be sent, asks, then gives you a one-time link; in CI set XWATCH_SAVE_KEY)";
 export const SAVE_HINT = "Keep this result or share it with your team: xwatch save";
 const MAX_FINDINGS = 200, TIMEOUT_MS = 15_000, KEY = /^xws_[A-Za-z0-9_-]{43}$/, DAY = 86_400_000;
+/** Is the free console open to everybody? NOT YET: until it is, `xwatch check` does not name it and `xwatch save` says so, checks nothing and
+ *  sends nothing. Set to true in the release that comes after the console was switched on. An own XWATCH_CONSOLE_URL works before that. */
+export const CONSOLE_OPEN: boolean = false;
+export const NOT_YET = "The free console is not available yet. Nothing was sent to it. xwatch check shows your complete result without it.";
 type Env = { [k: string]: string | undefined };
 export interface SaveIo { stdout: (s: string) => void; stderr: (s: string) => void; cwd: string; /** unset = no terminal: nobody can say yes */ ask?: (q: string) => Promise<string | null> }
-export interface SaveSeams { check?: (top: string, deps: AppCheckDeps) => Promise<AppCheckResult>; fetch?: typeof fetch; homedir?: () => string; now?: () => number }
+export interface SaveSeams { check?: (top: string, deps: AppCheckDeps) => Promise<AppCheckResult>; fetch?: typeof fetch; homedir?: () => string; now?: () => number; open?: boolean }
 
 /** exactly what is sent: see the list above. */
 export function resultBody(r: AppCheckResult, app: string, runId: string) {
@@ -57,8 +63,9 @@ export async function runSave(argv: readonly string[], env: Env, io: SaveIo, sea
     i++;
   }
   const origin = consoleOrigin(env), ci = env.XWATCH_SAVE_KEY;
-  if (!origin) { io.stderr("xwatch save: XWATCH_CONSOLE_URL must be an https:// URL. Nothing was sent.\n"); return 2; }
-  if (ci !== undefined && !KEY.test(ci)) { io.stderr("xwatch save: XWATCH_SAVE_KEY is not a save key (xws_...). Nothing was sent.\n"); return 2; }
+  if (!origin) { io.stderr("xwatch save: XWATCH_CONSOLE_URL must be an https:// URL. Nothing was sent to the console.\n"); return 2; }
+  if (ci !== undefined && !KEY.test(ci)) { io.stderr("xwatch save: XWATCH_SAVE_KEY is not a save key (xws_...). Nothing was sent to the console.\n"); return 2; }
+  if (!(seams.open ?? CONSOLE_OPEN) && !env.XWATCH_CONSOLE_URL) { io.stderr(`xwatch save: ${NOT_YET}\n`); return 1; }
   const doFetch = seams.fetch ?? fetch;
   let sent = false;
   try {
@@ -77,18 +84,19 @@ export async function runSave(argv: readonly string[], env: Env, io: SaveIo, sea
       if (x.status !== 200 && x.status !== 201) return failed(x);
       io.stdout(`\nSaved in your workspace: ${origin}/free\n`); return 0;
     }
-    io.stdout(`\nThis would be sent to ${origin}, and nothing else:\n${JSON.stringify(body, null, 2)}\n`);
+    const at = join(home, "save-key"), old = (await readFile(at, "utf8").catch(() => "")).trim(), known = KEY.test(old);
+    const key = `xws_${randomBytes(32).toString("base64url")}`, keySha256 = createHash("sha256").update(key).digest("hex");
+    io.stdout(`\nThis would be sent to ${origin}:\n${JSON.stringify(body, null, 2)}\n\n${known ? "Sent with it: the save key of this terminal, made here last time. If the console does not know it, the result goes again with" : "Sent with it:"} "keySha256": "${keySha256}"\n`
+      + "That is a fingerprint (SHA-256) of a new save key made for this terminal just now. The key itself stays here. It does nothing until you tick \"Let this terminal save\" on the page behind the link; then this terminal can send results, and nothing more.\n");
     const yes = io.ask ? await io.ask("Send it? [y/N] ") : null;
-    if (yes === null || !/^y(es)?$/i.test(yes.trim())) { io.stdout(io.ask ? "Nothing was sent.\n" : "Nothing was sent: there is no terminal to ask in. In CI set XWATCH_SAVE_KEY.\n"); return 1; }
+    if (yes === null || !/^y(es)?$/i.test(yes.trim())) { io.stdout(io.ask ? "Nothing was sent to the console.\n" : "Nothing was sent to the console: there is no terminal to ask in. In CI set XWATCH_SAVE_KEY.\n"); return 1; }
     sent = true;
-    const at = join(home, "save-key"), old = (await readFile(at, "utf8").catch(() => "")).trim();
-    if (KEY.test(old)) {
+    if (known) {
       const x = await post(doFetch, `${origin}/api/free/send`, body, old);
       if (x.status === 200 || x.status === 201) { io.stdout(`Saved in your workspace: ${origin}/free\n`); return 0; }
       if (x.status !== 401) return failed(x);   // 401 = never allowed, or removed: a link again, with a new key
     }
-    const key = `xws_${randomBytes(32).toString("base64url")}`;
-    const x = await post(doFetch, `${origin}/api/free/link`, { result: body, keySha256: createHash("sha256").update(key).digest("hex") });
+    const x = await post(doFetch, `${origin}/api/free/link`, { result: body, keySha256 });
     const link = x.json.link;
     if (x.status !== 201) return failed(x);
     // the link must be the console's own page and nothing else: an answer can not send the person anywhere
@@ -98,15 +106,15 @@ export async function runSave(argv: readonly string[], env: Env, io: SaveIo, sea
     return 0;
   } catch (e) {
     if (e instanceof RepoRefusal) io.stderr(`xwatch save: ${e.code}: ${e.message}\n`);
-    else io.stderr(sent || ci !== undefined ? `xwatch save: could not reach ${origin}. Your result above is complete.\n` : `xwatch save: failed: ${clean(e instanceof Error ? e.message : String(e))}. Nothing was sent.\n`);
+    else io.stderr(sent || ci !== undefined ? `xwatch save: could not reach ${origin}. Your result above is complete.\n` : `xwatch save: failed: ${clean(e instanceof Error ? e.message : String(e))}. Nothing was sent to the console.\n`);
     return 2;
   }
 }
 
-/** The one line below a complete report: only for a person at a terminal, at most once a day, off with XWATCH_NO_SAVE_HINT=1 (or
+/** The one line below a complete report: only when the console is open, for a person at a terminal, at most once a day, off with XWATCH_NO_SAVE_HINT=1 (or
  *  XWATCH_NO_TIPS). It sends nothing and never fails. */
-export async function saveHint(env: Env, tty: boolean, home: string, now = Date.now()): Promise<string | null> {
-  if (!tty || env.CI || env.XWATCH_NO_SAVE_HINT || env.XWATCH_NO_TIPS) return null;
+export async function saveHint(env: Env, tty: boolean, home: string, now = Date.now(), open = CONSOLE_OPEN): Promise<string | null> {
+  if (!(open || env.XWATCH_CONSOLE_URL) || !tty || env.CI || env.XWATCH_NO_SAVE_HINT || env.XWATCH_NO_TIPS) return null;
   try {
     const at = join(home, "save-hint"), last = Number((await readFile(at, "utf8").catch(() => "0")).trim());
     if (Number.isFinite(last) && now - last < DAY && now >= last) return null;
