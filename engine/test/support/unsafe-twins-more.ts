@@ -22,7 +22,7 @@ const both = <T extends (...a: string[]) => Omit<Twin, "point" | "name">>(make: 
   badNext("23", "a function with invalid in its name", `${GET}\n  if (!session) return listInvalidItems(request);\n  ${DEL}`);
   badNext("23", "404 as an ordinary argument", `${GET}\n  if (!session) return exportRows(404, request);\n  ${DEL}`);
   badNext("23", "an answer with status 200 that names an error", `${GET}\n  if (!session) return Response.json(await errorRows(), { status: 200 });\n  ${DEL}`);
-  okNext("23", "status in the options", `${GET}\n  if (!session) return new Response(JSON.stringify({ message }), { status: 403 });\n  ${DEL}`);
+  okNext("23", "status in the options", `${GET}\n  if (!session) return new Response(JSON.stringify({ message: "no" }), { status: 403 });\n  ${DEL}`);
   okNext("23", "a known error helper", `${GET}\n  if (!session) return unauthorized();\n  ${DEL}`);
   // 24: raw SQL before the check
   badNext("24", "raw SQL as a tagged text", `await sql\`delete from items\`;\n  ${GET}\n  if (!session) ${S401}`);
@@ -265,8 +265,28 @@ const both = <T extends (...a: string[]) => Omit<Twin, "point" | "name">>(make: 
   badP("51", "strangers: rows under a 401", "Route::post('wipe', WipeController::class);", u, "if (! Auth::check()) { return response()->json(Item::all(), 401); }\n    Item::query()->delete();");
   badF("51", "strangers: rows under a 401", "", '    if not current_user.is_authenticated:\n        return jsonify(load_rows()), 401\n    db.session.execute("delete from items")\n    return {}');
   badR("51", "strangers: rows under a 401", G, "", "    unless current_user\n      return render(json: Item.all, status: :unauthorized)\n    end\n    Item.delete_all");
-  ok("51", "a fixed text and the error under a 401", ...h(`if (!req.isAuthenticated()) return res.status(401).json({ error: err.message, path: req.path, hint: "sign in" });\n  ${WIPE}`));
+  ok("51", "a fixed text and the error under a 401", ...h(`if (!req.isAuthenticated()) return res.status(401).json({ error: err.message, hint: "sign in" });\n  ${WIPE}`));
   okNext("51", "a named helper with a fixed text", `${GET}\n  if (!session) return sendForbiddenResponse("sign in first");\n  ${DEL}`);
   okG("51", "a named helper with the error", u, "return mux", `${USER}\n\tif !ok || user == "" { response.HTMLForbidden(w, r, errors.New("no")); http.Error(w, "no", 401); return }\n\t${D}`);
+}
+/* ---------------- 52 to 55: an answer is harmless only when all of it is on a short list ---------------- */
+{
+  const [bad, ok] = both(express as never), [badNext, okNext] = both(next as never), [badG] = both(gohttp as never), [badP] = both(laravel as never), [badF, okF] = both(flask as never), [badR] = both(rails as never), [badC, okC] = both(aspnet as never);
+  const h = (x: string) => ["app.use(items);", "", `if (!req.isAuthenticated()) return ${x};\n  ${WIPE}`] as const, G = "    head :unauthorized unless current_user";
+  const J = (x: string) => `res.status(401).json(${x})`;
+  for (const [n, x] of [["52", J("{ ...loadRows() }")], ["52", J("{ ...rows }")], ["52", J("[...rows]")], ["52", J('"x" + rows')], ["52", J("`x ${rows}`")], ["52", J('"x".concat(rows)')], ["53", J("rows.map(r => r.email)")], ["53", J("user.json()")], ["53", J("rows.error")], ["53", J("user.message")], ["53", J("store.notFound().rows")], ["53", J("error.forbiddenItems()")],
+    ["54", J("res.locals.users")], ["54", J("req.state.users")], ["54", J("req.app.locals")], ["54", J("{ user: req.found }")], ["54", J("req")], ["55", J("err ? rows : null")], ["55", J("err ? null : rows")], ["55", J("err || rows")], ["55", J("err && rows")], ["55", J("{ error: err ? rows : null }")],
+    ["55", J("{ [rows]: 1 }")], ["55", J("(rows)")], ["55", J("rows[0]")], ["55", J("/x/, rows")], ["55", J("{ get error() { return rows } }")], ["55", J("{ error }")+".send(rows)"], ["55", "res.status(401).set('x', rows).end()"], ["55", "res.status(401).cookie('x', 1), rows"]] as const) { if (x.endsWith("rows") && !x.endsWith(")")) continue; bad(n, `strangers: ${x}`, ...h(x)); }
+  for (const x of ["response.json()", "upstream.json()", "new Response(rows, { status: 401 })", "new Response(stream, init)", "Response.json({ error: 1 }, init)", "Response.json({ error: 1 }, { status: 401, headers: rows })", "NextResponse.json({ data, error: null }, { status: 401 })", "new Response(JSON.stringify(rows), { status: 401 })", "unauthorized().with(rows)", "context.data"]) badNext("53", `strangers: ${x}`, `${GET}\n  if (!session) return ${x};\n  ${DEL}`);
+  const USER = 'user, ok := r.Context().Value("user").(string)', D = 'db.Exec("delete from items")';
+  for (const x of ['http.Error(w, "x"+rows, 401)', "http.Error(w, rows.Error(), 401)", "http.Error(w, fmt.Sprint(rows), 401)", "response.HTMLForbidden(w, r, r.Context())", "json.NewEncoder(w).Encode(map[string]any{\"error\": rows})", "json.NewEncoder(w).Encode(&rows)"]) badG("52", `strangers: ${x}`, u, "return mux", `${USER}\n\tif !ok || user == "" { ${x}; return }\n\t${D}`);
+  for (const x of ["response()->json('x'.$rows, 401)", "response()->json([...$rows], 401)", "response()->json(\"x $rows\", 401)", "response()->json($request->user, 401)", "response()->json(['rows' => $rows], 401)", "response()->json($err ? $rows : null, 401)", "response()->json(compact('rows'), 401)"]) badP("52", `strangers: ${x}`, "Route::post('wipe', WipeController::class);", u, `if (! Auth::check()) { return ${x}; }\n    Item::query()->delete();`);
+  for (const x of ['jsonify(**rows), 401', 'jsonify(f"{rows}"), 401', 'jsonify("x %s" % rows), 401', 'jsonify([r for r in rows]), 401', 'jsonify(error=None if ok else rows), 401', 'jsonify(g.rows), 401', '{"error": 1, **rows}, 401', 'render_template("all.html"), 401', "jsonify(error=1), rows"]) badF("52", `strangers: ${x}`, "", `    if not current_user.is_authenticated:\n        return ${x}\n    db.session.execute("delete from items")\n    return {}`);
+  for (const x of ['render(json: "x #{rows}", status: :unauthorized)', "render(json: { error: rows }, status: :unauthorized)", "render(json: err ? rows : nil, status: :unauthorized)", "render(:all, status: :unauthorized)"]) badR("52", `strangers: ${x}`, G, "", `    unless current_user\n      return ${x}\n    end\n    Item.delete_all`);
+  for (const x of ['Unauthorized(new { rows })', 'Unauthorized("x" + rows)', 'Unauthorized($"{rows}")', "Unauthorized(HttpContext.Items)", "StatusCode(401, rows.Error)"]) badC("52", `strangers: ${x}`, `if (!User.Identity.IsAuthenticated) return ${x};\n        _db.Items.ExecuteDelete();`);
+  for (const x of [J('{ error: "sign in", code: 7, more: [1, null, { a: true }] }'), J("{ error: err.message }"), "res.sendStatus(401)", "res.status(401).end()", "next(new Error('no'))"]) ok("52", `strangers: ${x}`, ...h(x));
+  for (const x of ['NextResponse.json({ error: "no" }, { status: 401, headers: { "x-a": "b" } })', 'new Response(JSON.stringify({ error: "no" }), { status: 401 })', "unauthorized()", 'redirect("/login")']) okNext("52", `strangers: ${x}`, `${GET}\n  if (!session) return ${x};\n  ${DEL}`);
+  for (const x of ['jsonify(error="no"), 401', '{"error": "no"}, 401', 'redirect(url_for("login"))']) okF("52", `strangers: ${x}`, "", `    if not current_user.is_authenticated:\n        return ${x}\n    db.session.execute("delete from items")\n    return {}`);
+  okC("52", "strangers: a fixed object", 'if (!User.Identity.IsAuthenticated) return Unauthorized(new { error = "no" });\n        _db.Items.ExecuteDelete();');
 }
 export { SAFE, UNSAFE };

@@ -11955,6 +11955,281 @@ var init_next = __esm({
   }
 });
 
+// engine/src/mapper/answer.ts
+function harmless(masked, code, lang) {
+  if (masked.length > 4e3 || masked.length !== code.length) return false;
+  try {
+    return new Reader(masked, code, lang).all();
+  } catch (e) {
+    if (e instanceof Left) return false;
+    throw e;
+  }
+}
+var ERR_HELPER, ERR_CLASS, STATUS_ROOT, SIGN_IN_PATH, ERR_VALUE, ERR_PART, CONST, STATUS_NAME, WHOLE, ROOT, BARE, METHOD, READER, ADDRESS, Left, Reader;
+var init_answer = __esm({
+  "engine/src/mapper/answer.ts"() {
+    ERR_HELPER = /^(?:(?:send|json|html|text|xml|api|http|new|make|create|return|render|response|respond|reply|write|throw|raise|handle|show|to|server|with|client|internal|auth|status|abort|_){0,4}(?:unauthori[sz]ed|un_?authenticated|forbidden|bad_?request|not_?found|access_?denied|permission_?denied|not_?allowed|conflict|invalid_?(?:request|token|credentials|session)|(?:validation_?)?problem|err(?:or)?s?)_?(?:response|error|exception|json|result|page|handler|reply|message|f)?|HttpResponse(?:Forbidden|BadRequest|NotFound|NotAllowed|Gone|ServerError|Unauthorized)|deny|deny_access|reject|abort|challenge|forbid|fail|request_authentication|request_http_\w{1,12}_authentication)[!?]?$/i;
+    ERR_CLASS = /^(?:[A-Z]\w{0,80})?(?:Error|Exception)$/;
+    STATUS_ROOT = /^(?:http|HttpStatus|HttpStatusCode|StatusCodes|status|Response|JsonResponse|HttpServletResponse|codes|connect)$/;
+    SIGN_IN_PATH = /^(?:\w{1,40}_)?(?:sessions?|login|log_in|signin|sign_in|root)(?:_menu)?_(?:path|url)$/;
+    ERR_VALUE = /^[$@]?(?:e|ex|exc|err|error|exception)$/;
+    ERR_PART = /^(?:message|getMessage|Error|name|code|getCode|getLocalizedMessage)$/;
+    CONST = /^(?:true|false|null|nil|None|True|False|undefined|NULL|TRUE|FALSE)$/;
+    STATUS_NAME = /^(?:HTTP_|Status|SC_)?(?:\d{3}_)?(?:BAD_?REQUEST|UNAUTHORI[SZ]ED|FORBIDDEN|NOT_?FOUND|CONFLICT|GONE|NO_?CONTENT|NOT_?MODIFIED|TOO_?MANY_?REQUESTS|UNPROCESSABLE_?\w{0,20}|INTERNAL_?SERVER_?ERROR|SERVICE_?UNAVAILABLE|METHOD_?NOT_?ALLOWED|PAYMENT_?REQUIRED|FOUND|SEE_?OTHER|TEMPORARY_?REDIRECT|PERMANENT_?REDIRECT|MOVED_?PERMANENTLY|MOVED_?TEMPORARILY)$/i;
+    WHOLE = /^(?:r|req|request|w|rw|res|resp|response|reply|writer|c|ctx|context|\$request)$/;
+    ROOT = /^(?:res|resp|response|reply|w|rw|writer|c|ctx|context|call|http|Response|NextResponse|json|echo|gin|fiber|ResponseEntity|ServerResponse|Results|TypedResults|HttpResponse|JsonResponse|status|errors|fmt|io|connect|this|\$this|self)$/;
+    BARE = /^(?:json|jsonify|response|make_response|redirect|permanentRedirect|redirect_to|redirect_to_login|to_route|back|head|halt|render|send_error|Response|NextResponse|JsonResponse|JSONResponse|PlainTextResponse|HttpResponse|HttpResponseRedirect|RedirectResponse|ResponseEntity|StatusCode|StatusCodeResult|NoContent|Redirect|LocalRedirect|RedirectToAction|RedirectToPage|RedirectToRoute)$/;
+    METHOD = /^(?:json|jsonp|send|end|status|code|sendStatus|SendStatus|Status|JSON|String|Text|text|Abort|AbortWithStatus|AbortWithStatusJSON|AbortWithError|NoContent|noContent|build|body|respond|respondText|sendError|sendRedirect|setStatus|WriteHeader|Write|WriteString|write|writeHead|Encode|NewEncoder|Redirect|RedirectToAction|redirect|route|to|guest|type|StatusCode|SendString|Error|NewHTTPError|NewError|New|Errorf|Fprint|Fprintf|Fprintln|Json)$/;
+    READER = /^(?:json|text|body|String|write|Write|render|response)$/;
+    ADDRESS = /^(?:route|url_for|reverse|reverse_lazy)$/;
+    Left = class extends Error {
+    };
+    Reader = class {
+      i = 0;
+      t = [];
+      lang;
+      c;
+      constructor(masked, code, lang) {
+        this.lang = lang;
+        this.c = code;
+        const re = /\s+|("[^"\n]*"|'[^'\n]*'|`[^`]*`)|(\d[\w.]*)|([$@]{0,2}[A-Za-z_]\w*[!?]?)|(\.\.\.|->|=>|::|\?\.|:[a-z_]\w*|[\s\S])/y;
+        for (let p = 0; p < masked.length; ) {
+          re.lastIndex = p;
+          const m = re.exec(masked);
+          const s = p;
+          p = re.lastIndex;
+          if (m[1]) this.t.push({ k: "str", v: m[1], s, e: p });
+          else if (m[2]) this.t.push({ k: "num", v: m[2], s, e: p });
+          else if (m[3]) {
+            const cut = /[!?]$/.test(m[3]) && lang !== "ruby" ? 1 : 0;
+            p -= cut;
+            this.t.push({ k: "id", v: cut ? m[3].slice(0, -1) : m[3], s, e: p });
+          } else if (m[4]) {
+            if (/^:[a-z_]/.test(m[4])) {
+              if (lang === "ruby") this.t.push({ k: "sym", v: m[4], s, e: p });
+              else {
+                p = s + 1;
+                this.t.push({ k: "op", v: ":", s, e: p });
+              }
+            } else this.t.push({ k: "op", v: m[4], s, e: p });
+          }
+        }
+      }
+      is(v, at = 0) {
+        const t = this.t[this.i + at];
+        return t?.k === "op" && t.v === v;
+      }
+      eat(v) {
+        if (!this.is(v)) return false;
+        this.i++;
+        return true;
+      }
+      need(v) {
+        if (!this.eat(v)) throw new Left();
+      }
+      dot() {
+        return this.eat(".") || this.eat("->") || this.eat("::");
+      }
+      /** the whole text, or nothing. */
+      all() {
+        while (this.t[this.i]?.k === "id" && /^(?:await|new|throw|raise|return)$/.test(this.t[this.i].v)) {
+          if (this.t[this.i].v === "new" && this.is("{", 1)) break;
+          this.i++;
+        }
+        if (this.i >= this.t.length) return true;
+        if (this.lang === "ruby" && this.words()) return this.end();
+        do
+          this.part(0);
+        while (this.eat(","));
+        return this.end();
+      }
+      end() {
+        if (this.lang === "ruby" && this.t[this.i]?.v === "and" && this.t[this.i + 1]?.v === "return") this.i += 2;
+        while (this.eat(";")) ;
+        return this.i === this.t.length;
+      }
+      /** Ruby's answers without parentheses: `render json: { error: "no" }, status: :forbidden`, `head :unauthorized`. */
+      words() {
+        const t = this.t[this.i], n = this.t[this.i + 1];
+        if (t.k !== "id" || n?.v === "(") return false;
+        if (ERR_HELPER.test(t.v) && (!n || n.v === ";" || n.v === "and")) {
+          this.i++;
+          return true;
+        }
+        if (!/^(?:head|render|redirect_to|halt|error!)$/.test(t.v) || !n) return false;
+        this.i++;
+        this.list(t.v, "", 0);
+        return true;
+      }
+      /** one value of the answer: a value, or an answer call. `bare`: the request or response as a whole may stand here. */
+      part(depth, bare = false, address = false) {
+        if (depth > 12) throw new Left();
+        const t = this.t[this.i];
+        if (!t) throw new Left();
+        if (t.k === "str") {
+          const text6 = this.c.slice(t.s, t.e);
+          if (text6[0] === "`" && this.lang === "js" ? /\$\{/.test(text6) : text6[0] === '"' && (this.lang === "ruby" ? /#[{@$]/.test(text6) : (this.lang === "php" || this.lang === "jvm") && /\$[\w{]/.test(text6))) throw new Left();
+          this.i++;
+          return;
+        }
+        if (t.k === "num" || t.k === "sym") {
+          this.i++;
+          return;
+        }
+        if (t.k === "op") {
+          if (t.v === "{") {
+            this.i++;
+            this.entries("}", depth);
+            return;
+          }
+          if (t.v === "[") {
+            this.i++;
+            if (this.is("]") && this.lang === "go") {
+              this.i++;
+              const n = this.t[this.i];
+              if (n?.k !== "id" || !/^(?:byte|string)$/.test(n.v)) throw new Left();
+              this.i++;
+              if (this.eat("(")) {
+                this.part(depth + 1);
+                this.need(")");
+                return;
+              }
+              this.need("{");
+              this.entries("}", depth);
+              return;
+            }
+            this.entries("]", depth);
+            return;
+          }
+          if (t.v === "(" && this.lang === "python") {
+            this.i++;
+            this.entries(")", depth);
+            return;
+          }
+          throw new Left();
+        }
+        if (t.v === "new") {
+          this.i++;
+          if (this.eat("{")) {
+            this.entries("}", depth);
+            return;
+          }
+          const n = this.t[this.i];
+          if (n?.k !== "id" || !(ERR_CLASS.test(n.v) || BARE.test(n.v))) throw new Left();
+        }
+        if (t.v === "map" && this.is("[", 1)) {
+          this.i += 2;
+          if (this.t[this.i++]?.v !== "string") throw new Left();
+          this.need("]");
+          const n = this.t[this.i++];
+          if (!n || !/^(?:string|any|interface)$/.test(n.v)) throw new Left();
+          if (n.v === "interface") {
+            this.need("{");
+            this.need("}");
+          }
+          this.need("{");
+          this.entries("}", depth);
+          return;
+        }
+        this.named(depth, bare, address);
+      }
+      named(depth, bare, address) {
+        const first = this.t[this.i++];
+        if (first.k !== "id") throw new Left();
+        const path = [first.v];
+        while (this.t[this.i + 1]?.k === "id" && this.dot()) path.push(this.t[this.i++].v);
+        const last = path[path.length - 1], root = path[0], one = path.length === 1;
+        if (this.lang === "go" && this.is("{") && /^(?:gin\.H|fiber\.Map|echo\.Map)$/.test(path.join("."))) {
+          this.i++;
+          this.entries("}", depth);
+          return;
+        }
+        if ((this.lang === "jvm" || this.lang === "csharp") && this.is("<")) {
+          this.i++;
+          if (this.t[this.i]?.k === "id") this.i++;
+          this.need(">");
+        }
+        if (!this.is("(")) {
+          if (one ? CONST.test(root) || ERR_VALUE.test(root) || bare && WHOLE.test(root) || address && this.lang === "ruby" && SIGN_IN_PATH.test(root) : ERR_VALUE.test(root) && path.length === 2 && ERR_PART.test(last)) return;
+          if (STATUS_NAME.test(last) && (one ? /^[A-Z_\d]+$/.test(last) : STATUS_ROOT.test(root)) || root === "codes" && path.length === 2 || root === "http" && /^Status[A-Z]\w*$/.test(last)) return;
+          throw new Left();
+        }
+        if (ERR_VALUE.test(root) && !one) {
+          if (path.length !== 2 || !ERR_PART.test(last)) throw new Left();
+          this.i++;
+          this.need(")");
+          return;
+        }
+        if (STATUS_NAME.test(last) && !one && ROOT.test(root) && this.is(")", 1)) {
+          this.i += 2;
+        } else if (!one && root === "JSON" && last === "stringify") {
+          this.i++;
+          this.part(depth + 1);
+          this.need(")");
+          return;
+        } else if (/^(?:Map|List)$/.test(root) && last === "of") {
+          this.i++;
+          this.list(last, root, depth + 1);
+          this.need(")");
+          return;
+        } else if (address && (ADDRESS.test(last) || this.lang === "ruby" && SIGN_IN_PATH.test(last) && (one || root === "main_app" && path.length === 2))) {
+          this.i++;
+          this.list(last, root, depth + 1);
+          this.need(")");
+          return;
+        } else this.call(last, root, one, depth);
+        while (this.dot()) {
+          const n = this.t[this.i++];
+          if (n?.k !== "id" || !this.is("(") || !(METHOD.test(n.v) || STATUS_NAME.test(n.v))) throw new Left();
+          this.call(n.v, "res", false, depth, true);
+        }
+      }
+      call(name, root, one, depth, chained = false) {
+        const next = one && name === "next" && this.lang === "js";
+        const helper = ERR_HELPER.test(name) && (one || chained || ROOT.test(root) || depth === 0 && !/^err(?:or)?s?$/i.test(name)) && (depth === 0 || !this.is(")", 1));
+        const ok2 = helper || ERR_CLASS.test(name) && (one || chained || ROOT.test(root)) || STATUS_NAME.test(name) && (chained || ROOT.test(root)) || next || (one ? BARE.test(name) : ROOT.test(root) && METHOD.test(name));
+        if (!ok2) throw new Left();
+        this.need("(");
+        if (this.is(")") && !ERR_HELPER.test(name) && READER.test(name) && !chained && !(this.lang === "php" && one)) throw new Left();
+        if (next && this.is(")")) throw new Left();
+        this.list(name, root, depth + 1);
+        this.need(")");
+      }
+      /** the arguments of a call, up to its bracket. */
+      list(name, root, depth) {
+        if (this.is(")") || this.i >= this.t.length) return;
+        const bare = ERR_HELPER.test(name) || /redirect/i.test(name) || /^(?:render|Fprint\w*|WriteString|NewEncoder)$/.test(name) || root === "http", address = /redirect|^to$/i.test(name);
+        let fixed = name !== "render";
+        do {
+          if (this.is(")")) break;
+          const t = this.t[this.i], n = this.t[this.i + 1];
+          if (t?.k === "id" && n?.k === "op" && (n.v === "=" || n.v === ":")) {
+            this.i += 2;
+            if (/^(?:json|plain|status|status_code)$/.test(t.v)) fixed = true;
+            else if (name === "render" && !/^(?:layout|content_type)$/.test(t.v)) throw new Left();
+            this.part(depth);
+          } else {
+            if (name === "render" && this.lang === "ruby") throw new Left();
+            this.part(depth, bare, address);
+          }
+        } while (this.eat(","));
+        if (!fixed) throw new Left();
+      }
+      /** the inside of a literal object or array. */
+      entries(close, depth) {
+        while (!this.eat(close)) {
+          const t = this.t[this.i], n = this.t[this.i + 1];
+          if (!t) throw new Left();
+          if ((t.k === "id" || t.k === "str" || t.k === "num") && n?.k === "op" && (n.v === ":" || n.v === "=>" || n.v === "=" && this.lang === "csharp")) this.i += 2;
+          else if (t.k === "sym" && n?.v === "=>") this.i += 2;
+          this.part(depth + 1);
+          if (!this.eat(",") && !this.is(close)) throw new Left();
+        }
+      }
+    };
+  }
+});
+
 // engine/src/mapper/flow.ts
 function brackets(m) {
   const at = new Int32Array(m.length).fill(-1);
@@ -12353,9 +12628,10 @@ function innermost(nodes, m) {
   }
   return nodes;
 }
-var MAX_TEXT, MAX_DEPTH2, MAX_NODES, NEVER, WORDS, WRITES, NOT_A_WRITE, MAKES, DIGEST, CALLEE, PREPARES, LOOKS, LEADS, TAILS, wordsOf, RAW_SQL, DB_NAME, NOT_DB, SENDS, TRIVIAL, BAD_STATUS, STATUS_ARG, STATUS_KEY, TAKES_STATUS, ERR_HELPER, REDIRECT, SIGN_IN, ERR_ROOT, OF_ERROR, REQUEST_ROOT, READS_BACK, SAYS, PLAIN, ERR_NAME, WHO_NAME, REFUSAL_PART, NULLISH, SENT, EQUAL_FN, UNPACKS, PY_ASYNC, YES_FN, NO_FN, RAW_OP, Bail, BraceReader, NOTHING, Walk, STRONG, ASYNC_READ, SYNC_ENFORCE, MAX_RUN, memo, KIND_WORDS, leavesEarly;
+var MAX_TEXT, MAX_DEPTH2, MAX_NODES, NEVER, WORDS, WRITES, NOT_A_WRITE, MAKES, DIGEST, CALLEE, PREPARES, LOOKS, LEADS, TAILS, wordsOf, RAW_SQL, DB_NAME, NOT_DB, SENDS, REDIRECT, ERR_NAME, WHO_NAME, REFUSAL_PART, NULLISH, SENT, EQUAL_FN, UNPACKS, PY_ASYNC, YES_FN, NO_FN, RAW_OP, Bail, BraceReader, NOTHING, Walk, STRONG, ASYNC_READ, SYNC_ENFORCE, MAX_RUN, memo, KIND_WORDS, leavesEarly;
 var init_flow = __esm({
   "engine/src/mapper/flow.ts"() {
+    init_answer();
     MAX_TEXT = 64 * 1024;
     MAX_DEPTH2 = 40;
     MAX_NODES = 4e3;
@@ -12439,20 +12715,7 @@ var init_flow = __esm({
     DB_NAME = /(?:^|\W)\$?\w*(?:db|pool|client|conn|connection|pg|sql|tx|trx|knex|database|mysql|prisma|sequelize|cursor|DB|entityManager|em)\w*\W*$/i;
     NOT_DB = /(?:^|\W)\$?(?:req|request|ctx|c|context|url|uri|URL|params|router|route|this|self)\W*$/;
     SENDS = /^\s*(?:await\s+)?(?:(?:res|response|reply|resp|w|rw|writer|ctx|c|context)\b[^;]{0,400}?\.\s*(?:json|jsonp|send|render|write|end|sendFile|download|pipe|respond\w*|Write|WriteString|WriteHeader|JSON\w*|String|HTML|XML|File|Data|Stream|Blob|Render|getWriter|getOutputStream|Send\w*)\s*\(|[\w.()]{0,80}\bEncode\s*\(|fmt\.Fprint\w*\s*\(|io\.(?:Copy|WriteString)\s*\(|http\.Serve[A-Z]\w*\s*\(|render\b|echo\b|print\b|readfile\s*\(|send_file\b|send_data\b|call\.respond\w*\s*\()/;
-    TRIVIAL = /^(?:\(?\s*\)?|\[\s*\]|\{\s*\}|null|undefined|nil|None|false|False|err|error|void 0|0|""|''|``)$/;
-    BAD_STATUS = String.raw`(?:[45]\d\d|204|304|(?:[\w\\]+(?:\.|::))*(?:HTTP_|Status|HttpStatus(?:Code)?\.|StatusCodes\.|SC_|:)?(?:[45]\d\d_\w+|BAD_?REQUEST|UNAUTHORI[SZ]ED|FORBIDDEN|NOT_?FOUND|CONFLICT|GONE|NO_?CONTENT|NOT_?MODIFIED|TOO_?MANY_?REQUESTS|UNPROCESSABLE\w*|INTERNAL_?SERVER_?ERROR|SERVICE_?UNAVAILABLE|METHOD_?NOT_?ALLOWED|PAYMENT_?REQUIRED))`;
-    STATUS_ARG = new RegExp(`^\\s*(?:\\w+\\s*[=:]\\s*)?${BAD_STATUS}(?:\\.value\\(\\))?\\s*$`, "i");
-    STATUS_KEY = new RegExp(`(?:^|[{,(\\s])["']?status(?:Code|_code)?["']?\\s*(?:[:=]|=>)\\s*${BAD_STATUS}\\s*(?:[,})]|$)`, "i");
-    TAKES_STATUS = /^(?:json\w*|JSON\w*|String|HTML|XML|Status\w*|status|sendStatus|SendStatus|code|sendError|Error|error|abort\w*|Abort\w*|NewHTTPError|NewError|head|make|problem|Problem|text|html|body|view|reply|send|respond\w*|render\w*|Render\w*|write\w*|Write\w*|setStatus|\w*Response\w*|\w*Exception|\w*Error)$/;
-    ERR_HELPER = /^(?:(?:send|json|html|text|xml|api|http|new|make|create|return|render|response|respond|reply|write|throw|raise|handle|show|to|server|with|client|internal|auth|status|abort|_){0,4}(?:unauthori[sz]ed|un_?authenticated|forbidden|bad_?request|not_?found|access_?denied|permission_?denied|not_?allowed|conflict|invalid_?(?:request|token|credentials|session)|(?:validation_?)?problem|err(?:or)?s?)_?(?:response|error|exception|json|result|page|handler|reply|message|f)?|HttpResponse(?:Forbidden|BadRequest|NotFound|NotAllowed|Gone|ServerError|Unauthorized)|deny|deny_access|reject|abort|challenge|forbid|fail|request_authentication|request_http_\w{1,12}_authentication)[!?]?$/i;
     REDIRECT = /redirect|\bto_route\b|\bRedirect|->guest\s*\(/i;
-    SIGN_IN = /(?:log|sign)[-_]?(?:in|on)(?![a-z])|\bsessions?(?:[/_]new)?\b|\bsso\b|\boauth|\bauth\b|unauthori[sz]ed|(?:log|sign)in/i;
-    ERR_ROOT = /^[$@]?(?:e|ex|exc|err|error|errors|exception|\w+(?:Err|Error|Exception|_err|_error))$/;
-    OF_ERROR = new Set("error errors message getmessage tostring string str format flatten tojson new is as wrap errorf code getcode status issues unwrap join".split(" "));
-    REQUEST_ROOT = /^(?:r|req|request|w|rw|res|reply|writer|c|ctx|context)$/;
-    READS_BACK = new Set("get header headers input query path url context param params method host json status string text html send code type end xml".split(" "));
-    SAYS = new Set("t trans __ _ gettext i18n str string sprintf format stringify new map h object response json jsonify text html respond respondtext call send render head status code header headers build body end write writeheader encode newencoder fprint fprintln fprintf jsonresponse httpresponse nextresponse responseentity serverresponse url_for reverse route redirect to back array guest noop abortwithstatus abortwithstatusjson abortwithstatuspurejson abortwitherror sendstatus senderror setstatus statuscode withstatus withjson content problem ok empty fail".split(" "));
-    PLAIN = new Set("true false null nil none undefined new map string any interface gin h fiber array err error message msg reason detail title code e t i18n ok success status json response jsonify nextresponse res w r c ctx context req request reply return await jsonresponse httpresponse resp send render end write writeheader encode newencoder fmt fprint fprintln fprintf http encoder body responseentity serverresponse stringify text html url_for reverse route redirect statusfound statusseeother statustemporaryredirect to back guest self this results typedresults empty noop call respond respondtext header headers permanentredirect redirectresponse httpresponseredirect redirecttoaction redirecttopage sendredirect content_type contenttype".split(" "));
     ERR_NAME = /^(?:e|err|error|denied|failure|problem|res|response|resp|failed|reject\w*|unauthori\w+|\w*(?:Err|Error|_err|_error|Response))$/;
     WHO_NAME = /user|auth|session|claims|token|member|account|principal|identity|payload|^me$|caller|uid|^sub$|profile|admin|viewer|actor|owner|^data$|^ok$|login|^found$|exists|valid|cred/i;
     REFUSAL_PART = /\.(?:response|error|err|denied|failure|redirect)$/;
@@ -13251,77 +13514,13 @@ var init_flow = __esm({
         const c = this.c.slice(s.start, s.end);
         if (!(this.w.refuse.test(t) || !!this.o.refuses?.size && [...t.matchAll(/([A-Za-z_]\w*)\s*\(/g)].slice(0, 8).some((x) => this.o.refuses.has(x[1])) || this.lang === "ruby" && this.w.refuse.test(c))) return false;
         if (this.split(s, true).length > 1 || this.split(s, false).length > 1 || this.ternary(s)) return false;
-        if (REDIRECT.test(t) && !/\b40[13]\b|[uU]nauthori[sz]ed|[fF]orbidden/.test(t)) return this.signIn(t, c);
+        if (REDIRECT.test(t) && !/\b40[13]\b|[uU]nauthori[sz]ed|[fF]orbidden/.test(t)) return this.nothing(t, c);
         if (this.o.refuses?.size && [...t.matchAll(/([A-Za-z_]\w*)\s*\(/g)].slice(0, 8).some((x) => this.o.refuses.has(x[1]))) return true;
         return /^\s*(?:throw|raise)\b/.test(t) || this.nothing(t.replace(/^\s*return\b\s*/, ""), c.replace(/^\s*return\b\s*/, ""));
       }
-      /** a redirect that tells a stranger nothing: to the sign-in page, or to an address written out here. */
-      signIn(t, c) {
-        if (/\bawait\b/.test(t)) return false;
-        if (this.lang === "ruby" && /\bredirect_to\s*\(?\s*(?:main_app\.)?\w+_(?:path|url)\s*(?:\)|,|$)/.test(t)) return true;
-        if (this.quiet(t, true)) return true;
-        const names = c.replace(/^[^(]*\(/, "");
-        return SIGN_IN.test(names) && !SENT.test(names.replace(/["'`][^"'`\n]*["'`]/g, (x) => SIGN_IN.test(x) ? "" : x).replace(/\b(?:req|request|r)\b\s*[,)]/g, "")) && !/\b\w*(?:[sS]igned|[sS]ign)(?:ed)?_?(?:url|Url|URL)/.test(names);
-      }
-      /** Nothing in it but texts, numbers, a status, the request itself, an error, and calls that only put those into words.
-      *  `whole`: the text is all that is handed back, so a bare name (`return response`) may hold anything. */
-      quiet(t, whole) {
-        if (t.length > 2e3 || /`[^`]*\$\{/.test(t)) return false;
-        const x = t.replace(/"[^"\n]*"|'[^'\n]*'|`[^`]*`/g, '""').replace(/(?:""|[\w$-]+)\s*(?::(?![:=])|=>|=(?!=))/g, " ");
-        if (whole && /^\s*[$@]?[A-Za-z_]\w*(?:\s*(?:\??\.|->|::)\s*\w+)*\s*$/.test(x)) return TRIVIAL.test(x.trim());
-        for (const m of x.matchAll(/(?<![\w$.>])[$@:]?[A-Za-z_]\w*(?:\s*(?:\??\.|->|::)\s*[A-Za-z_]\w*){0,8}(\s*(?:<[^<>()]{0,80}>)?\s*[({])?|(?<=[)\]}]\s*(?:\??\.|->))\s*([A-Za-z_]\w*)(\s*\()?/g)) {
-          const chain = (m[2] ?? m[0].replace(/[\s<({][\s\S]*$/, "")).trim(), parts = chain.replace(/^[$@:]/, "").split(/\??\.|->|::/), last = parts[parts.length - 1].toLowerCase(), root = parts[0];
-          if (STATUS_ARG.test(chain) || root === "codes" && parts.length === 2 && !m[1] || ERR_ROOT.test(root) && (!(m[1] || m[3]) || parts.length === 1 || OF_ERROR.has(last))) continue;
-          if (m[1] || m[3]) {
-            if (SAYS.has(last) || ERR_HELPER.test(last) || /(?:Error|Exception)$/.test(parts[parts.length - 1]) || REQUEST_ROOT.test(root) && parts.length > 1 && READS_BACK.has(last)) continue;
-            return false;
-          }
-          if (parts.every((y) => PLAIN.has(y.toLowerCase())) || REQUEST_ROOT.test(root)) continue;
-          return false;
-        }
-        return true;
-      }
-      /** an early answer that gives a stranger nothing: judged by its outer calls, their status and their arguments. */
-      nothing(t0, c0, depth = 0) {
-        const lead = /^\s*(?:(?:await|new|throw|return)\s+)*/.exec(t0)[0].length;
-        const t = t0.slice(lead).trimEnd(), c = c0.slice(lead).trimEnd();
-        if (TRIVIAL.test(t.trim()) || TRIVIAL.test(c.trim())) return true;
-        if (t.length > 4e3 || /\bawait\b/.test(t) || this.writes(t, c)) return false;
-        if (this.lang === "jvm" && /^"redirect:/.test(c)) return !/\+/.test(t) || SIGN_IN.test(c);
-        const parts = this.args(0, t.length, t + ")").length > 1 && depth === 0 && this.lang !== "ruby" ? this.args(0, t.length + 1, t + ")") : [];
-        if (parts.length > 1) {
-          if (this.lang === "python" && STATUS_ARG.test(t.slice(parts[1].start, parts[1].end))) return this.quiet(t.slice(parts[0].start, parts[0].end), false);
-          return parts.every((x) => this.nothing(t.slice(x.start, x.end), c.slice(x.start, x.end), 1));
-        }
-        if (REDIRECT.test(t.slice(0, 200)) && !ERR_HELPER.test(/^\w+/.exec(t)?.[0] ?? "")) return this.signIn(t, c);
-        if (this.lang === "ruby" && /^(?:head|render)\b/.test(t)) return (this.args(0, c.length + 1, c + ")").some((x) => /^\s*(?:head\s*\(?|status:)/.test(c.slice(x.start, x.end)) && STATUS_ARG.test(c.slice(x.start, x.end).replace(/^\s*(?:render\s+)?(?:head\s*\(?|status:)\s*/, "").replace(/\)\s*$/, ""))) || STATUS_ARG.test(t.replace(/^head\s*\(?\s*/, "").replace(/\)\s*$/, ""))) && this.quiet(t.replace(/^(?:head|render)\b/, ""), false);
-        const rest = (from) => {
-          const at = t.indexOf("(", from);
-          return at < 0 || this.quiet(t.slice(at).replace(/\)\s*(?:\??\.|->)\s*(?:\w+)\s*\(/g, ") , ("), false) && (from === 0 || this.quiet(t.slice(0, from), false));
-        };
-        if (this.lang === "ruby" && ERR_HELPER.test(t)) return true;
-        for (let k2 = 0, hop = 0; k2 < t.length && hop < 12; hop++) {
-          const m = /[(\[{]/.exec(t.slice(k2));
-          if (!m) break;
-          const open8 = k2 + m.index;
-          if (t[open8] === "(") {
-            const name = /([A-Za-z_$][\w$]*[!?]?)\s*(?:<[^<>()]{0,80}>)?\s*$/.exec(t.slice(Math.max(0, open8 - 200), open8))?.[1];
-            const args = this.args(open8 + 1, t.length, t).map((x) => [t.slice(x.start, x.end), c.slice(x.start, x.end)]);
-            if (name && ERR_HELPER.test(name)) return rest(k2);
-            if (name === "next" && args.length === 1 && /^\s*(?:e|err|error|new\s+\w*(?:Err|Exception)\w*\b)/i.test(args[0][0])) return true;
-            if (name && TAKES_STATUS.test(name) && args.some((x) => STATUS_ARG.test(x[0]) || STATUS_ARG.test(x[1]))) return rest(k2);
-            const last = args[args.length - 1];
-            if (last && (args.length > 1 || /^\s*\w+\s*=(?!=)/.test(last[0])) && STATUS_KEY.test(last[0])) return rest(k2);
-          }
-          let d = 0, e = open8;
-          for (; e < t.length; e++) {
-            const x = t[e];
-            if (x === "(" || x === "[" || x === "{") d++;
-            else if ((x === ")" || x === "]" || x === "}") && --d === 0) break;
-          }
-          k2 = e + 1;
-        }
-        return this.quiet(t, true);
+      /** an early answer that gives a stranger nothing: the whole of it is on the short list of answer.ts. */
+      nothing(t, c) {
+        return harmless(t.trim(), c.trim(), this.lang);
       }
       /** a value handed back: in a handler unknown callers may get errors only; in a gate only the pass counts. */
       leaf(s, ok2, returned, seen) {
@@ -36737,7 +36936,7 @@ function plainSafe(s) {
 function shownFindings(r) {
   return r.findings;
 }
-function renderReport(r, esc2 = PLAIN2) {
+function renderReport(r, esc2 = PLAIN) {
   const L = ["XWatch: checking your app (no attacks are run)", ""];
   const p = r.picture;
   L.push("1. Understood your app");
@@ -36826,7 +37025,7 @@ function renderReport(r, esc2 = PLAIN2) {
   }
   return L.join("\n") + "\n";
 }
-var SEV_ORDER, REASONS, FRAMEWORK_NAMES, SIGN_IN_NAMES, LOCAL_TEXT, ANY_METHOD_NOTE, weakNote, TIPS_HEADING, TIPS_FOOTER, XGUARD_GENERIC, PLAIN2, NA_SHOWN;
+var SEV_ORDER, REASONS, FRAMEWORK_NAMES, SIGN_IN_NAMES, LOCAL_TEXT, ANY_METHOD_NOTE, weakNote, TIPS_HEADING, TIPS_FOOTER, XGUARD_GENERIC, PLAIN, NA_SHOWN;
 var init_check_app = __esm({
   "engine/src/app/check-app.ts"() {
     init_payload();
@@ -36916,7 +37115,7 @@ var init_check_app = __esm({
     TIPS_HEADING = "When you need more (separate hosted products, from xtarwall.com)";
     TIPS_FOOTER = "Details: xtarwall.com/products/ · set XWATCH_NO_TIPS=1 to hide this block.";
     XGUARD_GENERIC = "XGuard (prove, early access): attacks every push on a short-lived copy of your app, never production, and alerts only when the attack gets through, with the proof and the fix.";
-    PLAIN2 = { text: plainSafe, code: plainSafe };
+    PLAIN = { text: plainSafe, code: plainSafe };
     NA_SHOWN = 50;
   }
 });

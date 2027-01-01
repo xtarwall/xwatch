@@ -75,8 +75,9 @@ dependency for this (`engine/src/mapper/flow.ts`) and says "not known" for a che
 - comes after the work, is not awaited, or looks at another variable or in the wrong direction. Work is a write, raw SQL
   that is no plain SELECT, an answer already sent to the stranger and any call whose first word does not say that it only
   looks something up or gets something ready;
-- refuses by name only: a helper such as `sendForbidden(...)` counts when its whole name says so and it is handed nothing
-  but fixed texts, the request, a status or an error. `unauthorized(loadRows())` gives something away;
+- refuses with an answer that is not plainly empty. An answer counts only when all of it is a fixed text, a number, a
+  status, a caught error and its message, a literal object or list of these, or a known answer or error call around these
+  (`engine/src/mapper/answer.ts`). `unauthorized(loadRows())`, a spread, a joined text or a field of the request do not;
 - compares two things the caller sent, or unpacks a token without verifying it;
 - is a middleware, decorator, dependency or helper of the project whose own code does not refuse a stranger or cannot be
   read, whatever its name;

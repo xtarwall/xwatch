@@ -12,7 +12,7 @@
   refuses only a wrong credential, asks only whether a credential is there, compares two things the caller sent, unpacks a
   token without verifying it or asks a helper whose answer nobody can read. Middleware, filters, decorators, dependencies
   and helpers of the project are judged by their code, not by their name. A package is trusted for the name of its check
-  only when it is about sign-in or signatures. The tests hold more than 320 small unsafe apps and none of them reads as
+  only when it is about sign-in or signatures. The tests hold more than 430 small unsafe apps and none of them reads as
   protected.
 - Work is recognised better: an answer already sent to a stranger, raw SQL and a call whose name only contains a harmless
   word (`disableAccount`, `resetAll`) count as work done before the check.
