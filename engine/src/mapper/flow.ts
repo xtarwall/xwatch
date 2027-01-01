@@ -782,7 +782,7 @@ class Walk {
     return !!m && !/\?\.|&\.|\?->|\?\?|\|\|/.test(t) && this.kind({ start: s.start, end: s.start + m[1]!.length }) === "id";
   }
   private learn(lhs: string, rhs: Span): void {
-    const place = /(?:^|\()\s*(?:req|request|ctx|context|c|event|res|g|self)\b(?:\s+as\s[^()]{1,80}\))?[\w.?]*\.(\w+)\s*(\|\||\?\?|&&|or)?\s*$/.exec(lhs);
+    const place = /(?:^|\()\s*(?:req|request|ctx|context|c|event|res|r|rq|_req|g|self)\b(?:\s+as\s[^()]{1,80}\))?[\w.?]*\.(\w+)\s*(\|\||\?\?|&&|or)?\s*$/.exec(lhs);
     if (place && PERSON_PLACE.test(place[1]!)) this.fill(place[1]!, lhs, rhs, !!place[2]);
     else if (/^\s*(?:req|request)\s*\[/.test(lhs)) this.filled.push({ name: "user", good: false });
     if (/^\s*[$@]?[\w$]+(?:\.|->)/.test(lhs) && /user|session|auth|principal/i.test(lhs) && this.put.length < 64) { const k = this.kind(rhs); if (k !== "id" || /\|\||\?\?|\?:|\bor\b/.test(this.text(rhs))) this.put.push(lhs.trim()); }
@@ -819,6 +819,9 @@ class Walk {
       const uses = this.w.raw.test(c) || [...t.matchAll(/[$@]?[A-Za-z_$][\w$]*/g)].slice(0, 80).some((x) => this.raws.has(x[0]));
       // something looked up with the credential (`users.byToken(token)`), not the credential cut to size
       const looked = uses && /[\w\])]\s*(?:\(|\[)/.test(t) && !UNPACKS.test(t) && !(this.lang === "python" && !this.decodes(c)) && !this.w.raw.test(c.replace(/\([\s\S]*$|\[[\s\S]*$/, "")) && !RAW_OP.test(t.replace(/^\s*await\s+/, "").replace(/[([][\s\S]*$/, "("));
+      // a function nobody has read (`whoIs(token)`), or one that was read and proves nothing: what it hands back may be anything
+      const bare = this.lang === "js" ? /^\s*(?:await\s+)?(?:[\w$]+\.)*([A-Za-z_$][\w$]*)\s*\(/.exec(t) : null;
+      if (bare && (this.o.distrust?.has(bare[1]!) || !/\./.test(bare[0]))) { for (const n of list) this.sent.add(n); return; }
       if (uses) kind = looked ? "id" : "raw";
     }
     if (!kind) return;

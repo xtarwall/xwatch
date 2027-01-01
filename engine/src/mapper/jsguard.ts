@@ -44,7 +44,7 @@ const ASKS_CALLER = /cookie|header|session|token|auth|\breq\b|request|\bctx\b|co
 const PLAIN_MIDDLEWARE = /^(?:cors|helmet|compression|morgan|logger|cookieParser|csrf|session|cookieSession|(?:express|bodyParser)\.(?:json|urlencoded|text|raw|static)|json|urlencoded|\w*(?:[rR]ate)?[lL]imit\w*|\w*[mM]iddleware|passport\.(?:initialize|session|authenticate))\s*\(/;
 
 const PLACES = "jwtPayload|user|userId|auth|account|member|principal|currentUser|viewer|identity|role|isAdmin|session|admin|claims|loggedIn|isLoggedIn|uid";
-const FILLS_ALL = new RegExp(`\\b(req|request|ctx|context|c|res|event)\\b(?:\\s+as\\s[^()\\n]{1,80}\\))?(?:\\??\\.\\w+){0,3}?\\??\\.(${PLACES})\\s*(?:\\|\\||\\?\\?|&&)?=(?![=>])|\\b(?:c|ctx|context)\\.set\\s*\\(|\\bObject\\.assign\\s*\\(\\s*(?:req|request)\\b|\\b(?:req|request)\\s*\\[[^\\]\\n]{1,40}\\]\\s*=(?![=>])`, "g");
+const FILLS_ALL = new RegExp(`\\b(req|request|ctx|context|c|res|event|r|rq|_req)\\b(?:\\s+as\\s[^()\\n]{1,80}\\))?(?:\\??\\.\\w+){0,3}?\\??\\.(${PLACES})\\s*(?:\\|\\||\\?\\?|&&)?=(?![=>])|\\b(?:c|ctx|context)\\.set\\s*\\(|\\bObject\\.assign\\s*\\(\\s*(?:req|request)\\b|\\b(?:req|request)\\s*\\[[^\\]\\n]{1,40}\\]\\s*=(?![=>])`, "g");
 const FILLS = new RegExp(FILLS_ALL.source);
 const FOUR_PARAMETERS = /(?:\bfunction\b[^(){}]{0,80}|^[^(){}]{0,120}|[=>(:,]\s*(?:async\s*)?)\(\s*[\w$]+[^(),]{0,80}(?:,\s*[\w$]+[^(),]{0,80}){3,}\)\s*(?::[^=(){};]{0,120})?(?:=>|\{)/;
 /** the function around a place that takes the request (`root`) as a parameter. */
@@ -229,6 +229,11 @@ export class JsGuards {
     return out;
   }
 
+  private alwaysObject(file: string, name: string): boolean {
+    const home = this.home(file, name), d = home ? this.def(home, name) : null;
+    const back = d ? [...this.fnOf(d).masked.matchAll(/\breturn\b\s*([^\s;}]?)/g)].map((x) => x[1]!) : [];
+    return back.length > 0 && back.every((x) => x === "{");
+  }
   /** the helpers of the repo a handler calls, for flow.ts. `weak` = one of them has to do with sign-in. */
   flowOf(route: { file: string; masked: string }): { flow: FlowOptions; weak: boolean; found: boolean } {
     const doubt = this.doubt(); // first: it clears what was said about helpers without it
@@ -250,6 +255,8 @@ export class JsGuards {
       if (h === null) continue;
       if (h === "unclear") { if (check) { distrust.add(name); weak = true; } continue; }
       if (h === "blind") { if (check || WHO.test(name + "(")) { distrust.add(name); weak = true; } continue; }
+      // it hands back an object whoever asks: that it is there says nothing
+      if (h !== "enforce" && !check && WHO.test(name + "(") && this.alwaysObject(route.file, name)) { distrust.add(name); weak = true; continue; }
       if (h === "enforce") enforce.add(name);
       else if (h === "read") { read.add(name); weak = true; }
       else { if (h === "weak") weak = true; if (check) distrust.add(name); }

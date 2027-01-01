@@ -128,7 +128,8 @@ export function handlerFacts(h: HandlerInput, sig: RepoSignals): HandlerFacts {
   const kind = proven === null ? null : inside === "session" ? inside : named(proven) ?? "session";
   if (kind && (kind !== "session" || !front)) guard = kind;
   else if (front) guard = front;
-  else if (!inside && !named(h.wrappers) && !named(h.above ?? "") && h.bodyKnown && !sig.globalGuard && !AUTHISH_CALL.test(maskedScan)) guard = "none";
+  else if (!inside && !named(h.wrappers) && !named(h.above ?? "") && h.bodyKnown && !sig.globalGuard && !AUTHISH_CALL.test(maskedScan)
+    && !(/\b40[13]\b|[uU]nauthori[sz]ed|[fF]orbidden/.test(h.masked) && /\bheaders?\b|\bcookies?\b/i.test(h.masked))) guard = "none"; // it turns somebody away for what he sent: not proven, and not plainly open either
 
   // touches
   const t = new Set<Touch>();

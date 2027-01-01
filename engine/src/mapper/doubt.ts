@@ -27,6 +27,8 @@ function empty(value: string, above: string, depth = 0): boolean {
   if (/(?:\|\||\?\?|\bor\b|\?:|\belse\b)\s*(?!(?:None|nil|null|false|raise|abort|throw|halt|redirect)\b)[\w"'`:{[]/.test(v) && /guest|anonym|default|demo|\.new\b|["'`{]|\w\(\s*\)/i.test(v.replace(/^[\s\S]*?(?:\|\||\?\?|\bor\b|\?:|\belse\b)/, ""))) return true;
   const names = [...v.matchAll(/(?<![.\w"'>])(\$?[a-z_]\w*)(?![\w(])/g)];
   if (v.length >= 300 || names.length > 12) return true; // longer than is read
+  // `def log_in(id)`, `session[:user_id] = id`: whoever calls it says who it is
+  if (/^\$?\w+$/.test(v) && new RegExp(`^[^(\\n]{0,120}\\([^()]*(?<![\\w$])${v.replace("$", "\\$")}(?![\\w$])`).test(above.trimStart())) return true;
   for (const n of names) {
     const name = n[1]!.replace("$", "\\$");
     const last = [...above.matchAll(new RegExp(`(?:^|[\\n;{])[ \\t]*${name}(?:\\s*,\\s*\\w+)?\\s*:?=(?!=)\\s*([^\\n]{1,300})`, "g"))].pop();
@@ -45,7 +47,11 @@ const PLACES: Record<string, { head: RegExp; re: RegExp }[]> = {
     { head: PY_HEAD, re: new RegExp(`\\b(session)[ \\t]*\\[[ \\t]*["']${KEY}["'][ \\t]*\\][ \\t]*=(?!=)[ \\t]*([^\\n]{1,300})`, "g") },
   ],
   ruby: [{ head: RB_HEAD, re: new RegExp(`\\b(session)[ \\t]*\\[[ \\t]*:?["']?${KEY}["']?[ \\t]*\\][ \\t]*(?:\\|\\|)?=(?!=)[ \\t]*([^\\n]{1,300})`, "g") }],
-  php: [{ head: PHP_HEAD, re: new RegExp(`(\\$_SESSION)[ \\t]*\\[[ \\t]*["']${KEY}["'][ \\t]*\\][ \\t]*(?:\\?\\?)?=(?!=)[ \\t]*([^\\n;]{1,300})`, "g") }],
+  php: [
+    // Laravel: whoever the caller says he is becomes the signed-in person
+    { head: PHP_HEAD, re: /\b(?:Auth::|auth\s*\([^()]*\)\s*->\s*(?:guard\([^()]*\)\s*->\s*)?)(loginUsingId|onceUsingId|login|setUser)\s*\(\s*([^\n;]{1,300})/g },
+    { head: PHP_HEAD, re: new RegExp(`(\\$_SESSION)[ \\t]*\\[[ \\t]*["']${KEY}["'][ \\t]*\\][ \\t]*(?:\\?\\?)?=(?!=)[ \\t]*([^\\n;]{1,300})`, "g") },
+  ],
   go: [
     { head: GO_HEAD, re: /\b(WithValue)\s*\(\s*[^,\n]{1,80},\s*[^,\n]{0,60}(?:[uU]ser|[aA]uth|[aA]ccount|[sS]ession|[cC]laims|[rR]ole|[pP]rincipal|[iI]dentity)[^,\n]{0,40},\s*([^\n]{1,300})/g },
     { head: GO_HEAD, re: /\b\w{1,8}\.(Set|Locals)\s*\(\s*"?\w*(?:[uU]ser|[aA]uth|[aA]ccount|[sS]ession|[cC]laims|[rR]ole|[pP]rincipal|[iI]dentity)\w*"?\s*,\s*([^\n]{1,300})/g },
@@ -64,11 +70,18 @@ export function filledByCaller(files: readonly RepoFile[], lang: "python" | "rub
       if (++n > MAX_PLACES) return new Set([EVERYBODY]);
       const above = since(t, m.index!, head), value = m[m.length - 1]!.replace(/[;)]+\s*$/, "");
       // where people sign in, the name they typed goes into the session after their password was compared
-      if (/^(?:session|\$_SESSION)$/.test(m[1]!) && !LITERAL.test(value) && /passw|compare|verif|check|valid|authenticate/i.test(above)) continue;
+      if (/^(?:session|\$_SESSION|login\w*)$/.test(m[1]!) && !LITERAL.test(value) && /passw|compare|verif|check|valid|authenticate/i.test(above)) continue;
       if (!empty(value, above)) continue;
       const place = lang === "python" && m[2] && m.length > 3 ? m[2] : m[1]!;
+      // the framework's own sign-in checks look at these places, whatever they are called
+      if (lang === "php" && place !== "$_SESSION" || lang === "python" && place === "user" && !/^(?:flask\.)?g$/.test(m[1]!)) return new Set([EVERYBODY]);
       for (const x of MEANS[place] ?? [place]) out.add(x);
     }
+  }
+  // Flask: the function a sign-in package asks for the person
+  if (lang === "python") for (const f of mine) for (const m of f.text.matchAll(/(?:^|\n)([ \t]*)@\w+\.(?:verify_password|verify_token|request_loader|get_password|user_loader)\b[^\n]*\n(?:[ \t]*@[^\n]*\n)*[ \t]*(?:async[ \t]+)?def[ \t]([^\n]*)((?:\n[ \t]+[^\n]*|\n[ \t]*(?=\n)){1,80})/g)) {
+    const body = m[3]!;
+    if (!/user_loader\b/.test(m[0]) && byCaller(body) || /^[ \t]*return[ \t]+(?:True|["'{]|\w*(?:[Gg]uest|[Dd]efault)\w*)/m.test(body) && !/check|verif|compar|==|hash|decode|loads|\bin\b/.test(body)) return new Set([EVERYBODY]);
   }
   if (lang === "ruby") currentUser(mine, out);
   return out;
