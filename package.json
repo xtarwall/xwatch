@@ -55,7 +55,7 @@
     "yaml": "2.8.4"
   },
   "devDependencies": {
-    "ajv": "8.17.1",
+    "ajv": "8.18.0",
     "esbuild": "0.28.2"
   }
 }
