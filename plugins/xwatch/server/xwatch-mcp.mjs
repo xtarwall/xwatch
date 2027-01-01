@@ -13486,7 +13486,7 @@ ${this.k.from.get(root) ?? ""}`;
           return true;
         }
         const last = list2[list2.length - 1], claims = /\bParseWithClaims\s*\(/.exec(t);
-        const fails = list2.length > 1 && (last === "_" || ERR_NAME.test(last) || OK_NAME.test(last)) && !COMMA_OK.test(t);
+        const fails = list2.length > 1 && (last === "_" ? !/\bjwtauth\.FromContext\s*\(/.test(t) : ERR_NAME.test(last) || OK_NAME.test(last)) && !COMMA_OK.test(t);
         if (!claims && (!known || !fails)) return false;
         const c = ++this.calls;
         if (claims || VERIFYING.test(t)) this.verifying.add(c);

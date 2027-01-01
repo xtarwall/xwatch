@@ -720,7 +720,8 @@ class Walk {
     if (from !== undefined && !/^\s*\w+\.Valid\s*$/.test(t)) { wait(from, list.filter((n) => !ERR_NAME.test(n) && !OK_NAME.test(n))); return true; }
     if (by && this.o.distrust?.has(by)) { const c = ++this.calls; this.lost.add(c); this.verifying.add(c); wait(c, list); return true; } // read: it loses the error itself
     const last = list[list.length - 1]!, claims = /\bParseWithClaims\s*\(/.exec(t);
-    const fails = list.length > 1 && (last === "_" || ERR_NAME.test(last) || OK_NAME.test(last)) && !COMMA_OK.test(t);
+    // chi's jwtauth.FromContext reads what its Verifier left there: for a forged token that is no token and no claims
+    const fails = list.length > 1 && (last === "_" ? !/\bjwtauth\.FromContext\s*\(/.test(t) : ERR_NAME.test(last) || OK_NAME.test(last)) && !COMMA_OK.test(t);
     if (!claims && (!known || !fails)) return false;
     const c = ++this.calls;
     if (claims || VERIFYING.test(t)) this.verifying.add(c);

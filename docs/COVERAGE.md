@@ -200,7 +200,8 @@ XWatch reads text and runs nothing. It takes these on trust, so a route that rea
   Express helper whose parameter is called `thing` and that sets `thing.user`, or a guess that another function makes: a
   Rails `current_user` that calls `person_of(session)`, which reads `params[:id]`, or `Auth::login(whoIs($request))`;
 - **a function with a verifying name answers wrongly** and its code is not plainly empty (`verifyToken` that accepts an
-  expired token);
+  expired token). chi's `_, claims, _ := jwtauth.FromContext(ctx)` is believed too: its claims are empty for a forged
+  token, but without `jwtauth.Authenticator` in front an expired one still gets through;
 - **a record looked up by the credential** (`sessions.find(token)`) is not the caller's, has expired or was revoked;
 - **a secret is not set** where the app runs: `req.headers["x-api-key"] !== process.env.API_KEY` lets everybody in without `API_KEY`;
 - **the work before the check has a name that sounds like a lookup** (`getReport()` that deletes), or sits in a getter, a
