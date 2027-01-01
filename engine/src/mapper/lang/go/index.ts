@@ -18,7 +18,7 @@
  * worked out once per handler and once per distinct middleware set.
  */
 import { reached } from "../../limits.ts";
-import { holds, losesError } from "../../flow.ts";
+import { holds, losesError, VERIFYING } from "../../flow.ts";
 import type { RepoFile } from "../../files.ts";
 import type { CoverageEntry, CoverageReason, FoundRoute } from "../../types.ts";
 import type { AppFacts, Method } from "../../summary-v1.ts";
@@ -57,6 +57,8 @@ interface Scope { fn: FuncDecl; vt: VarTypes }
 const MAX_MOUNTS = 8;
 const MOUNT_BUDGET = 5000;
 const MAX_USES = 64;
+/** helpers read for a lost error, in all rounds together. */
+const MAX_HELPERS = 20_000;
 const PIECE_CAP = 16_384;
 const BODY_CAP = 65_536;
 const MAX_NEST = 16;
@@ -383,24 +385,34 @@ export function mapGo(files: RepoFile[]): GoMapResult {
    *  repo it asks: `if !a.known(r) { ... return }` counts by what `known` reads, `g.checkOr(c)` in gin when it aborts. */
   /** helpers of the repo, by name, that hand back what a verifying call gave them and lose its error (`t, _ := jwt.Parse(...);
    *  return t`): what they answer proves nobody, wherever they are called from. */
-  const MAY_LOSE = /\bjwt\w*\.|\b\w*(?:[vV]erif|[pP]arse|[vV]alidat|[cC]heck|[tT]oken|[cC]laims|[uU]ser|[sS]ession|[aA]uth|[iI]dentity)\w*\s*\(/;
-  const losesMemo = new Map<string, boolean>();
-  const loses = (name: string, depth = 0): boolean => {
-    const hit = losesMemo.get(name);
-    if (hit !== undefined) return hit;
-    losesMemo.set(name, false);
-    const ds = (byName.get(name) ?? []).filter((d) => d.result.trim());
-    const out = ds.some((d) => {
-      const { code, masked } = text(d.gf, { start: d.params.start, end: d.body.end });
-      return MAY_LOSE.test(masked.slice(d.body.start - d.params.start)) && losesError(code, masked, losers(masked, depth + 1));
-    });
-    losesMemo.set(name, out);
-    return out;
+  // Worked out for the whole repo at once: first the helpers that lose an error themselves, then those that hand on what such a
+  // one gave them, until nothing is added. So there is no depth and no order, and helpers that call each other are no special
+  // case. Past the limit every function of the repo counts as one that loses it.
+  let lossy: Set<string> | null = null;
+  const losing = (): Set<string> => {
+    if (lossy) return lossy;
+    lossy = new Set();
+    const ds = gfs.flatMap((g) => g.funcs).filter((d) => d.result.trim());
+    const calls = (d: FuncDecl) => new Set([...d.gf.src.masked.slice(d.body.start, d.body.end).matchAll(/([A-Za-z_]\w*)\s*\(/g)].map((x) => x[1]!));
+    const read = (d: FuncDecl): boolean => { const { code, masked } = text(d.gf, { start: d.params.start, end: d.body.end }); return losesError(code, masked, lossy!); };
+    let fresh = new Set<string>(), steps = 0;
+    for (const d of ds) if (VERIFYING.test(d.gf.src.masked.slice(d.body.start, d.body.end))) { if (++steps > MAX_HELPERS) return (lossy = new Set(byName.keys())); if (read(d)) fresh.add(d.name); }
+    const asks = fresh.size ? ds.map((d) => [d, calls(d)] as const) : [];
+    while (fresh.size) {
+      for (const n of fresh) lossy.add(n);
+      const last = fresh;
+      fresh = new Set();
+      for (const [d, c] of asks) {
+        if (lossy.has(d.name) || ![...last].some((n) => c.has(n))) continue;
+        if (++steps > MAX_HELPERS) return (lossy = new Set(byName.keys()));
+        if (read(d)) fresh.add(d.name);
+      }
+    }
+    return lossy;
   };
-  const losers = (masked: string, depth = 0): Set<string> => {
-    const out = new Set<string>();
-    if (depth < 4) for (const n of new Set([...masked.slice(0, BODY_CAP).matchAll(/([A-Za-z_]\w*)\s*\(/g)].map((x) => x[1]!))) if (byName.has(n) && loses(n, depth)) out.add(n);
-    return out;
+  const losers = (masked: string): Set<string> => {
+    const all = losing();
+    return new Set(all.size ? [...masked.matchAll(/([A-Za-z_]\w*)\s*\(/g)].map((x) => x[1]!).filter((n) => all.has(n)) : []);
   };
   const gateMemo = new Map<string, boolean>();
   const gateHolds = (fn: FuncDecl, depth = 0): boolean => {

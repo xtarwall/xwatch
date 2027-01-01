@@ -202,8 +202,22 @@ function strip(masked: string, rs: [number, number][]): string {
 
 /** The signature is not looked at: nothing in this text proves who sent the token. */
 const UNSIGNED = /\binsecure_disable_signature_validation\s*\(|\b(?:dangerous_)?insecure_decode\w*\b|\bdecode_unverified\b|\bdangerous_unsafe_decode\b/;
+/** the `else` behind the block that closes at `b`: does it refuse or leave? */
+function elseRefuses(masked: string, b: number): boolean {
+  const x = /^\}\s*else\s*\{/.exec(masked.slice(b, b + 40));
+  if (!x) return false;
+  let e = b + x[0].length, d = 1;
+  for (; e < masked.length && e < b + 4_000 && d > 0; e++) { if (masked[e] === "{") d++; else if (masked[e] === "}") d--; }
+  return d === 0 && /\breturn\b|\bErr\s*\(|\bpanic!/.test(masked.slice(b, e)) || d === 0 && DENY.test(masked.slice(b, e));
+}
+/** `let checked = decode(..);`: is the Result behind that name never asked whether it is an error? */
+function unasked(lead: string, rest: string, after: string): boolean {
+  const n = /^let\s+(?:mut\s+)?(\w+)\s*(?::[^=]{0,200})?=(?:[^=]|$)/.exec(lead)?.[1];
+  if (!n || /\?\s*$|\?\s*\.|\b(?:unwrap|expect)\s*\(/.test(rest)) return false;
+  return !new RegExp(`\\b(?:if|match|while|return|matches!)\\b[^{};]{0,300}\\b${n}\\b|\\b${n}\\b[^;{}]{0,300}\\?|\\b${n}\\s*\\.\\s*(?:unwrap|expect)\\s*\\(`).test(after);
+}
 /** verifying calls whose failure is lost: `let _ = decode(..);`, `.unwrap_or_default()`, `decode(..).ok();`, and an
- *  `if let Ok(..) = decode(..) { .. }` without an `else` that neither returns nor goes on itself. */
+ *  `if let Ok(..) = decode(..) { .. }` without an `else` that refuses or returns, and a result that gets a name and is never asked. */
 function lostChecks(masked: string): [number, number][] {
   const out: [number, number][] = [];
   for (const m of masked.matchAll(/\b(?:decode|verify\w{0,30}|validate\w{0,30})\s*(?:::\s*<[^<>]{0,100}>\s*)?\(/g)) {
@@ -214,8 +228,8 @@ function lostChecks(masked: string): [number, number][] {
     if (/^if\s+let\s+Ok\s*\(/.test(lead)) {
       let b = e, k = 0;
       for (; b < masked.length && b < e + 4_000; b++) { if (masked[b] === "{") k++; else if (masked[b] === "}" && --k === 0) break; }
-      if (!/\breturn\b|\bnext\b|\?\s*;/.test(masked.slice(e, b)) && !/^\}\s*else\b/.test(masked.slice(b, b + 20))) out.push([s, e]);
-    } else if (masked[e] === ";" && (/^let\s+_\s*=/.test(lead) || /\.\s*unwrap_or(?:_default|_else)?\s*\(/.test(rest) || (/^(?:[\w:]*::)?$/.test(lead) && !/\?\s*$|\bunwrap\s*\(|\bexpect\s*\(/.test(rest)))) out.push([s, e]);
+      if (!/\breturn\b|\bnext\b|\?\s*;/.test(masked.slice(e, b)) && !elseRefuses(masked, b)) out.push([s, e]);
+    } else if (masked[e] === ";" && (/^let\s+_\s*=/.test(lead) || /\.\s*unwrap_or(?:_default|_else)?\s*\(/.test(rest) || (/^(?:[\w:]*::)?$/.test(lead) && !/\?\s*$|\bunwrap\s*\(|\bexpect\s*\(/.test(rest)) || unasked(lead, rest, masked.slice(e, e + 20_000)))) out.push([s, e]);
   }
   return out;
 }

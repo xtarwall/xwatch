@@ -325,15 +325,18 @@ export class JsGuards {
     const home = this.home(file, r[1] ?? r[2]!), d = home ? this.def(home, r[2]!) : null;
     return !!d?.fn && !/\bnext\b/.test(d.masked);
   }
-  /** a middleware of this repo that writes or deletes, also in a list or a wrapper (`[removeItem, requireAuth]`): a check
-   *  behind it comes after the work. */
-  works(file: string, masked: string, depth = 0): boolean {
+  /** does this middleware, or anything in this list of them, make a check behind it too late? A function written in place, a
+   *  handler that answers by itself and never goes on, or a middleware of this repo that writes or deletes. One question for
+   *  the arguments of a route and for the lists in them. */
+  late(file: string, masked: string, depth = 0): boolean {
     const m = masked.trim(), at = masked.indexOf(m);
-    if (!m || depth > 3) return false;
-    if (m[0] === "[") return (splitArgs(masked, at) ?? []).slice(0, 32).some((a) => this.works(file, masked.slice(a.start, a.end), depth + 1));
+    if (!m) return false;
+    if (depth > 3) return true; // not read: nothing behind it counts
+    if (m[0] === "[") { const args = splitArgs(masked, at); return !args || args.length > 32 || args.some((a) => this.late(file, masked.slice(a.start, a.end), depth + 1)); }
+    if (/=>|\bfunction\b/.test(m) || this.answers(file, m)) return true;
     const r = /^(?:([A-Za-z_$][\w$]*)\.)?([A-Za-z_$][\w$]*)\s*(\(|$)/.exec(m);
     if (!r) return false;
-    if (r[3] === "(" && matchClose(m, r[0].length - 1) === m.length && (splitArgs(m, r[0].length - 1) ?? []).slice(0, 8).some((a) => this.works(file, m.slice(a.start, a.end), depth + 1))) return true;
+    if (r[3] === "(" && matchClose(m, r[0].length - 1) === m.length && (splitArgs(m, r[0].length - 1) ?? []).slice(0, 8).some((a) => /^\s*[A-Za-z_$][\w$]*\s*$/.test(m.slice(a.start, a.end)) && this.late(file, m.slice(a.start, a.end), depth + 1))) return true;
     const home = this.home(file, r[1] ?? r[2]!), d = home ? this.def(home, r[2]!) : null;
     return !!d?.fn && writesSomething(d.code, d.masked, "js");
   }
@@ -347,8 +350,9 @@ export class JsGuards {
     if (!m || masked.length > 16_384 || depth > 3) return "";
     if (m[0] === "[") {
       const args = splitArgs(masked, at);
-      const late = args ? args.findIndex((a) => this.works(file, masked.slice(a.start, a.end))) : -1;
-      return args && matchClose(masked, at) === at + m.length ? args.slice(0, late < 0 ? 32 : Math.min(32, late)).map((a) => this.trusted(file, code.slice(a.start, a.end), masked.slice(a.start, a.end), depth + 1)).filter(Boolean).join("\n") : "";
+      // a check written in place counts itself (`trusted`), what stands behind another function does not
+      const late = args ? args.findIndex((a) => { const x = masked.slice(a.start, a.end); return this.late(file, x) && (x.trim()[0] === "[" || !this.trusted(file, code.slice(a.start, a.end), x, depth + 1)); }) : -1, upTo = late < 0 ? 32 : Math.min(32, late + (masked.slice(args![late]!.start).trimStart()[0] === "[" ? 1 : 0));
+      return args && matchClose(masked, at) === at + m.length ? args.slice(0, upTo).map((a) => this.trusted(file, code.slice(a.start, a.end), masked.slice(a.start, a.end), depth + 1)).filter(Boolean).join("\n") : "";
     }
     if (m[0] === "{") { // Fastify: `{ preHandler: [app.authenticate] }`
       const h = /\b(?:preHandler|onRequest|preValidation)\s*:\s*/.exec(masked);

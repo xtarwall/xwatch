@@ -1026,9 +1026,16 @@ function sure(repo: Repo, lin: Lineage, kids: Kid[], wrap: Wrap): Wrap {
     const m = pf.src.masked.slice(d.at, d.body.end), c = pf.src.code.slice(d.at, d.body.end);
     if (d.name === "test_func") { if (!repo.asksWho(pf, m)) drop(/\bUserPassesTestMixin\b/g); continue; }
     if (d.name === "get_permissions") {
-      const back = [...m.matchAll(/^[ \t]*(?:return\b|permission_classes[ \t]*=(?!=))[ \t]*([^\n]*)/gm)].map((x) => x[1]!);
-      // `return []` for one action: nobody is asked there
-      if (back.some((x) => /^(?:\[\s*\]|\(\s*\)|(?:list|tuple)\(\s*\)|None)?\s*$/.test(x)) || /\b(?:AllowAny|\w*ReadOnly)\b/.test(m) || !back.some((x) => /\bsuper\s*\(|\bIs(?:Authenticated|AdminUser|SuperUser)\b/.test(x)) && !/\bself\.permission_classes\b/.test(m)) drop(/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/g);
+      // every list it can hand back has to ask who is there: one that is empty (`[] if public else [...]`), or that holds only
+      // what is not known here, opens the view
+      const lists = [...m.matchAll(/^[ \t]*(?:return\b|(?:self\.)?permission_classes[ \t]*=(?!=))[ \t]*/gm)].flatMap((x) => {
+        let e = x.index! + x[0].length, deep = 0;
+        const from = e;
+        for (; e < m.length && (deep > 0 || m[e] !== "\n"); e++) { if (/[([{]/.test(m[e]!)) deep++; else if (/[)\]}]/.test(m[e]!)) deep--; }
+        return m.slice(from, e).split(/\bif\b[\s\S]*?\belse\b|\bor\b/);
+      });
+      const asks = (x: string): boolean => /\bsuper\s*\(|\bIs(?:Authenticated|AdminUser|SuperUser)\b|\bpermission_classes\b/.test(x) && !/[|~]/.test(x);
+      if (/\b(?:AllowAny|\w*ReadOnly)\b/.test(m) || !lists.length || !lists.every(asks)) drop(/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/g);
       continue;
     }
     const goesOn = new RegExp(`\\bsuper\\s*\\([^()]*\\)\\s*\\.\\s*${d.name}\\s*\\(`).test(m);

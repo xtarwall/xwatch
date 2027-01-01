@@ -75,7 +75,7 @@ dependency for this (`engine/src/mapper/flow.ts`) and says "not known" for a che
 - runs only sometimes: behind a flag, for one method, in a loop or a callback, or joined with another condition;
 - lets a caller without a credential through and refuses only a wrong one, or asks only whether a credential is there;
 - answers 401 and goes on, or whose refusal is caught, suppressed or hangs on another condition;
-- comes after the work (also work in a middleware in front of it: `app.delete(path, removeItem, requireAuth, ...)`, a
+- comes after the work (also work in a middleware in front of it: `app.delete(path, removeItem, requireAuth, ...)`, the same in a list, a
   Django `dispatch()` that deletes before `super()`, a Rails `prepend_before_action`), is not awaited, or looks at another variable or in the wrong direction. Work is a write, raw SQL
   that is no plain SELECT, an answer already sent to the stranger and any call whose first word does not say that it only
   looks something up or gets something ready;
@@ -89,7 +89,9 @@ dependency for this (`engine/src/mapper/flow.ts`) and says "not known" for a che
   project that drops the error. In JavaScript, Python, Ruby, PHP, Java, C# and Rust it holds for a catch that goes on, a
   token that is unpacked without its signature (`jwt.decode` in JavaScript, `verify_signature: False`,
   `JWT.decode(token, nil, false)`, `ReadJwtToken`, `insecure_decode`, the middle part read by hand), for a user looked up
-  with what stood in such a token, and in Rust for `let _ = decode(...)` and `.unwrap_or_default()`;
+  with what stood in such a token, and in Rust for `let _ = decode(...)`,
+  `.unwrap_or_default()`, an `else` that only logs and a result that gets a name and is never asked. `jwt.decode(token,
+  secret)` of the old package jwt-simple does verify; it reads as "not known" because jsonwebtoken's does not;
 - compares two things the caller sent, or unpacks a token without verifying it, or verifies it with a key the caller sent
   (`jwt.verify(token, req.headers["x-key"])`);
 - believes what the caller says about himself: `req.body.role !== "admin"`, `!req.query.isAdmin`, or a user looked up by
@@ -118,7 +120,8 @@ dependency for this (`engine/src/mapper/flow.ts`) and says "not known" for a che
 - is FastAPI's `HTTPBearer()`, `OAuth2PasswordBearer(...)`, `HTTPBasic()` or `APIKeyHeader(...)` alone: any text passes.
   The function that verifies what they hand over counts. So does a dependency replaced by `app.dependency_overrides`
   outside the tests: it reads as "not known";
-- is switched off for one action: a Django REST framework `get_permissions` that returns `[]`;
+- is switched off for one action: a Django REST framework `get_permissions` with an empty list, or one whose
+  permissions XWatch does not know, on any of its ways (`[] if public else [IsAuthenticated()]`);
 - compares a record with a user the address names (`purge(User $user, Item $item)` in Symfony and Laravel). Only
   `#[CurrentUser]`, `$this->getUser()` and the like are the caller;
 - stands where the framework never looks: `@permission_classes` above `@api_view`, a misspelled `permissions_classes`,
@@ -236,6 +239,7 @@ Every reader stops somewhere. One rule holds for all: what was left unread is ne
 | Statement reader: 64 KB of text, 40 levels, 4,000 statements, names over 600 characters | The check does not count |
 | JavaScript helpers: 12 per handler, 32 KB each | A helper past that is not trusted for its name |
 | Lists: 200 names or 64 arguments in Ruby, 400 class settings, 32 dependencies or 40 star imports in Python, 40 calls in a Go middleware, 16 route files per pattern or a condition over 2,000 characters in PHP, 20 values per constant in C#, 200 lookups by owner in one Java handler, 500 imports in Rust | No route of that language reads as signed in |
+| 20,000 Go helpers read for a lost error | Every function of the repo counts as one that loses it |
 | Go middleware: 64 per router, 16 KB each, 64 KB per function; FastAPI hooks over 16 KB; Spring's `ignoring()` over 50 places; C# files with over 256 `#if` | The check does not count |
 | Mounts and router graphs (8 levels and a fixed number of steps) | The route is listed under "Not assessed" |
 | 500 routes or 128 KB in the summary | The rest is listed under "Not assessed"; the local code checks still read it |

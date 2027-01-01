@@ -13544,7 +13544,7 @@ ${this.k.from.get(root) ?? ""}`;
         const at = /\b(?:jwt|JWT)\.decode\s*\(/.exec(t);
         if (at) {
           const a = this.args(at.index + at[0].length, t.length, t).map((x) => c.slice(x.start, x.end).trim()).filter(Boolean);
-          if (this.lang === "js") return !/^\s*(?:await\s+)?(?:[\w$]+\.)*(?:verify|jwtVerify)\s*\(/.test(t) && (a.length < 2 || a[1][0] === "{");
+          if (this.lang === "js") return !/^\s*(?:await\s+)?(?:[\w$]+\.)*(?:verify|jwtVerify)\s*\(/.test(t);
           if (this.lang === "ruby") return a.length < 2 || a[1] === "nil" || a[2] === "false" || a.some((x) => /\bverify\w*:\s*false\b/.test(x) && /^verify:/.test(x));
           if (this.lang === "jvm") return true;
         }
@@ -15149,15 +15149,21 @@ var init_jsguard = __esm({
         const home = this.home(file, r[1] ?? r[2]), d = home ? this.def(home, r[2]) : null;
         return !!d?.fn && !/\bnext\b/.test(d.masked);
       }
-      /** a middleware of this repo that writes or deletes, also in a list or a wrapper (`[removeItem, requireAuth]`): a check
-       *  behind it comes after the work. */
-      works(file, masked, depth = 0) {
+      /** does this middleware, or anything in this list of them, make a check behind it too late? A function written in place, a
+       *  handler that answers by itself and never goes on, or a middleware of this repo that writes or deletes. One question for
+       *  the arguments of a route and for the lists in them. */
+      late(file, masked, depth = 0) {
         const m = masked.trim(), at = masked.indexOf(m);
-        if (!m || depth > 3) return false;
-        if (m[0] === "[") return (splitArgs(masked, at) ?? []).slice(0, 32).some((a) => this.works(file, masked.slice(a.start, a.end), depth + 1));
+        if (!m) return false;
+        if (depth > 3) return true;
+        if (m[0] === "[") {
+          const args = splitArgs(masked, at);
+          return !args || args.length > 32 || args.some((a) => this.late(file, masked.slice(a.start, a.end), depth + 1));
+        }
+        if (/=>|\bfunction\b/.test(m) || this.answers(file, m)) return true;
         const r = /^(?:([A-Za-z_$][\w$]*)\.)?([A-Za-z_$][\w$]*)\s*(\(|$)/.exec(m);
         if (!r) return false;
-        if (r[3] === "(" && matchClose(m, r[0].length - 1) === m.length && (splitArgs(m, r[0].length - 1) ?? []).slice(0, 8).some((a) => this.works(file, m.slice(a.start, a.end), depth + 1))) return true;
+        if (r[3] === "(" && matchClose(m, r[0].length - 1) === m.length && (splitArgs(m, r[0].length - 1) ?? []).slice(0, 8).some((a) => /^\s*[A-Za-z_$][\w$]*\s*$/.test(m.slice(a.start, a.end)) && this.late(file, m.slice(a.start, a.end), depth + 1))) return true;
         const home = this.home(file, r[1] ?? r[2]), d = home ? this.def(home, r[2]) : null;
         return !!d?.fn && writesSomething(d.code, d.masked, "js");
       }
@@ -15171,8 +15177,11 @@ var init_jsguard = __esm({
         if (!m || masked.length > 16384 || depth > 3) return "";
         if (m[0] === "[") {
           const args = splitArgs(masked, at);
-          const late = args ? args.findIndex((a) => this.works(file, masked.slice(a.start, a.end))) : -1;
-          return args && matchClose(masked, at) === at + m.length ? args.slice(0, late < 0 ? 32 : Math.min(32, late)).map((a) => this.trusted(file, code.slice(a.start, a.end), masked.slice(a.start, a.end), depth + 1)).filter(Boolean).join("\n") : "";
+          const late = args ? args.findIndex((a) => {
+            const x = masked.slice(a.start, a.end);
+            return this.late(file, x) && (x.trim()[0] === "[" || !this.trusted(file, code.slice(a.start, a.end), x, depth + 1));
+          }) : -1, upTo = late < 0 ? 32 : Math.min(32, late + (masked.slice(args[late].start).trimStart()[0] === "[" ? 1 : 0));
+          return args && matchClose(masked, at) === at + m.length ? args.slice(0, upTo).map((a) => this.trusted(file, code.slice(a.start, a.end), masked.slice(a.start, a.end), depth + 1)).filter(Boolean).join("\n") : "";
         }
         if (m[0] === "{") {
           const h = /\b(?:preHandler|onRequest|preValidation)\s*:\s*/.exec(masked);
@@ -15450,7 +15459,7 @@ function findNode(files, cache, gap = false) {
         }
       }
       const wrappers = mid.map((a) => src.code.slice(a.start, a.end)).join("\n");
-      const inline = mid.findIndex((a) => /=>|\bfunction\b/.test(s.slice(a.start, a.end)) || js.answers(f2.path, s.slice(a.start, a.end)) || js.works(f2.path, s.slice(a.start, a.end)));
+      const inline = mid.findIndex((a) => js.late(f2.path, s.slice(a.start, a.end)));
       const late = mid.length > 0 && js.trusted(f2.path, src.code.slice(last.start, last.end), s.slice(last.start, last.end)) !== "";
       if (late) {
         bodyKnown = false;
@@ -17271,8 +17280,17 @@ function sure(repo, lin, kids, wrap) {
       continue;
     }
     if (d.name === "get_permissions") {
-      const back = [...m.matchAll(/^[ \t]*(?:return\b|permission_classes[ \t]*=(?!=))[ \t]*([^\n]*)/gm)].map((x) => x[1]);
-      if (back.some((x) => /^(?:\[\s*\]|\(\s*\)|(?:list|tuple)\(\s*\)|None)?\s*$/.test(x)) || /\b(?:AllowAny|\w*ReadOnly)\b/.test(m) || !back.some((x) => /\bsuper\s*\(|\bIs(?:Authenticated|AdminUser|SuperUser)\b/.test(x)) && !/\bself\.permission_classes\b/.test(m)) drop(/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/g);
+      const lists = [...m.matchAll(/^[ \t]*(?:return\b|(?:self\.)?permission_classes[ \t]*=(?!=))[ \t]*/gm)].flatMap((x) => {
+        let e = x.index + x[0].length, deep = 0;
+        const from = e;
+        for (; e < m.length && (deep > 0 || m[e] !== "\n"); e++) {
+          if (/[([{]/.test(m[e])) deep++;
+          else if (/[)\]}]/.test(m[e])) deep--;
+        }
+        return m.slice(from, e).split(/\bif\b[\s\S]*?\belse\b|\bor\b/);
+      });
+      const asks = (x) => /\bsuper\s*\(|\bIs(?:Authenticated|AdminUser|SuperUser)\b|\bpermission_classes\b/.test(x) && !/[|~]/.test(x);
+      if (/\b(?:AllowAny|\w*ReadOnly)\b/.test(m) || !lists.length || !lists.every(asks)) drop(/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/g);
       continue;
     }
     const goesOn = new RegExp(`\\bsuper\\s*\\([^()]*\\)\\s*\\.\\s*${d.name}\\s*\\(`).test(m);
@@ -20402,26 +20420,37 @@ function mapGo(files) {
   const INSISTS = /(?:^|\.)(?:[Rr]equire|[Mm]ust|[Ee]nsure|[Oo]nly)[A-Z]\w*$/;
   const PATH_SKIP = /\bURL\.Path\b|\bURL\.RawPath\b|\bHasPrefix\s*\(\s*(?!\w*(?:[hH]eader|[tT]oken|[aA]uth|[bB]earer|[vV]alue|[cC]ookie)\w*\s*,)|\bSkipper\b|\bRequestURI\b|\.Path\s*\(\s*\)|\bFullPath\s*\(|\.OriginalURL\s*\(|\bstrings\.Contains\s*\(\s*\w+\.URL/;
   const MAYBE_GATE = /\b(if|switch|select|panic)\b|\bRedirect\s*\(|\bNotFound\s*\(|\bError\s*\(|\bWriteHeader\s*\(|\bAbort\w*\s*\(|\bStatus\w*\s*\(|\b40[13]\b|\w*(auth|Auth|token|Token|session|Session|jwt|JWT|user|User|role|Role|admin|Admin|key|Key|claims|Claims)\w*|\.Header\b|\.Cookie\s*\(|\.BasicAuth\s*\(/;
-  const MAY_LOSE = /\bjwt\w*\.|\b\w*(?:[vV]erif|[pP]arse|[vV]alidat|[cC]heck|[tT]oken|[cC]laims|[uU]ser|[sS]ession|[aA]uth|[iI]dentity)\w*\s*\(/;
-  const losesMemo = /* @__PURE__ */ new Map();
-  const loses = (name, depth = 0) => {
-    const hit = losesMemo.get(name);
-    if (hit !== void 0) return hit;
-    losesMemo.set(name, false);
-    const ds = (byName.get(name) ?? []).filter((d) => d.result.trim());
-    const out = ds.some((d) => {
+  let lossy = null;
+  const losing = () => {
+    if (lossy) return lossy;
+    lossy = /* @__PURE__ */ new Set();
+    const ds = gfs.flatMap((g) => g.funcs).filter((d) => d.result.trim());
+    const calls2 = (d) => new Set([...d.gf.src.masked.slice(d.body.start, d.body.end).matchAll(/([A-Za-z_]\w*)\s*\(/g)].map((x) => x[1]));
+    const read = (d) => {
       const { code, masked } = text6(d.gf, { start: d.params.start, end: d.body.end });
-      return MAY_LOSE.test(masked.slice(d.body.start - d.params.start)) && losesError(code, masked, losers(masked, depth + 1));
-    });
-    losesMemo.set(name, out);
-    return out;
-  };
-  const losers = (masked, depth = 0) => {
-    const out = /* @__PURE__ */ new Set();
-    if (depth < 4) {
-      for (const n of new Set([...masked.slice(0, BODY_CAP).matchAll(/([A-Za-z_]\w*)\s*\(/g)].map((x) => x[1]))) if (byName.has(n) && loses(n, depth)) out.add(n);
+      return losesError(code, masked, lossy);
+    };
+    let fresh = /* @__PURE__ */ new Set(), steps = 0;
+    for (const d of ds) if (VERIFYING.test(d.gf.src.masked.slice(d.body.start, d.body.end))) {
+      if (++steps > MAX_HELPERS) return lossy = new Set(byName.keys());
+      if (read(d)) fresh.add(d.name);
     }
-    return out;
+    const asks = fresh.size ? ds.map((d) => [d, calls2(d)]) : [];
+    while (fresh.size) {
+      for (const n of fresh) lossy.add(n);
+      const last = fresh;
+      fresh = /* @__PURE__ */ new Set();
+      for (const [d, c] of asks) {
+        if (lossy.has(d.name) || ![...last].some((n) => c.has(n))) continue;
+        if (++steps > MAX_HELPERS) return lossy = new Set(byName.keys());
+        if (read(d)) fresh.add(d.name);
+      }
+    }
+    return lossy;
+  };
+  const losers = (masked) => {
+    const all = losing();
+    return new Set(all.size ? [...masked.matchAll(/([A-Za-z_]\w*)\s*\(/g)].map((x) => x[1]).filter((n) => all.has(n)) : []);
   };
   const gateMemo = /* @__PURE__ */ new Map();
   const gateHolds = (fn, depth = 0) => {
@@ -21390,7 +21419,7 @@ function bodyMethods(masked, code) {
   for (const ifm of code.matchAll(/\bif\s+\w+\.Method\s*!=\s*(http\.Method[A-Z][a-z]+|"[A-Z]{3,7}")\s*\{/g)) tok(ifm[1]);
   return out.size ? [...out].filter((m) => /^[A-Z]{3,7}$/.test(m)) : null;
 }
-var MAX_MOUNTS2, MOUNT_BUDGET2, MAX_USES, PIECE_CAP, BODY_CAP, MAX_NEST, MAX_PARAM_EDGES, EMPTY4, OVERFLOW, W, join22, asWeak, CTORS, ROUTER_TYPE, HANDLER_TYPE, UNSUPPORTED, SERVE, methodEnum, firstResult;
+var MAX_MOUNTS2, MOUNT_BUDGET2, MAX_USES, MAX_HELPERS, PIECE_CAP, BODY_CAP, MAX_NEST, MAX_PARAM_EDGES, EMPTY4, OVERFLOW, W, join22, asWeak, CTORS, ROUTER_TYPE, HANDLER_TYPE, UNSUPPORTED, SERVE, methodEnum, firstResult;
 var init_go = __esm({
   "engine/src/mapper/lang/go/index.ts"() {
     init_limits();
@@ -21404,6 +21433,7 @@ var init_go = __esm({
     MAX_MOUNTS2 = 8;
     MOUNT_BUDGET2 = 5e3;
     MAX_USES = 64;
+    MAX_HELPERS = 2e4;
     PIECE_CAP = 16384;
     BODY_CAP = 65536;
     MAX_NEST = 16;
@@ -29406,7 +29436,7 @@ function followHelpers(own2, code, masked, lang, file) {
         if (dv) {
           const dkey = `${fid}:${d.at}:=${[...fed].sort().join(",")}`;
           if (!memo3.has(dkey)) {
-            if (depth >= MAX_HELPER_DEPTH || followed >= MAX_HELPERS) over = true;
+            if (depth >= MAX_HELPER_DEPTH || followed >= MAX_HELPERS2) over = true;
             else {
               memo3.add(dkey);
               followed++;
@@ -29433,7 +29463,7 @@ function followHelpers(own2, code, masked, lang, file) {
         if (fed.size === 0 && !reads(d, hCode, hMasked)) continue;
         const key = `${fid}:${d.at}:${[...fed].sort().join(",")}`;
         if (memo3.has(key)) continue;
-        if (depth >= MAX_HELPER_DEPTH || followed >= MAX_HELPERS) {
+        if (depth >= MAX_HELPER_DEPTH || followed >= MAX_HELPERS2) {
           over = true;
           continue;
         }
@@ -29514,7 +29544,7 @@ function jsClientSide(path, text6) {
   if (CLIENT_IMPORT.test(code)) return true;
   return CLIENT_DIR.test(path) && !SERVER_API_DIR.test(path);
 }
-var MAX_HANDLER_BYTES, SHELL_LIT, SHELL_FLAG, SQL_TEXT2, ALLOW_WORD, ALLOWY, SSRF_HINT, PATH_CLEAN, PATH_HINT, firstArgShell, RULES3, IDENT3, NOT_INPUT, SCALAR_PARAM, ASSIGN, TOKEN, INTERP, PHP_VAR, PHP_BRACE_VAR, PHP_STR_SOURCE, KT_TEMPLATE, COMPOUND, COMPOUND_LINK, CONTROL_HEAD, EXPR_HEAD, BLOCK_WORD, EXPR_WORD, GO_RS_HEAD, KIND_BACK, CONTAINER, LOOKUP, SERVICE_CALL, GO_PLAIN, FIXED_HOST, HandlerCtx, JS_EXEC, JOIN_OP, PHP_DOT, AUG, BUILD, READ_BACK, MULTI_LINES, MULTI_CHARS, BARE_SET, ARROW_SET, MAX_TPL_DEPTH, MAX_XFILE_DEPTH, MAX_HELPERS, MAX_HELPER_DEPTH, NOT_NAME, DEFS, CS_ARG_CHAR, CS_QUERY_WORDS, helperIndex, JS_BOUND, ARROW_FILE_BUDGET, ARROW_ANNOTATION_CAP, NEXT_DECL, RUBY_EXPR_WORD, DEFAULT_LANGS, TPL_OPEN, PHP_TAG, PACK_LEX, PLAIN_TPL, CALLISH, CS_LEX_CACHE, csLexCache, RUBY_BARE, RUBY_NEXT, RUBY_AMBIG, CALL_WORDS, CALL_QUAL_CS, CALL_GEN_CS, NAME_CALLISH_CS, CALL, CALL_PHP, STATIC_PHP, LOWER_NAMES, lowerNames, HELPER_WORK, fileIds, nextFileId, fileId, EMPTY_IX, typeCache, classIxCache, CI_VALUE, CI_CLASS, CI_CLASS_PHP, CI_TYPE, ctorHome, ctorMiss, ctorMore, phpCtorCache, QCALL_DOTTED, QCALL, QNAME_CS, UNLINED_SCAN, BLIND_DEFS, JS_SQL_CALLS, ALL_KINDS, CLIENT_IMPORT, CLIENT_DIR, SERVER_API_DIR;
+var MAX_HANDLER_BYTES, SHELL_LIT, SHELL_FLAG, SQL_TEXT2, ALLOW_WORD, ALLOWY, SSRF_HINT, PATH_CLEAN, PATH_HINT, firstArgShell, RULES3, IDENT3, NOT_INPUT, SCALAR_PARAM, ASSIGN, TOKEN, INTERP, PHP_VAR, PHP_BRACE_VAR, PHP_STR_SOURCE, KT_TEMPLATE, COMPOUND, COMPOUND_LINK, CONTROL_HEAD, EXPR_HEAD, BLOCK_WORD, EXPR_WORD, GO_RS_HEAD, KIND_BACK, CONTAINER, LOOKUP, SERVICE_CALL, GO_PLAIN, FIXED_HOST, HandlerCtx, JS_EXEC, JOIN_OP, PHP_DOT, AUG, BUILD, READ_BACK, MULTI_LINES, MULTI_CHARS, BARE_SET, ARROW_SET, MAX_TPL_DEPTH, MAX_XFILE_DEPTH, MAX_HELPERS2, MAX_HELPER_DEPTH, NOT_NAME, DEFS, CS_ARG_CHAR, CS_QUERY_WORDS, helperIndex, JS_BOUND, ARROW_FILE_BUDGET, ARROW_ANNOTATION_CAP, NEXT_DECL, RUBY_EXPR_WORD, DEFAULT_LANGS, TPL_OPEN, PHP_TAG, PACK_LEX, PLAIN_TPL, CALLISH, CS_LEX_CACHE, csLexCache, RUBY_BARE, RUBY_NEXT, RUBY_AMBIG, CALL_WORDS, CALL_QUAL_CS, CALL_GEN_CS, NAME_CALLISH_CS, CALL, CALL_PHP, STATIC_PHP, LOWER_NAMES, lowerNames, HELPER_WORK, fileIds, nextFileId, fileId, EMPTY_IX, typeCache, classIxCache, CI_VALUE, CI_CLASS, CI_CLASS_PHP, CI_TYPE, ctorHome, ctorMiss, ctorMore, phpCtorCache, QCALL_DOTTED, QCALL, QNAME_CS, UNLINED_SCAN, BLIND_DEFS, JS_SQL_CALLS, ALL_KINDS, CLIENT_IMPORT, CLIENT_DIR, SERVER_API_DIR;
 var init_sinks = __esm({
   "engine/src/mapper/sinks.ts"() {
     init_source();
@@ -29886,7 +29916,7 @@ var init_sinks = __esm({
     ARROW_SET = /->[ \t]*([A-Za-z_]\w*)[ \t]*=(?![=>])/g;
     MAX_TPL_DEPTH = 3;
     MAX_XFILE_DEPTH = 2;
-    MAX_HELPERS = 8;
+    MAX_HELPERS2 = 8;
     MAX_HELPER_DEPTH = 3;
     NOT_NAME = /* @__PURE__ */ new Set(["if", "for", "while", "switch", "catch", "synchronized", "using", "foreach", "lock", "fixed", "return", "new", "else", "throw", "case", "await", "yield", "when", "elif", "sizeof", "typeof", "function", "fn", "func", "def", "match", "loop", "unsafe", "do", "try", "in", "is", "as", "not", "and", "or"]);
     DEFS = {
@@ -31824,6 +31854,21 @@ function strip(masked, rs) {
   for (const [s, e] of rs) for (let k2 = s; k2 < e && k2 < a.length; k2++) if (a[k2] !== "\n") a[k2] = " ";
   return a.join("");
 }
+function elseRefuses(masked, b) {
+  const x = /^\}\s*else\s*\{/.exec(masked.slice(b, b + 40));
+  if (!x) return false;
+  let e = b + x[0].length, d = 1;
+  for (; e < masked.length && e < b + 4e3 && d > 0; e++) {
+    if (masked[e] === "{") d++;
+    else if (masked[e] === "}") d--;
+  }
+  return d === 0 && /\breturn\b|\bErr\s*\(|\bpanic!/.test(masked.slice(b, e)) || d === 0 && DENY7.test(masked.slice(b, e));
+}
+function unasked(lead, rest, after) {
+  const n = /^let\s+(?:mut\s+)?(\w+)\s*(?::[^=]{0,200})?=(?:[^=]|$)/.exec(lead)?.[1];
+  if (!n || /\?\s*$|\?\s*\.|\b(?:unwrap|expect)\s*\(/.test(rest)) return false;
+  return !new RegExp(`\\b(?:if|match|while|return|matches!)\\b[^{};]{0,300}\\b${n}\\b|\\b${n}\\b[^;{}]{0,300}\\?|\\b${n}\\s*\\.\\s*(?:unwrap|expect)\\s*\\(`).test(after);
+}
 function lostChecks(masked) {
   const out = [];
   for (const m of masked.matchAll(/\b(?:decode|verify\w{0,30}|validate\w{0,30})\s*(?:::\s*<[^<>]{0,100}>\s*)?\(/g)) {
@@ -31842,8 +31887,8 @@ function lostChecks(masked) {
         if (masked[b] === "{") k2++;
         else if (masked[b] === "}" && --k2 === 0) break;
       }
-      if (!/\breturn\b|\bnext\b|\?\s*;/.test(masked.slice(e, b)) && !/^\}\s*else\b/.test(masked.slice(b, b + 20))) out.push([s, e]);
-    } else if (masked[e] === ";" && (/^let\s+_\s*=/.test(lead) || /\.\s*unwrap_or(?:_default|_else)?\s*\(/.test(rest) || /^(?:[\w:]*::)?$/.test(lead) && !/\?\s*$|\bunwrap\s*\(|\bexpect\s*\(/.test(rest))) out.push([s, e]);
+      if (!/\breturn\b|\bnext\b|\?\s*;/.test(masked.slice(e, b)) && !elseRefuses(masked, b)) out.push([s, e]);
+    } else if (masked[e] === ";" && (/^let\s+_\s*=/.test(lead) || /\.\s*unwrap_or(?:_default|_else)?\s*\(/.test(rest) || /^(?:[\w:]*::)?$/.test(lead) && !/\?\s*$|\bunwrap\s*\(|\bexpect\s*\(/.test(rest) || unasked(lead, rest, masked.slice(e, e + 2e4)))) out.push([s, e]);
   }
   return out;
 }

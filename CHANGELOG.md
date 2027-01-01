@@ -25,7 +25,7 @@
   that still do are on the page of what can fool it. A token whose verification failed is no person any more, in every
   language: a Go `token, _ := jwt.Parse(...)` with `if token == nil`, an error only logged, a token unpacked without its
   signature and a user looked up with what stood in it. Work in front of the check, a `get_permissions` that returns `[]`
-  and a user named by the address no longer count either. 72 more small unsafe apps are tests.
+  and a user named by the address no longer count either. 86 more small unsafe apps are tests.
 - Useful again on ordinary projects: on 21 open source projects 2,567 routes read as protected, 1,528 in 0.2.13. Checks
   written in the handler itself (`if (!req.user)`), Flask's `"user_id" not in session`, gin sessions, Redmine's filters and
   middleware groups of Laravel apps are followed. Where it got less, docs/COVERAGE.md says why, project by project.

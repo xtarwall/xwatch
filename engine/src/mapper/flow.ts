@@ -157,8 +157,9 @@ const EQUAL_FN = /equal|compare|same|match/i;
 /** Go: the second answer that is true or false; and the forms whose second answer is no error: `x.(T)`, `m[k]`, `c.Get(k)`. */
 const OK_NAME = /^(?:ok|found|exists?|valid|is[A-Z]\w*|has[A-Z]\w*|\w+O[kK])$/, COMMA_OK = /(?:\.\s*\([^()]*\)|\])\s*$|\b(?:c|ctx)\.Get\s*\([^()]*\)\s*$/;
 /** Go: a call that says whether a credential is good, not one that looks a row up. */
-const VERIFYING = /\bjwt\w*\.|(?:[pP]arse|[vV]erif|[vV]alidat|[aA]uthenticat|[dD]ecode|[cC]heck|[rR]ead)\w*(?:Token|JWT|Jwt|Claims|Session|Credential|Auth|Signature|Cookie)?\w*\s*\(|\bFromContext\s*\(/;
-/** a token taken apart by a function that never looks at its signature. */
+export const VERIFYING = /\bjwt\w*\.|(?:[pP]arse|[vV]erif|[vV]alidat|[aA]uthenticat|[dD]ecode|[cC]heck|[rR]ead)\w*(?:Token|JWT|Jwt|Claims|Session|Credential|Auth|Signature|Cookie)?\w*\s*\(|\bFromContext\s*\(/;
+/** a token taken apart by a function that never looks at its signature. `jwt.decode(token, secret)` of JavaScript is one of them
+ *  too: jsonwebtoken takes options there, and only the old jwt-simple verifies. Which package it is is not looked up. */
 const OPENS = /\b(?:jwt_?decode|decode_?jwt|parse_?unverified|(?:get_)?unverified_\w+|loads_unsafe|ReadJwtToken|ReadJsonWebToken|parseClaimsJwt|parsePlaintextJwt|parseUnsecuredClaims)\s*\(|\b(?:SignedJWT|JWTParser)\.parse\s*\(|\bparser\s*\(\s*\)\s*->\s*parse\s*\(/i;
 /** the same by hand: `atob(token.split(".")[1])`. */
 const BY_DOT = /(?:split|Split|explode|partition)\s*\(?\s*["'](?:\\\\|\\)?\.["']/, UNBASE = /base64|b64|atob|Base64/;
@@ -756,7 +757,7 @@ class Walk {
     const at = /\b(?:jwt|JWT)\.decode\s*\(/.exec(t);
     if (at) {
       const a = this.args(at.index + at[0].length, t.length, t).map((x) => c.slice(x.start, x.end).trim()).filter(Boolean);
-      if (this.lang === "js") return !/^\s*(?:await\s+)?(?:[\w$]+\.)*(?:verify|jwtVerify)\s*\(/.test(t) && (a.length < 2 || a[1]![0] === "{");
+      if (this.lang === "js") return !/^\s*(?:await\s+)?(?:[\w$]+\.)*(?:verify|jwtVerify)\s*\(/.test(t);
       if (this.lang === "ruby") return a.length < 2 || a[1] === "nil" || a[2] === "false" || a.some((x) => /\bverify\w*:\s*false\b/.test(x) && /^verify:/.test(x));
       if (this.lang === "jvm") return true;
     }

@@ -61,7 +61,7 @@ test("a check that is there and turns nobody away, and the same check done right
 test("a token whose verification failed is no person, in every language; work in front of the check", () => {
   const judge = (o: object) => Object.entries(o as Record<string, Record<string, string>>).map(([n, f]) => [n, mapFiles(files(f)).allRoutes.filter((x) => x.path.endsWith("/purge")).map((x) => x.facts.guard)] as const);
   const good = (g: readonly string[]) => g.length > 0 && g.every((x) => PROTECTED.has(x));
-  assert.equal(Object.keys(FAILED_UNSAFE).length + Object.keys(LATE_UNSAFE).length, 72);
+  assert.equal(Object.keys(FAILED_UNSAFE).length + Object.keys(LATE_UNSAFE).length, 86);
   for (const set of [FAILED_UNSAFE, LATE_UNSAFE]) assert.deepEqual(judge(set).filter(([, g]) => !g.length || good(g)).map(([n]) => n), []);
   for (const set of [FAILED_SAFE, LATE_SAFE]) assert.deepEqual(judge(set).filter(([, g]) => !good(g)).map(([n]) => n), []);
 });
