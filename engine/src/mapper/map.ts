@@ -133,7 +133,7 @@ export function mapFiles(allFiles: RepoFile[], skipped: SkippedFile[] = [], list
   // the JS finders see only JS / TS and their manifests; a language pack reads its own files (a Next.js or Express app
   // next to a Python backend keeps exactly the facts it had alone)
   const files = allFiles.filter((f) => !PY_ONLY.test(f.path) && !JVM_ONLY.test(f.path) && !GO_ONLY.test(f.path) && !PHP_ONLY.test(f.path) && !RS_ONLY.test(f.path) && !NET_ONLY.test(f.path) && !RB_ONLY.test(f.path));
-  const jsGap = listTruncated || skipped.some((s) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(s.path) && !NO_APP_CODE.test(s.path));
+  const jsGap = listTruncated || skipped.some((s) => !s.aside && /\.(?:[cm]?[jt]s|[jt]sx)$/.test(s.path) && !NO_APP_CODE.test(s.path));
   const cacheMap = new Map<string, Source>();
   const cache = (f: RepoFile) => {
     let s = cacheMap.get(f.path);
@@ -143,7 +143,7 @@ export function mapFiles(allFiles: RepoFile[], skipped: SkippedFile[] = [], list
   const pkg = readPackages(files);
   const lay = layout(files, pkg);
   const jsApp = detectApp(files, pkg, lay);
-  const unread = (ext: RegExp) => listTruncated || skipped.some((s) => ext.test(s.path) && !NO_APP_CODE.test(s.path));
+  const unread = (ext: RegExp) => listTruncated || skipped.some((s) => !s.aside && ext.test(s.path) && !NO_APP_CODE.test(s.path));
   /** reads one language. Code left out (a limit, a file not read) may fill or open what a check relies on, so nothing of
    *  that language is called protected then (limits.ts). */
   const careful = <T extends { found: FoundRoute[] }>(lang: "python" | "go" | "php" | "ruby" | "jvm" | "rust" | "dotnet", ext: RegExp, read: () => T): T => {

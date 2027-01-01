@@ -10,9 +10,10 @@
  */
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { git, within, MAX_PATH_LEN } from "../mcp/repo.ts";
 import type { ResolvedRepo } from "../mcp/repo.ts";
+import { MAX_ASIDE_BYTES, aside } from "./aside.ts";
 import { composerVendorRoots, hasVendorSegment, inVendorRoots } from "./vendor.ts";
 
 export const MAX_FILES_LISTED = 20_000;
@@ -123,6 +124,9 @@ export interface RepoFile {
 export interface SkippedFile {
   path: string;
   reason: "file_too_large" | "file_cap" | "symlink" | "unreadable";
+  /** nothing in it can touch a sign-in check (aside.ts), or it is a link to a file that is read: it is listed as not read
+   *  and puts no other route in doubt. */
+  aside?: true;
 }
 
 export interface RepoFiles {
@@ -170,19 +174,28 @@ export async function readRepoFiles(repo: ResolvedRepo, opts: ReadOptions = {}):
   const plan = planReads(wanted);
   for (const p of plan.capped) skipped.push({ path: p, reason: "file_cap" });
   let bytes = 0, budgetExhausted = false;
+  const reads = new Set(plan.read);
   for (const p of plan.read) {
     if ((opts.deadline !== undefined && Date.now() >= opts.deadline) || (opts.maxBytes !== undefined && bytes >= opts.maxBytes)) { budgetExhausted = true; break; }
     const abs = join(repo.root, p);
     try {
       const st = await lstat(abs);
-      if (st.isSymbolicLink()) { skipped.push({ path: p, reason: "symlink" }); continue; }
+      if (st.isSymbolicLink()) {
+        const to = await realpath(abs).catch(() => "");
+        skipped.push({ path: p, reason: "symlink", ...(to && within(repo.root, to) && reads.has(to.slice(repo.root.length + 1).split(sep).join("/")) ? { aside: true as const } : {}) });
+        continue;
+      }
       if (!st.isFile()) continue; // deleted in the work tree, or not a regular file
       // a symlinked parent directory: the final component is a file, but the path resolves elsewhere
       const real = await realpath(abs);
       if (real !== abs || !within(repo.root, real)) { skipped.push({ path: p, reason: "symlink" }); continue; }
       // XW39: a large app's composer.lock often passes 512 KiB; it is read up to its own cap (library evidence only)
       const text = await readContained(real, /(^|\/)composer\.lock$/.test(p) ? MAX_LOCK_BYTES : MAX_FILE_BYTES);
-      if (text === null) { skipped.push({ path: p, reason: "file_too_large" }); continue; }
+      if (text === null) {
+        const raw = CODE_EXT.test(p) ? await readContained(real, MAX_ASIDE_BYTES) : null;
+        skipped.push({ path: p, reason: "file_too_large", ...(typeof raw === "string" && aside(raw) ? { aside: true as const } : {}) });
+        continue;
+      }
       if (text === undefined) { skipped.push({ path: p, reason: "symlink" }); continue; }
       files.push({ path: p, text });
       bytes += text.length;
