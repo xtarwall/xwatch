@@ -7,6 +7,7 @@
 import type { AuthKind, Method, Segment, SegmentTag, Touch, Tri } from "./summary-v1.ts";
 import { TOUCHES } from "./summary-v1.ts";
 import { proof } from "./flow.ts";
+import { provesOwner } from "./owner.ts";
 import type { FlowOptions } from "./flow.ts";
 
 /* ---------------- literal path segments -> fixed tags ---------------- */
@@ -146,7 +147,8 @@ export function handlerFacts(h: HandlerInput, sig: RepoSignals): HandlerFacts {
 
   // owner check
   let ownerCheck: Tri = "unknown";
-  if (OWNER.test(own)) ownerCheck = "yes";
+  if (provesOwner(h.code, h.masked)) ownerCheck = "yes"; // owner.ts
+  else if (OWNER.test(own)) ownerCheck = "unknown";
   else if (h.bodyKnown && PARAM_READ.test(maskedScan) && DB_BY_ID.test(maskedScan) && !(sig.supabaseData && /\.from\s*\(/.test(maskedScan))
     && guard !== "signature" && guard !== "api_key" && guard !== "admin") ownerCheck = "no";
 

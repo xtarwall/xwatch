@@ -437,6 +437,20 @@ export function mapGo(files: RepoFile[]): GoMapResult {
     }
     return t;
   };
+  const asksKey = (gf: GoFile, masked: string, sc?: Scope): boolean => {
+    let fn = /\bfunc\s*\(([^()]*)\)[^{]{0,80}\{/.exec(masked), body = fn ? masked.slice(fn.index + fn[0].length) : "", params = fn?.[1] ?? "";
+    if (!fn) {
+      const n = /\bValidator\s*:\s*([\w.]+)|(?:KeyAuth|BasicAuth)\s*\(\s*([\w.]+)\s*\)/.exec(masked), name = n?.[1] ?? n?.[2];
+      if (!name) return !/\bValidator\s*:/.test(masked); // accounts written out (`gin.Accounts{...}`)
+      const d = named(gf, name, sc);
+      if (d.length !== 1) return false;
+      params = d[0]!.gf.src.masked.slice(d[0]!.params.start, d[0]!.params.end).replace(/^\(|\)$/g, ""); body = d[0]!.gf.src.masked.slice(d[0]!.body.start + 1, d[0]!.body.end);
+    }
+    const names = [...params.matchAll(/(?:^|,)\s*(\w+)/g)].map((x) => x[1]!).filter((x) => !/^(?:c|ctx|_)$/.test(x));
+    if (!names.length) return false;
+    const P = `\\b(?:${names.join("|")})\\b`;
+    return new RegExp(`${P}\\s*==|==\\s*${P}|(?:Compare|Equal|[vV]alid|[vV]erify|[cC]heck|[lL]ookup|[fF]ind|[gG]et|[eE]xist|[mM]atch)\\w*\\s*\\([^\\n]{0,200}${P}|\\w\\[\\s*${P}`).test(body) && !/^\s*return\s+true\b/.test(body);
+  };
   /** sort one middleware expression: clear, a named guard that certainly rejects (pos), or maybe (weak). */
   const classify = (gf: GoFile, s: Span, sc?: Scope): Pieces => {
     const t = text(gf, { start: s.start, end: Math.min(s.end, s.start + PIECE_CAP) });
@@ -449,6 +463,8 @@ export function mapGo(files: RepoFile[]): GoMapResult {
     if (fns.length && (NAMED_GUARD.test(name) || INSISTS.test(name)) && fns.every((fn) => { const x = traitsOf(fn); return x.says401 && !x.pathSkip; })) {
       return { ...EMPTY, posMasked: t.masked + "\nRequireAuth", posCode: t.code + "\nRequireAuth" };
     }
+    // a key or password middleware is as good as the function it asks: `return true, nil` takes every key
+    if (!fns.length && /KeyAuth|keyauth|BasicAuth|basicauth/.test(name) && !asksKey(gf, t.masked, sc)) return { ...EMPTY, weak: t.masked };
     if (NAMED_GUARD.test(name)) {
       // a library guard (no body in the repo) is trusted by name; a repo guard must reject, and for every path
       if (!fns.length || fns.every((fn) => { const x = traitsOf(fn); return x.rejects && !x.pathSkip; })) return { ...EMPTY, posMasked: t.masked, posCode: t.code };

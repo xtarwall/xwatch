@@ -397,16 +397,17 @@ class Repo {
         for (; e < masked.length && e < open + 400; e++) { if (masked[e] === "(") d++; else if (masked[e] === ")" && --d === 0) break; }
         const args = masked.slice(open, e);
         const scheme = SCHEME.exec(name.split(".").pop()!);
-        kind = scheme && !/auto_error\s*=\s*False/.test(args) ? (scheme[1].startsWith("APIKey") ? "api_key" : "session") : "maybe";
+        kind = "maybe"; // any text passes for a credential there
+        if (scheme && !/auto_error\s*=\s*False/.test(args)) { out.push({ kind, param, name, scheme: true }); continue; }
       } else kind = this.resolveDep(pf, name, depth);
-      out.push({ kind, param, name });
+      out.push({ kind, param, name, ...(kind === "maybe" && name && this.isScheme(pf, name) ? { scheme: true } : {}) });
     }
     // `user: CurrentUser` where CurrentUser = Annotated[User, Depends(get_current_user)]
     let tries = 0;
     for (const m of masked.matchAll(/(?:^|[(,])\s*(\w+)\s*:\s*([A-Z]\w*)\s*(?=[,)=]|$)/g)) {
       if (++tries > 32 || out.length >= 32) break;
       const alias = this.aliasDeps(pf, m[2], depth);
-      for (const d of alias) out.push({ kind: d.kind, param: m[1], name: d.name });
+      for (const d of alias) out.push({ kind: d.kind, param: m[1], name: d.name, ...(d.scheme ? { scheme: true } : {}) });
     }
     return out;
   }
@@ -433,6 +434,31 @@ class Repo {
     this.aliasMemo.set(key, out);
     return out;
   }
+  /** `security = HTTPBearer()` of this repo. */
+  private isScheme(pf: PyFile, name: string): boolean {
+    const sym = this.symbol(pf, name), at = sym && /^\w+$/.test(sym.name) ? this.assignment(sym.file, sym.name) : null, f = sym ? this.files.get(sym.file) : undefined;
+    const rhs = at !== null && f ? /^[ \t]*(?:\w+\.)*(\w+)[ \t]*\(/.exec(f.src.masked.slice(at, at + 300)) : null;
+    return !!rhs && SCHEME.test(rhs[1]!);
+  }
+  private replaced: Set<string> | null = null;
+  /** `app.dependency_overrides[get_current_user] = lambda: ...` outside the tests: FastAPI calls the other function. */
+  private overridden(name: string): boolean {
+    if (!this.replaced) {
+      this.replaced = new Set();
+      for (const [path, f] of this.files) {
+        if (/(?:^|\/)(?:tests?|testing)\/|(?:^|\/)(?:test_[^/]*|conftest)\.py$|_test\.py$/.test(path)) continue;
+        for (const m of f.src.masked.matchAll(/\bdependency_overrides\b[ \t]*(\[[ \t]*([\w.]+)[ \t]*\][ \t]*=(?!=)|=(?!=)|\.(?:update|setdefault|__setitem__)\b)/g)) this.replaced.add(m[2]?.split(".").pop() ?? "*");
+      }
+    }
+    return this.replaced.has("*") || this.replaced.has(name);
+  }
+  /** does `test_func`, or what `user_passes_test` is given, say yes to signed-in people only? */
+  asksWho(pf: PyFile, masked: string): boolean {
+    const back = /^\s*lambda\b[^:\n]*:([\s\S]*)$/.exec(masked)?.[1], returns = back !== undefined ? [back] : [...masked.matchAll(/^[ \t]*return\b[ \t]*([^\n]*)/gm)].map((x) => x[1]!);
+    void pf;
+    const good = (x: string): boolean => x.split(/\bor\b/).every((part) => !/^[\s(]*not\b/.test(part) && /\.(?:is_authenticated|is_staff|is_superuser|is_admin|is_\w*(?:member|owner|moderator|editor|manager)\w*|has_\w+|role|groups|user_permissions|can_\w+)\b|(?:==|\bin\b)[ \t]*(?:self\.)?request\.user\b(?!\.)|(?:request\.user|\buser|\bu)[ \t]*(?:==|\bin\b)|\bsuper\s*\(/.test(part));
+    return returns.length > 0 && returns.some(good) && returns.every((x) => good(x) || /^\s*False\b/.test(x));
+  }
   /** the dependency's code is in the repo and does not do what its name says (`get_current_user` that may return None, a
    *  `require_admin` that asks for no role). */
   hollow(pf: PyFile, d: DepRef): boolean {
@@ -448,6 +474,11 @@ class Repo {
    *  unknown get to the call of the handler. Code that cannot be followed is not trusted either. */
   hollowDecorator(pf: PyFile, masked: string): string[] {
     const n = /^@\s*([\w.]+)/.exec(masked)?.[1];
+    if (n && /(?:^|\.)user_passes_test$/.test(n)) { // only as good as the question it is given
+      const arg = /^@\s*[\w.]+\s*\(\s*([\s\S]*)\)\s*$/.exec(masked)?.[1] ?? "", fn = /^(\w+)\s*(?:,|$)/.exec(arg)?.[1];
+      const s2 = fn ? this.symbol(pf, fn) : null, f2 = s2 ? this.files.get(s2.file) : undefined, d2 = s2 && f2 ? this.def(s2.file, s2.name, "def") : null;
+      return (d2 && f2 ? this.asksWho(f2, f2.src.masked.slice(d2.at, d2.body.end)) : this.asksWho(pf, arg.replace(/,[ \t]*(?:login_url|redirect_field_name)[ \t]*=[\s\S]*$/, ""))) ? [] : ["user_passes_test"];
+    }
     if (!n || !DEP_AUTHISH.test(n) && !/user|require|session|role|member|staff|owner|guard|protect|secur/i.test(n)) return []; // no name of a check
     const sym = n ? this.symbol(pf, n) : null, f = sym ? this.files.get(sym.file) : undefined;
     const d = sym && f ? this.def(sym.file, sym.name, "def") : null;
@@ -470,7 +501,7 @@ class Repo {
   private resolveDep(pf: PyFile, name: string, depth: number): DepKind {
     if (depth > 3) return "maybe";
     const sym = this.symbol(pf, name);
-    if (!sym || !/^\w+$/.test(sym.name)) return "maybe";
+    if (!sym || !/^\w+$/.test(sym.name) || this.overridden(sym.name) || this.overridden(name)) return "maybe";
     const key = `${sym.file}#${sym.name}`;
     const hit = this.depMemo.get(key);
     if (hit) return hit;
@@ -494,6 +525,9 @@ class Repo {
       if (is401(code.slice(m.index!, Math.min(nl < 0 ? code.length : nl, m.index! + 300)))) return true;
       const at = /^\w+$/.test(m[1]) ? this.assignment(f.path, m[1]) : null;
       if (at !== null && is401(f.src.code.slice(at, at + 200))) return true;
+      // the exception made at the top of the function itself (FastAPI's own example)
+      const here = /^\w+$/.test(m[1]) ? new RegExp(`^[ \\t]+${m[1]}[ \\t]*=(?!=)`, "m").exec(body) : null;
+      if (here && is401(code.slice(here.index, here.index + 200))) return true;
     }
     return false;
   }
@@ -504,9 +538,7 @@ class Repo {
       const rhs = /^[ \t]*(?:\w+\.)*(\w+)[ \t]*\(/.exec(f.src.masked.slice(at, at + 300));
       const scheme = rhs ? SCHEME.exec(rhs[1]) : null;
       if (!rhs || !scheme) return "maybe";
-      const args = pySplitArgs(f.src, at + rhs[0].length - 1) ?? [];
-      if (args.some((x) => /\bauto_error\s*=\s*False\b/.test(f.src.masked.slice(x.start, x.end)))) return "maybe";
-      return scheme[1].startsWith("APIKey") ? "api_key" : "session";
+      return "maybe"; // it asks only whether a credential was sent; whether it is a good one is asked elsewhere, or nowhere
     }
     const d = this.def(file, name);
     if (!d || d.kind !== "def" || !d.paren) return "maybe";
@@ -959,17 +991,26 @@ function classFamily(repo: Repo, vf: PyFile, cls: PyDef): { kids: Kid[]; wrap: W
     }
     wrap = addWrap(wrap, w);
   }
-  return { kids, wrap: sure(lin, kids, wrap), bases: lin.bases };
+  return { kids, wrap: sure(repo, lin, kids, wrap), bases: lin.bases };
 }
 const ANNOTATED = /^([ \t]+(?:permission_classes|authentication_classes)[ \t]*)(:[^=\n]{0,200})(?==(?!=))/gm;
 const CHECKS = /\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey|LoginRequiredMixin|UserPassesTestMixin|PermissionRequiredMixin)\b/g;
 /** Takes away the trust a class view does not earn: a mixin that stands after the view in the list of bases never runs;
  *  `IsAuthenticated | AllowAny` lets everyone in; `get_permissions`, `check_permissions`, `initial` or `dispatch` written
  *  again without going on to the parent's leave the setting unused; a `test_func` that asks nothing passes everyone. */
-function sure(lin: Lineage, kids: Kid[], wrap: Wrap): Wrap {
+function sure(repo: Repo, lin: Lineage, kids: Kid[], wrap: Wrap): Wrap {
   let masked = wrap.masked, code = wrap.code, weak = false;
   const drop = (re: RegExp) => { const x = (t: string) => t.replace(re, (n) => "x".repeat(n.length)); masked = x(masked); code = x(code); weak = true; };
   if (/\bpermission_classes[ \t]*=(?!=)[^\n]*(?:\||~|\bif\b)/.test(masked) && /\bpermission_classes[ \t]*=(?!=)[^\n]*(?:\bAllowAny\b|ReadOnly\b|~|\bif\b)/.test(masked)) drop(/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/g);
+  // `permissions_classes = [IsAuthenticated]`: Django REST framework reads `permission_classes` and no other name
+  for (const a of [...masked.matchAll(/^[ \t]+(\w+)[ \t]*(?::[^=\n]{0,200})?=(?!=)[ \t]*/gm)].slice(0, 400)) {
+    if (a[1] === "permission_classes") continue;
+    const v = a.index! + a[0].length, o = masked[v], close = o === "[" ? "]" : o === "(" ? ")" : "";
+    let e = masked.indexOf(close || "\n", v); if (e < 0) e = masked.length;
+    if (!/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/.test(masked.slice(v, e))) continue;
+    const x = (t: string) => t.slice(0, v) + t.slice(v, e).replace(/\w/g, "x") + t.slice(e);
+    masked = x(masked); code = x(code); weak = true;
+  }
   for (const c of lin.classes) {
     if (!c.d.paren) continue;
     let view = false;
@@ -982,7 +1023,7 @@ function sure(lin: Lineage, kids: Kid[], wrap: Wrap): Wrap {
   for (const { pf, d } of kids) {
     if (!/^(?:test_func|dispatch|get_permissions|check_permissions|initial)$/.test(d.name)) continue;
     const m = pf.src.masked.slice(d.at, d.body.end), c = pf.src.code.slice(d.at, d.body.end);
-    if (d.name === "test_func") { if (![...m.matchAll(/^[ \t]*return\b[ \t]*([^\n]*)/gm)].some((x) => /user|perm|role|staff|owner|member/i.test(x[1]!)) || /^[ \t]*return[ \t]+True\b/m.test(m)) drop(/\bUserPassesTestMixin\b/g); continue; }
+    if (d.name === "test_func") { if (!repo.asksWho(pf, m)) drop(/\bUserPassesTestMixin\b/g); continue; }
     if (d.name === "get_permissions") {
       const back = [...m.matchAll(/^[ \t]*(?:return\b|permission_classes[ \t]*=(?!=))[ \t]*([^\n]*)/gm)].map((x) => x[1]!);
       if (/\b(?:AllowAny|\w*ReadOnly)\b/.test(m) || !back.some((x) => /\bsuper\s*\(|\bIs(?:Authenticated|AdminUser|SuperUser)\b/.test(x)) && !/\bself\.permission_classes\b/.test(m)) drop(/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/g);
@@ -1048,7 +1089,10 @@ function mapDjango(repo: Repo, settings: string, cover: Cover, emit: Emit, defTe
     else classView(vf, d, line, pf, prefix);
   };
   const functionView = (vf: PyFile, d: PyDef, line: number, urlFile: PyFile, path: string) => {
-    const decs = decText(vf, d);
+    // `@permission_classes` above `@api_view` is applied to the finished view, which never looks at it
+    const api = d.decorators.findIndex((x) => /^@\s*(?:\w+\.)?api_view\b/.test(vf.src.masked.slice(x.start, x.end)));
+    const idle = api > 0 && d.decorators.slice(0, api).some((x) => /^@\s*(?:\w+\.)?permission_classes\b/.test(vf.src.masked.slice(x.start, x.end)));
+    const decs = idle ? addWrap(decText(vf, { ...d, decorators: d.decorators.filter((x, k) => k >= api || !/^@\s*(?:\w+\.)?permission_classes\b/.test(vf.src.masked.slice(x.start, x.end))) }), { ...EMPTY, weak: "auth" }) : decText(vf, d);
     let methods: string[] | null = null;
     let drf = false;
     for (const dec of d.decorators) {

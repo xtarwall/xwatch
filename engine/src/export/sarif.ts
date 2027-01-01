@@ -18,6 +18,26 @@ export interface ExportSarifOptions {
   toolVersion?: string;
   /** code-scanning category (runAutomationDetails.id). */
   category?: string;
+  notAssessed?: NotAssessedSummary;
+}
+
+/** What a check could not assess: how many routes, how many of them because their sign-in is not known, and which. */
+export interface NotAssessedSummary { routes: number; signInUnknown: number; list: readonly { method: string; path: string; file: string; line: number; reason: string; signIn?: true }[] }
+const MAX_NOTES = 1_000;
+const noteText = (x: string): string => x.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ").slice(0, 600);
+/** the run's own notes (SARIF "notifications"): a reader sees what was left open, and no tool turns them into alerts. */
+function runNotes(n: NotAssessedSummary): Json {
+  return {
+    invocations: [{
+      executionSuccessful: true,
+      toolExecutionNotifications: n.list.slice(0, MAX_NOTES).map((a) => ({
+        level: "note",
+        descriptor: { id: a.signIn ? "xwatch/sign-in-not-known" : "xwatch/not-assessed" },
+        message: { text: noteText(`Not assessed: ${[a.method, a.path].filter(Boolean).join(" ") || a.file}. ${a.reason}.`) },
+        ...(a.file && a.file !== "." ? { locations: [{ physicalLocation: { artifactLocation: { uri: sarifUri(a.file) }, ...(a.line > 0 ? { region: { startLine: a.line } } : {}) } }] } : {}),
+      })),
+    }],
+  };
 }
 
 /** Rule ids are limited to [A-Za-z0-9_.-] (anything else becomes "_", plus 8 hex of the original so "A/B" and "A:B"
@@ -77,6 +97,7 @@ export function exportSarif(list: readonly ExportFinding[], opts: ExportSarifOpt
     runs: [{
       tool: { driver: { name: "XWatch", informationUri: "https://github.com/xtarwall/xwatch", version: opts.toolVersion ?? PACKAGE_VERSION, rules: [...rules.values()] } },
       ...(opts.category ? { automationDetails: { id: opts.category } } : {}),
+      ...(opts.notAssessed ? runNotes(opts.notAssessed) : {}),
       results: list.map((f) => ({
         ruleId: sarifRuleId(f),
         level: f.proven ? "error" : "note",
@@ -88,7 +109,7 @@ export function exportSarif(list: readonly ExportFinding[], opts: ExportSarifOpt
           fix: f.fix, ...(f.impact ? { moneyDataImpact: f.impact } : {}), ...(f.proofDigest ? { proofDigest: f.proofDigest } : {}),
         },
       })),
-      properties: { discipline: "no-exploit-no-alert", proven: list.filter((f) => f.proven).length, detectedNotProven: list.filter((f) => !f.proven).length },
+      properties: { discipline: "no-exploit-no-alert", proven: list.filter((f) => f.proven).length, detectedNotProven: list.filter((f) => !f.proven).length, ...(opts.notAssessed ? { notAssessed: opts.notAssessed.routes, signInNotKnown: opts.notAssessed.signInUnknown } : {}) },
     }],
   };
 }

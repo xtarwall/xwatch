@@ -166,6 +166,11 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
       }
     }
 
+    /** Fastify plugins written in place (`app.register(async (f) => { ... })`): `f` is an app of its own in there. */
+    const plugins: { name: string; from: number; to: number; key: string }[] = [];
+    const pluginOf = (recv: string, pos: number) => { for (let k = plugins.length - 1; k >= 0; k--) { const p = plugins[k]!; if (p.name === recv && p.from <= pos && pos < p.to) return p; } return null; };
+    // in a file about Fastify the first parameter of a function may be the app, whatever it is called
+    const firsts = /fastify/i.test(f.text) ? new Set([...s.matchAll(/\bfunction\b[^(){};]{0,80}\(\s*([A-Za-z_$][\w$]*)|\(\s*([A-Za-z_$][\w$]*)[^()]{0,200}\)\s*(?::[^=;\n]{0,200})?=>/g)].map((x) => x[1] ?? x[2]!).filter((x) => !/^(?:req|request|reply|res|err|error|e|client|http|axios)$/.test(x))) : null;
     const keyFor = (recv: string): string => {
       if (local.has(recv)) { kinds.set(`${f.path}#${recv}`, local.get(recv)!); return `${f.path}#${recv}`; }
       kinds.set(`${f.path}#default`, kinds.get(`${f.path}#default`) ?? "param");
@@ -291,13 +296,14 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
     CALL_RE.lastIndex = 0;
     while ((mm = CALL_RE.exec(s))) {
       const [, recv, verb] = mm;
-      if (!local.has(recv) && !(KNOWN_RECEIVERS.has(recv) && (serverFile || params.has(recv)))) continue;
+      const plugin = plugins.length ? pluginOf(recv, mm.index) : null;
+      if (!plugin && !local.has(recv) && !((KNOWN_RECEIVERS.has(recv) || firsts?.has(recv)) && (serverFile || params.has(recv)))) continue;
       const open = mm.index + mm[0].length - 1;
       const args = splitArgs(s, open);
       if (!args) continue;
       const close = matchClose(s, open);
-      const ownerKey = keyFor(recv);
-      const isRoot = local.get(recv) === "root" || !local.has(recv);
+      const ownerKey = plugin ? plugin.key : keyFor(recv);
+      const isRoot = !plugin && (local.get(recv) === "root" || !local.has(recv));
       if (VERB.test(verb)) {
         if (args.length < 2) continue; // app.get('setting') and the like: not a route
         addRoute(ownerKey, verb, pathOf(args[0]), mm.index, args.slice(1), 1);
@@ -346,6 +352,15 @@ export function findNode(files: RepoFile[], cache: (f: RepoFile) => Source): Dis
         const opts = args[1] ? src.code.slice(args[1].start, args[1].end) : "";
         const pre = /\bprefix\s*:\s*(["'])([^"'`$]*)\1/.exec(opts);
         let t: string | null = null;
+        const inline = /^(?:[\w$]+\s*\(\s*)?(?:async\s*)?(?:function\b[^(){}]{0,80})?\(?\s*([A-Za-z_$][\w$]*)[^{]{0,300}(?:=>|\{)/.exec(first);
+        if (inline && /=>|\bfunction\b/.test(first)) {
+          const key = `${f.path}#plugin@${args[0]!.start}`;
+          plugins.push({ name: inline[1]!, from: args[0]!.start, to: args[0]!.end, key });
+          // a prefix worked out at run time: its routes are listed, never placed by guess
+          if (pre || !/\bprefix\b/.test(opts)) { kinds.set(key, "param"); mounts.push({ ownerKey, prefix: pre ? splitPath(pre[2]) : [], targetKey: key }); } else kinds.set(key, "router");
+          if (/\b[\w$]*(auth|Auth|jwt|Jwt|session|Session)[\w$]*\b/.test(first)) signals.globalGuard = true;
+          continue;
+        }
         const dyn = /^import\s*\(/.test(first) ? literalAt(src, args[0].start + first.indexOf("(") + 1) : null;
         if (dyn) { const file = resolveSpec(f.path, dyn.value, paths); t = file ? `${file}#default` : null; }
         else t = targetKey(first);

@@ -19,7 +19,7 @@ import { resolve } from "node:path";
 import { RepoRefusal, resolveRepo, within } from "../mcp/repo.ts";
 import { buildSummary, type AppMapper } from "../brain/payload.ts";
 import { createAppMapper } from "../mapper/adapter.ts";
-import { runAppCheck, renderReport, shownFindings, PLAIN, type AppCheckDeps } from "../app/check-app.ts";
+import { runAppCheck, renderReport, shownFindings, onlySignIn, PLAIN, type AppCheckDeps, type NotAssessed } from "../app/check-app.ts";
 import type { BrainEndpoint, FetchLike } from "../brain/client.ts";
 import { loadOrCreateInstall, repoTagFor, rootCommit } from "../brain/identity.ts";
 import { xwatchHome, assertOutsideRepos } from "../brain/sent-log.ts";
@@ -88,10 +88,12 @@ export interface CheckIo {
   cwd: string;
 }
 
+/** Files with a route whose sign-in is not known: an open finding about sign-in there is not called fixed. */
+const signInFiles = (r: { notAssessed: NotAssessed[] }): Set<string> => new Set(r.notAssessed.filter((n) => n.signIn && n.file).map((n) => n.file));
 /** Files whose open cloud findings must stay open: Not assessed routes and files the AI reader could not read. */
-function closeKeepFiles(r: { notAssessed: { file?: string }[]; ai?: AiSurfaceReport | null }): Set<string> {
+function closeKeepFiles(r: { notAssessed: NotAssessed[]; ai?: AiSurfaceReport | null }): Set<string> {
   const out = new Set<string>();
-  for (const n of r.notAssessed) if (n.file) out.add(n.file);
+  for (const n of r.notAssessed) if (n.file && !onlySignIn(n)) out.add(n.file);
   for (const n of r.ai?.notUnderstood ?? []) out.add(n.file);
   return out;
 }
@@ -139,7 +141,7 @@ export async function runCheck(argv: readonly string[], env: { [k: string]: stri
         // the AI attack surface goes in too: the terminal printed it (section 6), from the same function
         const list = [...fromCheck(shownFindings(r), { repoId }), ...fromLocal(aiSurfaceFindings(r.ai), { repoId })];
         const now = seams.now ? new Date(seams.now()) : new Date();
-        const written = await writeExports(list, args.export, { repoTop: repo.top, repoId, toolVersion: PACKAGE_VERSION, sarifCategory: "xwatch-check/", now, run: "check" });
+        const written = await writeExports(list, args.export, { repoTop: repo.top, repoId, toolVersion: PACKAGE_VERSION, sarifCategory: "xwatch-check/", now, run: "check", notAssessed: { routes: r.notAssessed.length, signInUnknown: r.signInUnknown ?? 0, list: r.notAssessed } });
         io.stderr(`xwatch check: wrote ${written.length} export file(s): ${written.join(", ") || "none (no findings for ASFF)"}\n`);
         if (args.export.upload) {
           // opt-in only: without --upload no cloud call is made. Closing fixed findings fails closed (export/upload.ts).
@@ -148,7 +150,7 @@ export async function runCheck(argv: readonly string[], env: { [k: string]: stri
           const close = args.export.onlyProven
             ? { enabled: false, why: "--only-proven sends proven findings only, so nothing was closed" }
             : !scope.ok ? { enabled: false, why: scope.why }
-            : { enabled: true, notAssessedFiles: closeKeepFiles(r), offline: r.mode === "offline", checked: r.checked, sent: r.routesSent, incomplete: aiIncomplete(r.ai) };
+            : { enabled: true, notAssessedFiles: closeKeepFiles(r), signInUnknownFiles: signInFiles(r), offline: r.mode === "offline", checked: r.checked, sent: r.routesSent, incomplete: aiIncomplete(r.ai) };
           const rs = await uploadExports(list, args.export, { repoId, run: "check", now, toolVersion: PACKAGE_VERSION, close }, { env, homedir: seams.homedir, ...seams.upload });
           if (!describeUpload(rs, (l) => io.stderr(`xwatch check: ${l}\n`))) return 2;
         }

@@ -46,7 +46,9 @@ export interface PyHandler {
 /** A resolved dependency: a security scheme (session / api_key), something that cannot be a sign-in check (clear), or
  *  anything else (maybe: blocks a "none", never gives a guard). */
 export type DepKind = "session" | "api_key" | "maybe" | "clear";
-export interface DepRef { kind: DepKind; param: string | null; name: string }
+/** `scheme`: FastAPI's own reader of a credential (`HTTPBearer()`, `APIKeyHeader(...)`). It answers 401 when none was sent
+ *  and takes any text for one, so it is no check; the handler may check what it hands over. */
+export interface DepRef { kind: DepKind; param: string | null; name: string; scheme?: boolean }
 
 export interface PySignals {
   /** a guard that runs before every route (Django LoginRequiredMiddleware, a DRF default permission, an app-wide hook). */
@@ -65,8 +67,8 @@ const ADMIN_NAMED = /\b(IsAdminUser|staff_member_required|superuser_required|adm
 /** attribute reads: they count only as a CHECK (an if/elif/assert that denies, a decorator, a permission method). */
 const ADMIN_ATTR = /\b(is_superuser|is_staff|is_admin)\b|\bhas_role\s*\(/;
 const ADMIN_ROLE = /\brole\b["']?\s*[\])]?\s*(==|!=)\s*(["'])(admin|owner|superadmin)\2/;
-const APIKEY_NAMED = /\b(APIKeyHeader|APIKeyQuery|APIKeyCookie|HasAPIKey|require_api_key|verify_api_key|check_api_key|validate_api_key|api_key_auth|get_api_key)\b/;
-const SESSION_NAMED = /\b(login_required|jwt_required|auth_required|token_required|fresh_jwt_required|verify_jwt_in_request|LoginRequiredMixin|IsAuthenticated|get_current_user|get_current_active_user|current_active_user|require_user|require_login|requires_auth|HTTPBearer|OAuth2PasswordBearer|HTTPBasic|UserPassesTestMixin|user_passes_test)\b|\bfastapi_users\.current_user\s*\(|\bDepends\s*\(\s*(get_)?current_\w*\s*\)/;
+const APIKEY_NAMED = /\b(HasAPIKey|require_api_key|verify_api_key|check_api_key|validate_api_key|api_key_auth|get_api_key)\b/;
+const SESSION_NAMED = /\b(login_required|jwt_required|auth_required|token_required|fresh_jwt_required|verify_jwt_in_request|LoginRequiredMixin|IsAuthenticated|get_current_user|get_current_active_user|current_active_user|require_user|require_login|requires_auth|UserPassesTestMixin|user_passes_test)\b|\bfastapi_users\.current_user\s*\(|\bDepends\s*\(\s*(get_)?current_\w*\s*\)/;
 /** the refusal is for people who are NOT signed in. `if closed or request.user.is_authenticated: return 403` (a sign-up
  *  page) turns away the signed-in ones and guards nothing. */
 const NOT_SIGNED_IN = /\bnot\s+\(?\s*(?:request\.user|current_user)\.is_authenticated\b|\.is_authenticated\s*(?:is|==)\s*False\b/;
@@ -153,7 +155,9 @@ export function pyHandlerFacts(h: PyHandler, sig: PySignals, drfView: boolean): 
   let head = body.slice(0, own ? sigEnd : 0);
   for (const n of h.hollow ?? []) head = head.split(n).join("_".repeat(n.length));
   const around = positive(head + "\n" + h.wrapMasked, gScan.slice(0, own ? sigEnd : 0) + "\n" + h.wrapCode, h.method, sessionDep, apiKeyDep);
-  const inside = positive(head + body.slice(head.length) + "\n" + h.wrapMasked, gScan, h.method, sessionDep, apiKeyDep);
+  // Flask: `if not session.get("user_id"): abort(401)`. Only the way the handler goes on can make it a check
+  const asksSession = !/\bsession\b/.test(signatureOf(body)) && inCheck(body, own_, (m) => /\bsession\s*(?:\[|\.get\s*\()|\bin\s+session\b/.test(m));
+  const inside = positive(head + body.slice(head.length) + "\n" + h.wrapMasked, gScan, h.method, sessionDep, apiKeyDep) ?? (h.deps.some((d) => d.scheme) || asksSession ? "session" : null);
   let guard: AuthKind = "unknown";
   const proven = inside && inside !== around ? proof(own_, body, "python") : null;
   const kind = proven === null || !inside || inside === "none" || inside === "unknown" ? null : provenKind(proven, inside);

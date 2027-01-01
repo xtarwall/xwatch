@@ -214,7 +214,7 @@ export function classifyMw(name: string, aliases: Map<string, string>): MwKind {
   switch (base) {
     case "auth": return /^admin$/i.test(param) ? "admin" : "session";
     case "auth.basic": case "auth.basic.once": case "verified": case "password.confirm": case "abilities": case "ability": return "session";
-    case "can": return allAdmin(param) ? "admin" : "session";
+    case "can": if (aliases.has(OPEN_RULE + param.split(",")[0]!.trim()) || aliases.has(OPEN_RULE + "*")) return "maybe"; return allAdmin(param) ? "admin" : "session";
     // spatie/laravel-permission's documented aliases
     case "role": case "roles": return allAdmin(param) ? "admin" : "session";
     case "permission": case "role_or_permission": return "session";
@@ -229,11 +229,32 @@ export function classifyMw(name: string, aliases: Map<string, string>): MwKind {
 
 /** key prefix in the alias map for what the app's own middleware class was read to do (its code beats its name). */
 const READ_CLASS = "\u0000class:";
+/** key prefix for a Gate rule or policy method that is also asked for visitors who are not signed in (`?User $user`). */
+const OPEN_RULE = "\u0000open:";
+function openRules(pf: PhpFile, aliases: Map<string, string>): void {
+  const m = pf.src.masked, c = pf.src.code, GUEST = /^\s*(?:\?\s*[\w\\]+|null\s*\|\s*[\w\\]+|[\w\\]+\s*\|\s*null)\s*\$\w+|^\s*[\w\\]*\s*\$\w+\s*=\s*null\b/;
+  for (const x of m.matchAll(/\bGate::(define|before|after)\s*\(/g)) {
+    const at = x.index! + x[0].length, fn = /\b(?:function|fn)\s*\(/.exec(m.slice(at, at + 300));
+    if (!fn || !GUEST.test(m.slice(at + fn.index + fn[0].length, at + fn.index + fn[0].length + 120))) continue;
+    aliases.set(OPEN_RULE + (x[1] === "define" ? /^\s*["']([\w.: -]{1,80})["']/.exec(c.slice(at, at + 100))?.[1] ?? "*" : "*"), "1");
+  }
+  if (/Policy\.php$/.test(pf.path)) for (const x of m.matchAll(/\bfunction\s+(\w{1,80})\s*\(/g)) {
+    if (!GUEST.test(m.slice(x.index! + x[0].length, x.index! + x[0].length + 120))) continue;
+    aliases.set(OPEN_RULE + (x[1] === "before" ? "*" : x[1]!), "1");
+    aliases.set(OPEN_RULE + x[1]!.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase(), "1");
+  }
+}
 const NO_USER = /\bHTTP_UNAUTHORIZED\b|\b401\b|\bAuthenticationException\b|->unauthenticated\s*\(/;
 /** What the app's own middleware does in `handle()`: "session" when every way to `$next` passes a 401 for a caller who is
  *  not known (`abort_unless($request->user(), 401)`; an earlier way in only behind a checked signature), "maybe" when a
  *  class with a sign-in name lets callers through without one. undefined = nothing read: the name decides as before. */
 export function readMiddleware(cls: string, masked: string, code: string): MwKind | undefined {
+  // Laravel's own `Authenticate` with its refusal written again: an empty `unauthenticated()` lets everybody on
+  for (const x of masked.matchAll(/\bfunction\s+(?:unauthenticated|authenticate)\s*\([^(){}]{0,300}\)\s*(?::\s*[\w\\|?]+\s*)?\{/g)) {
+    let k = x.index! + x[0].length, d = 1, own = "";
+    for (; k < masked.length && d > 0 && own.length < 16_384; k++) { if (masked[k] === "{") d++; else if (masked[k] === "}") d--; else if (d === 1) own += masked[k]; }
+    if (!/\bthrow\b|\babort\s*\(|\bparent::\w+\s*\(/.test(own) || /\bif\s*\([^;]*\)\s*(?:throw|abort|parent)/.test(own)) return "maybe";
+  }
   const h = /\bfunction\s+handle\s*\(/.exec(masked);
   if (!h) return undefined;
   const open = masked.indexOf("{", h.index);
@@ -492,6 +513,7 @@ export function mapPhp(files: RepoFile[]): PhpMapResult {
     // what the app's own middleware classes do, read from their code
     const twice = new Set<string>();
     for (const pf of pfs.values()) {
+      openRules(pf, aliases);
       if (!/\/Middleware\//.test(pf.path)) continue;
       const cls = pf.path.split("/").pop()!.replace(/\.php$/, "");
       const k = readMiddleware(cls, pf.src.masked, pf.src.code);

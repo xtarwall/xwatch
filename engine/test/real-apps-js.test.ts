@@ -11,6 +11,7 @@ const guards = (r: ReturnType<typeof map>) => Object.fromEntries(r.allRoutes.map
 
 const shop = (use: string, inner = "") => guards(map("express", {
   "server.js": `const express = require("express");\nconst items = require("./items");\nconst { requireAuth } = require("./gate");\nconst app = express();\nfunction start() {\n  ${use}\n}\nstart();\n`,
+  "gate.js": "exports.requireAuth = (req, res, next) => {\n  if (!req.user) return res.status(401).end();\n  next();\n};\n",
   "items.js": `const express = require("express");\nconst { requireAuth } = require("./gate");\nconst router = express.Router();\nrouter.post("/early", (req, res) => { wipe(); res.end(); });\n${inner}\nrouter.post("/wipe", (req, res) => { wipe(); res.end(); });\nmodule.exports = router;\n`,
 }));
 

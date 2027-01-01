@@ -19,7 +19,7 @@ import { refuseOutputsInside } from "../util/outside-repo.ts";
 import { RepoRefusal, git } from "../mcp/repo.ts";
 import { rootCommit } from "../brain/identity.ts";
 import { onlyProven, type ExportFinding } from "./model.ts";
-import { exportSarif } from "./sarif.ts";
+import { exportSarif, type NotAssessedSummary } from "./sarif.ts";
 import { exportAsff, asffBatches } from "./asff.ts";
 import { exportOcsf } from "./ocsf.ts";
 import { exportScc } from "./scc.ts";
@@ -34,6 +34,8 @@ export interface WriteExportOptions {
   sarifCategory?: string;
   /** "check" or "scan": stamped on ASFF / SCC records so `--upload` closes only findings of the same kind of run. */
   run?: "check" | "scan";
+  /** `check`: what was not assessed. Written into SARIF as counts and notes of the run, never as results (no alert). */
+  notAssessed?: NotAssessedSummary;
 }
 
 export const ASFF_FILE_RE = /^xwatch-asff-\d{3}\.json$/;
@@ -47,7 +49,7 @@ export function renderExports(all: readonly ExportFinding[], a: ExportArgs, o: O
   const files = new Map<string, string>();
   const j = (x: unknown) => JSON.stringify(x, null, 2) + "\n";
   for (const f of a.formats) {
-    if (f === "sarif") files.set("xwatch.sarif", j(exportSarif(list, { toolVersion: o.toolVersion, category: o.sarifCategory })));
+    if (f === "sarif") files.set("xwatch.sarif", j(exportSarif(list, { toolVersion: o.toolVersion, category: o.sarifCategory, notAssessed: o.notAssessed })));
     else if (f === "asff") {
       const all = exportAsff(list, { ...a.asff!, repoId: o.repoId, now, toolVersion: o.toolVersion, run: o.run });
       asffBatches(all).forEach((b, i) => files.set(`xwatch-asff-${nth(i)}.json`, j(b)));

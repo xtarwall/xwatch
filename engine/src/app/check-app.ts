@@ -51,7 +51,8 @@ export interface LocalCheck { kind: "sql_concat" | "cmd_injection" | "ssrf" | "p
 /** origin (for exports only; the terminal report does not print it): "local" = a code check on this machine,
  *  "baseline" = the offline public checks, "brain" = suspected by the free Xtarwall brain. */
 export interface ReportFinding { sev: Severity; cwe: string; title: string; fix: string[]; xguardKind: boolean; method: string; path: string; file: string; line: number; origin?: "local" | "baseline" | "brain" }
-export interface NotAssessed { method: string; path: string; file: string; line: number; reason: string }
+/** `signIn`: the handler itself was read, but not whether a visitor has to sign in first. */
+export interface NotAssessed { method: string; path: string; file: string; line: number; reason: string; signIn?: true }
 
 export interface AppCheckResult {
   mode: "online" | "offline";
@@ -64,6 +65,8 @@ export interface AppCheckResult {
   areas: number | null;
   findings: ReportFinding[];
   notAssessed: NotAssessed[];
+  /** how many of the checked routes stand in `notAssessed` because their sign-in is not known. */
+  signInUnknown?: number;
   closing: string[];
   /** The one closing block "When you need more": the brain's signed closing lines when it sent some, else lines built
    *  here from this result. Empty when XWATCH_NO_TIPS is set. */
@@ -85,12 +88,16 @@ const REASONS: Record<string, string> = {
   framework_owned: "routes the framework serves itself (such as the Django admin site)",
   over_cap: "over the summary's route or size cap", file_too_large: "the file is too large to read", file_cap: "past the file-count cap",
   symlink: "a linked file (never followed)", unreadable: "the file could not be read",
+  sign_in: "whether a visitor has to sign in first is not known: XWatch saw something that may be a check and cannot prove that it holds",
   local_too_large: "the local code checks (command injection, SSRF, path traversal, SQL) did not read this handler: it is over 256 KB",
   local_unreadable: "the local code checks (command injection, SSRF, path traversal, SQL) could not read this handler's text",
   local_calls_unread: "the local code checks (command injection, SSRF, path traversal, SQL) could not read a call in this handler to its end, so it was not fully checked",
   local_over_budget: "the local code checks (command injection, SSRF, path traversal, SQL) stopped at their fixed reading budget for this handler (helper calls followed, or SQL built over many statements), so it was not fully checked",
   local_body_not_read: "the local code checks (command injection, SSRF, path traversal, SQL) did not read this handler: its body is in another file or over the read cap",
 };
+
+/** listed for its sign-in alone: the local code checks did read the handler. */
+export const onlySignIn = (n: NotAssessed): boolean => n.signIn === true && n.reason === REASONS.sign_in;
 
 const FRAMEWORK_NAMES: Record<string, string> = {
   "next-app": "Next.js (app router)", "next-pages": "Next.js (pages router)", express: "Express", hono: "Hono", fastify: "Fastify",
@@ -241,6 +248,17 @@ export async function runAppCheck(repoTop: string, deps: AppCheckDeps): Promise<
     add({ method: m, path: t.path, file: t.file, line: t.line, reason: (METHODS as readonly string[]).includes(m) ? REASONS.over_cap! : REASONS.unsupported_method! });
   }
 
+  // "not known" is no all-clear: every route whose sign-in could not be proven either way is listed and counted
+  let signInUnknown = 0;
+  const unreadBy = new Map(notAssessed.map((n) => [`${n.file}:${n.line}:${n.method}:${n.path}`, n]));
+  for (const r of facts.routes ?? []) {
+    if (r.guard !== "unknown") continue;
+    signInUnknown++;
+    const at = { method: String(r.method).toUpperCase(), path: r.path, file: r.file, line: r.line };
+    const had = unreadBy.get(`${at.file}:${at.line}:${at.method}:${at.path}`);
+    if (had) { had.reason += `; also, ${REASONS.sign_in}`; had.signIn = true; } else notAssessed.push({ ...at, reason: REASONS.sign_in!, signIn: true });
+  }
+
   const picture = {
     // a language pack's framework has no name in schema v1 (the summary says "unknown"): the local label names it here
     framework: built.summary.app.framework === "unknown" && mapper.last?.frameworkLabel ? mapper.last.frameworkLabel
@@ -312,14 +330,14 @@ export async function runAppCheck(repoTop: string, deps: AppCheckDeps): Promise<
         }
         return {
           mode: "online", offlineWhy: null, consent, picture, checked: res.answer.coverage.routesChecked, routesSent: built.summary.routes.length, areas: res.answer.coverage.areas,
-          findings, notAssessed, closing, tips: noTips ? [] : tips, sentLog, infra, ai,
+          findings, notAssessed, signInUnknown, closing, tips: noTips ? [] : tips, sentLog, infra, ai,
         };
       }
       why = res.why;
     }
   }
   const findings = [...baselineFindings(built.summary).map((f) => toReport(f, "baseline")).filter((f): f is ReportFinding => f !== null), ...local].sort(sortF);
-  return { mode: "offline", offlineWhy: why, consent, picture, checked: built.summary.routes.length, routesSent: built.summary.routes.length, areas: null, findings, notAssessed, closing: [], tips: noTips ? [] : clientTips(findings, picture, liveRoutes), sentLog, infra, ai };
+  return { mode: "offline", offlineWhy: why, consent, picture, checked: built.summary.routes.length, routesSent: built.summary.routes.length, areas: null, findings, notAssessed, signInUnknown, closing: [], tips: noTips ? [] : clientTips(findings, picture, liveRoutes), sentLog, infra, ai };
 }
 
 // ---- rendering ----
@@ -347,7 +365,9 @@ export function renderReport(r: AppCheckResult, esc: Escapers = PLAIN): string {
   L.push("1. Understood your app");
   L.push(`   ${p.framework} · ${p.signIn} · ${p.routes} routes`);
   L.push(`   ${p.money} touch money or credits · ${p.ai} call an AI model · ${p.customerData} read customer data`);
-  L.push(`   Checked: ${r.checked} routes · Not understood: ${r.notAssessed.length}${r.notAssessed.length ? ' (listed under "Not assessed", with why)' : ""}`);
+  const noSignIn = r.signInUnknown ?? 0, notUnderstood = r.notAssessed.filter((n) => !onlySignIn(n)).length;
+  L.push(`   Checked: ${r.checked} routes · Not understood: ${notUnderstood}${notUnderstood ? ' (listed under "Not assessed", with why)' : ""}`);
+  if (noSignIn) L.push(`   Sign-in not known: ${noSignIn} route${noSignIn === 1 ? "" : "s"} (neither open nor safe; listed under "Not assessed")`);
   L.push("");
   if (r.mode === "online") {
     L.push(`2. Picked ${r.areas} check areas for this app (free Xtarwall brain)`);
@@ -362,6 +382,7 @@ export function renderReport(r: AppCheckResult, esc: Escapers = PLAIN): string {
   const counts = SEV_ORDER.filter((s) => n(s) > 0).map((s) => `${n(s)} ${s}`).join(", ");
   L.push(`3. Suspected weak spots: ${shown.length}${counts ? `  (${counts})` : ""}`);
   if (shown.length === 0) L.push("   None found by these checks. That is not proof there are none (see what was not assessed).");
+  if (noSignIn) L.push(`   This says nothing about who may reach ${noSignIn === 1 ? "the 1 route" : `the ${noSignIn} routes`} whose sign-in is not known.`);
   for (const f of shown) {
     L.push(`   [${f.sev}]  ${esc.code(`${f.method} ${f.path}`)}   ${esc.code(`${f.file}:${f.line}`)}`);
     L.push(`           ${esc.text(f.title)} (${f.cwe})`);

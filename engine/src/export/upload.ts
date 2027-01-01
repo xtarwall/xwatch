@@ -34,6 +34,8 @@ export interface ClosePolicy {
   why?: string;
   /** files listed as Not assessed this run: their open findings stay open. */
   notAssessedFiles?: ReadonlySet<string>;
+  /** files with a route whose sign-in is not known this run: open findings of the sign-in checks (public checks, brain) stay open. */
+  signInUnknownFiles?: ReadonlySet<string>;
   /** this run did not reach the brain: findings with origin "brain" stay open. */
   offline?: boolean;
   /** routes this run checked; 0 = nothing is closed (even when other readers found something). */
@@ -98,6 +100,10 @@ function keepOpen(o: UploadOptions, origin: unknown, file: unknown): boolean {
     // stored files went through plainSafe (and cut to 1024 for ASFF): compare both sides in that same form
     if (typeof file !== "string" || plainSafe(file) === "") return true; // no usable file: it may be a Not assessed one
     if (na.has(file) || na.has(plainSafe(file))) return true;
+  }
+  if (origin === "baseline" || origin === "brain") {
+    const si = notAssessedKeys(o.close.signInUnknownFiles);
+    if (si.size > 0 && (typeof file !== "string" || si.has(file) || si.has(plainSafe(file)))) return true;
   }
   if (o.close.offline && origin === "brain") return true;
   if (!o.close.offline && origin === "baseline") return true; // baseline checks run offline only: an online run cannot say it is fixed

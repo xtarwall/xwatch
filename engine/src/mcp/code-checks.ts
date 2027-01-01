@@ -50,6 +50,8 @@ export interface CodeReport {
   findings: LocalCheckHit[];
   /** routes in the change the checks could not read (body too large, unreadable, in another file): never passed as clean. */
   notRead: LocalSkip[];
+  /** routes in the change whose sign-in could not be proven either way (neither open nor safe). */
+  signInUnknown?: { method: string; path: string; file: string; line: number }[];
   /** changed files the reader skipped, one entry per file (scan-root relative). */
   filesNotRead: { file: string; reason: FileNotReadReason }[];
   /** routes in changed files the mapper found but could not check (a coverage reason outside COVERAGE_OK), one per entry. */
@@ -111,6 +113,7 @@ export function codeReportFrom(
     routesInChange: m ? (m.localRead ?? m.allRoutes).filter(touches).length : 0,
     findings: m ? m.localChecks.filter((h) => h.kind in LOCAL_TEXT && touches(h)) : [],
     notRead: m ? m.localSkipped.filter(touches) : [],
+    signInUnknown: m ? m.allRoutes.filter((x) => x.facts?.guard === "unknown" && changed.has(x.file)).map(({ method, path, file, line }) => ({ method, path, file, line })) : [],
     filesNotRead: [...files].map(([file, reason]) => ({ file, reason })).sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)),
     routesNotChecked,
     helpersNotChecked,
@@ -251,6 +254,7 @@ export function codeJson(r: CodeReport) {
     routesInChange: r.routesInChange,
     findings: r.findings.map((h) => ({ ...h, cwe: LOCAL_TEXT[h.kind].cwe, title: LOCAL_TEXT[h.kind].title, fix: [...LOCAL_TEXT[h.kind].fix] })),
     notRead: r.notRead,
+    signInNotKnown: r.signInUnknown ?? [],
     filesNotRead: r.filesNotRead,
     notReadCounts: notReadCounts(r),
     routesNotChecked: r.routesNotChecked,
@@ -276,6 +280,7 @@ export function codeMcpView(r: CodeReport, clean: (s: unknown, max?: number) => 
     })),
     more: Math.max(0, r.findings.length - maxList),
     routesNotRead: r.notRead.length,
+    routesSignInNotKnown: (r.signInUnknown ?? []).length,
     notReadCounts: notReadCounts(r),
     routesNotChecked: r.routesNotChecked.length,
     helpersNotChecked: r.helpersNotChecked.length,

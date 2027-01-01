@@ -38,7 +38,8 @@ import { prepareRust } from "./lang/rust/source.ts";
 import { mapRust } from "./lang/rust/index.ts";
 import type { RepoSignals } from "./facts.ts";
 import { JsGuards } from "./jsguard.ts";
-import { holds } from "./flow.ts";
+import { filledByCaller } from "./doubt.ts";
+import { doubting, holds } from "./flow.ts";
 import type { CoverageEntry, FoundRoute, HandleEntry } from "./types.ts";
 import type { AppSummary, RouteFacts } from "./summary-v1.ts";
 import { DEPS, LIMITS, METHODS } from "./summary-v1.ts";
@@ -140,14 +141,14 @@ export function mapFiles(allFiles: RepoFile[], skipped: SkippedFile[] = [], list
   const pkg = readPackages(files);
   const lay = layout(files, pkg);
   const jsApp = detectApp(files, pkg, lay);
-  const py = mapPython(allFiles);
+  const py = doubting(filledByCaller(allFiles, "python"), () => mapPython(allFiles));
   const jvm = mapJvm(allFiles);
-  const go = mapGo(allFiles);
+  const go = doubting(filledByCaller(allFiles, "go"), () => mapGo(allFiles));
   const rs = mapRust(allFiles); // self-safe: on a throw it lists the .rs files as coverage, other packs untouched
   // a pack that throws becomes coverage entries for its own files; JS / Python / other packs are untouched
-  const php = runPack("php", allFiles, /\.php$/, () => mapPhp(allFiles));
+  const php = runPack("php", allFiles, /\.php$/, () => doubting(filledByCaller(allFiles, "php"), () => mapPhp(allFiles)));
   const net = runPack("net", allFiles, /\.cs$/, () => mapDotnet(allFiles));
-  const rb = runPack("ruby", allFiles, /\.rb$/, () => mapRuby(allFiles));
+  const rb = runPack("ruby", allFiles, /\.rb$/, () => doubting(filledByCaller(allFiles, "ruby"), () => mapRuby(allFiles)));
   // a JS framework wins the app facts; then a Python app's, then a JVM app's, then a Go app's, then a PHP app's, then a Rust app's, then a .NET app's, then a Ruby app's (framework "unknown" on schema v1)
   const pack = py.app ?? jvm.app ?? go.app ?? php.app ?? rs.app ?? net.app ?? rb.app;
   const packName = py.app ? "python" : jvm.app ? "jvm" : go.app ? "go" : php.app ? "php" : rs.app ? "rust" : net.app ? "dotnet" : rb.app ? "ruby" : null;

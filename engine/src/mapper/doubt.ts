@@ -1,0 +1,94 @@
+/**
+ * "Is somebody there?" proves nothing in an app that puts somebody there itself. This file looks through a whole repo for
+ * code that fills the place a later check looks at (`g.user`, `session[:user_id]`, `current_user`, a context value) with
+ * what the caller wrote or with a guest. The names found are handed to flow.ts, which then no longer takes them for the
+ * caller: the routes read "not known". JavaScript has its own reader (jsguard.ts), which follows the statements.
+ *
+ * Text only. Bounded: files up to 512 KB, 400 places per language, every pattern limited to one line or 2 KB.
+ */
+import type { RepoFile } from "./files.ts";
+import { sentName } from "./flow.ts";
+
+const NO_APP_CODE = /(?:^|\/)(?:tests?|specs?|features|fixtures|testing|testdata|examples?|docs?|vendor|node_modules|migrations|db\/seeds)\/|(?:^|\/)(?:test_[^/]*|conftest)\.py$|_(?:test|spec)\.(?:py|rb|go)$|Test\.php$/;
+const MAX_FILE = 512 * 1024, MAX_PLACES = 400;
+const KEY = "(?:\\w*(?:user|account|member|auth|admin|login|logged_in|identity|principal)\\w*|uid)";
+/** a value written out in the code: a guest. */
+const LITERAL = /^\s*(?:["'`:\d{[]|True\b|true\b|dict\s*\(|\w*(?:[Gg]uest|[Aa]nonymous|[Dd]efault|[Dd]emo)\w*)/;
+const NOTHING = /^\s*(?:None|nil|null|false|False|""|''|0|undefined)\s*$/;
+const ASKED = /\bparams\b|\brequest\.(?:args|form|json|values|GET|POST|data|query_params|params|get_json)\b|\$_(?:GET|POST|REQUEST|COOKIE)\b|->(?:input|query|post|get|cookie)\s*\(|\.(?:FormValue|PostFormValue|PathValue)\s*\(|\.URL\.Query\s*\(|\b[cC](?:tx)?\.(?:Query|Param|FormValue|QueryParam|DefaultQuery|PostForm)\s*\(/;
+const byCaller = (x: string): boolean => ASKED.test(x) || /^(?:person|other)$/.test(sentName(x) ?? "");
+
+/** is this value the caller's own word or a guest? Names set in the lines above are followed, three deep. */
+function empty(value: string, above: string, depth = 0): boolean {
+  const v = value.trim();
+  if (!v || NOTHING.test(v)) return false;
+  if (LITERAL.test(v) || byCaller(v)) return true;
+  if (/(?:\|\||\?\?|\bor\b|\?:|\belse\b)\s*(?!(?:None|nil|null|false|raise|abort|throw|halt|redirect)\b)[\w"'`:{[]/.test(v) && /guest|anonym|default|demo|\.new\b|["'`{]|\w\(\s*\)/i.test(v.replace(/^[\s\S]*?(?:\|\||\?\?|\bor\b|\?:|\belse\b)/, ""))) return true;
+  if (depth > 2) return false;
+  for (const n of [...v.matchAll(/(?<![.\w"'>])(\$?[a-z_]\w*)(?![\w(])/g)].slice(0, 6)) {
+    const name = n[1]!.replace("$", "\\$");
+    const last = [...above.matchAll(new RegExp(`(?:^|[\\n;{])[ \\t]*${name}(?:\\s*,\\s*\\w+)?\\s*:?=(?!=)\\s*([^\\n]{1,300})`, "g"))].pop();
+    if (last && empty(last[1]!, above.slice(0, last.index!), depth + 1)) return true;
+  }
+  return false;
+}
+/** the function a place stands in, from its head to the place. */
+const since = (t: string, at: number, head: RegExp): string => { const from = Math.max(0, at - 2_000), x = t.slice(from, at); let cut = 0; for (const m of x.matchAll(head)) cut = m.index!; return x.slice(cut); };
+
+const PY_HEAD = /(?:^|\n)[ \t]*(?:async[ \t]+)?def[ \t]/g, RB_HEAD = /(?:^|\n)[ \t]*def[ \t]/g, GO_HEAD = /\bfunc\b/g, PHP_HEAD = /\bfunction\b/g;
+const PLACES: Record<string, { head: RegExp; re: RegExp }[]> = {
+  python: [
+    { head: PY_HEAD, re: new RegExp(`\\b(g|request|request\\.state|self\\.request|flask\\.g)\\.(user|current_user|auth|account|role|is_admin|user_id)[ \\t]*=(?!=)[ \\t]*([^\\n]{1,300})`, "g") },
+    { head: PY_HEAD, re: new RegExp(`\\b(session)[ \\t]*\\[[ \\t]*["']${KEY}["'][ \\t]*\\][ \\t]*=(?!=)[ \\t]*([^\\n]{1,300})`, "g") },
+  ],
+  ruby: [{ head: RB_HEAD, re: new RegExp(`\\b(session)[ \\t]*\\[[ \\t]*:?["']?${KEY}["']?[ \\t]*\\][ \\t]*(?:\\|\\|)?=(?!=)[ \\t]*([^\\n]{1,300})`, "g") }],
+  php: [{ head: PHP_HEAD, re: new RegExp(`(\\$_SESSION)[ \\t]*\\[[ \\t]*["']${KEY}["'][ \\t]*\\][ \\t]*(?:\\?\\?)?=(?!=)[ \\t]*([^\\n;]{1,300})`, "g") }],
+  go: [
+    { head: GO_HEAD, re: /\b(WithValue)\s*\(\s*[^,\n]{1,80},\s*[^,\n]{0,60}(?:[uU]ser|[aA]uth|[aA]ccount|[sS]ession|[cC]laims|[rR]ole|[pP]rincipal|[iI]dentity)[^,\n]{0,40},\s*([^\n]{1,300})/g },
+    { head: GO_HEAD, re: /\b\w{1,8}\.(Set|Locals)\s*\(\s*"?\w*(?:[uU]ser|[aA]uth|[aA]ccount|[sS]ession|[cC]laims|[rR]ole|[pP]rincipal|[iI]dentity)\w*"?\s*,\s*([^\n]{1,300})/g },
+  ],
+};
+const MEANS: Record<string, string[]> = { WithValue: ["Value"], Set: ["Get", "MustGet", "GetString", "GetInt", "GetUint", "Value"], Locals: ["Locals"] };
+
+export function filledByCaller(files: readonly RepoFile[], lang: "python" | "ruby" | "php" | "go"): ReadonlySet<string> {
+  const ext = { python: ".py", ruby: ".rb", php: ".php", go: ".go" }[lang], out = new Set<string>();
+  const mine = files.filter((f) => f.path.endsWith(ext) && !NO_APP_CODE.test(f.path) && f.text.length <= MAX_FILE);
+  let n = 0;
+  for (const f of mine) {
+    const t = lang === "python" || lang === "ruby" ? f.text.replace(/(^|\n)[ \t]*#[^\n]*/g, "$1") : f.text.replace(/(^|\n)[ \t]*\/\/[^\n]*/g, "$1");
+    for (const { head, re } of PLACES[lang]!) for (const m of t.matchAll(re)) {
+      if (++n > MAX_PLACES) return out;
+      const above = since(t, m.index!, head), value = m[m.length - 1]!.replace(/[;)]+\s*$/, "");
+      // where people sign in, the name they typed goes into the session after their password was compared
+      if (/^(?:session|\$_SESSION)$/.test(m[1]!) && !LITERAL.test(value) && /passw|compare|verif|check|valid|authenticate/i.test(above)) continue;
+      if (!empty(value, above)) continue;
+      const place = lang === "python" && m[2] && m.length > 3 ? m[2] : m[1]!;
+      for (const x of MEANS[place] ?? [place]) out.add(x);
+    }
+  }
+  if (lang === "ruby") currentUser(mine, out);
+  return out;
+}
+
+/** `current_user` and its friends, where the app writes them itself: believed when they look at a session, a signed cookie
+ *  or a token, and doubted when they end in a guest or ask the caller. */
+function currentUser(files: readonly RepoFile[], out: Set<string>): void {
+  const bodies: [string, string][] = [];
+  for (const f of files) {
+    if (!/\bdef[ \t]+(?:current_|logged_in|signed_in|user_signed_in|authenticated)/.test(f.text)) continue;
+    for (const m of f.text.matchAll(/(?:^|\n)([ \t]*)def[ \t]+(current_[a-z]\w{0,30}|logged_in\?|signed_in\?|user_signed_in\?|authenticated\?)(?![\w=])([^\n]{0,300})/g)) {
+      if (bodies.length >= 200) break;
+      const from = m.index! + m[0].length, end = f.text.indexOf(`\n${m[1]}end`, from);
+      bodies.push([m[2]!, (m[3]! + f.text.slice(from, end < 0 || end - from > 2_000 ? from + 2_000 : end)).replace(/\n[ \t]*#[^\n]*/g, "")]);
+    }
+  }
+  const SEEN = /\bsession\b|\bcookies\.(?:signed|encrypted)\b|\bCurrent\.|\bwarden\b|\bsuper\b|token|jwt|credential|authenticat/i;
+  for (const [name, b] of bodies) {
+    const guest = /(?:\|\|(?!=)|\bor\b|:)\s*(?:::)?[A-Z]\w*(?:::\w+)*\.(?:new|guest|anonymous|first|create|build)\b|\|\|(?!=)\s*(?:["':{]|\w*(?:guest|anonymous)\w*)/i.test(b) || /\.(?:first|new)\b(?!\s*\()\s*$/.test(b.trim());
+    const asked = /\bparams\b(?!\s*\[\s*:?["']?\w*(?:token|key|jwt))/.test(b) || /^(?:person|other)$/.test(sentName(b) ?? "");
+    if (guest || asked || (/^(?:true|1)?$/.test(b.trim().split("\n").pop()!.trim()))) out.add(name);
+    else if (!SEEN.test(b) && !bodies.some(([n]) => n !== name && b.includes(n)) && !/^[\s(]*@?\w+\s*$/.test(b.trim())) out.add(name);
+  }
+  // `logged_in?` that asks a doubted `current_user` says no more than that
+  for (let hop = 0; hop < 3; hop++) for (const [name, b] of bodies) if (!out.has(name) && [...out].some((x) => b.includes(x) && x !== "session")) out.add(name);
+}

@@ -284,7 +284,7 @@ export async function runScan(argv: readonly string[], env: WatchEnv, io: ScanIo
       if (nothingLine) io.stdout(`${nothingLine.replace(/^n/, "N")}\n`);
       if (codeReport && codeReport.state !== "failed" && (codeReport.routesInChange > 0 || codeReport.findings.length > 0)) {
         // counts per check and the fix, in our own words only: no file names or other repo text in a CI log
-        io.stdout(`Code checks on the changed routes: ${codeReport.findings.length} detected, not proven (${codeReport.routesInChange} route(s) that read a changed file, ${codeReport.notRead.length} not read); file and line in --json, --sarif with --include-detected, or \`xwatch check\`\n`);
+        io.stdout(`Code checks on the changed routes: ${codeReport.findings.length} detected, not proven (${codeReport.routesInChange} route(s) that read a changed file, ${codeReport.notRead.length} not read${codeReport.signInUnknown?.length ? `, ${codeReport.signInUnknown.length} whose sign-in is not known` : ""}); file and line in --json, --sarif with --include-detected, or \`xwatch check\`\n`);
         for (const [cwe, n, kind] of codeCounts(codeReport.findings)) io.stdout(`  ${cwe} x${n}: ${LOCAL_TEXT[kind].title} Fix: ${LOCAL_TEXT[kind].fix[0]}\n`);
       }
       if (gapLine) io.stdout(`${gapLine}\n`);
