@@ -576,7 +576,7 @@ XWatch calls the model provider you choose, with your key, from your machine. Su
 | Provider | Key variable (or `<NAME>_FILE` with an absolute path to a key file, preferred) | Model id example |
 |---|---|---|
 | Anthropic | `ANTHROPIC_API_KEY` | `claude-haiku-5-5` |
-| OpenAI | `OPENAI_API_KEY` | `openai:gpt-5-nano` |
+| OpenAI | `OPENAI_API_KEY` | `openai:gpt-6-luna` |
 | Google Gemini | `GEMINI_API_KEY` | `gemini-3.5-flash-lite` |
 | Groq | `GROQ_API_KEY` | `groq:openai/gpt-oss-20b` |
 

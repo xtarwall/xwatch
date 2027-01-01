@@ -35,6 +35,7 @@ export const PRICES_READ_ON = "2026-11-27";
 
 const ANTHROPIC_SRC = "https://platform.claude.com/docs/en/about-claude/pricing";
 const OPENAI_SRC = "https://developers.openai.com/api/docs/pricing";
+const OPENAI_LUNA_SRC = "https://developers.openai.com/api/docs/models/gpt-6-luna";
 const GOOGLE_SRC = "https://aistudio.google.com/docs/pricing";
 // Groq lists each model's price on its own model page (groq.com/pricing showed no gpt-oss rows on 2026-11-27).
 const GROQ_SRC_20B = "https://console.groq.com/docs/model/openai/gpt-oss-20b";
@@ -52,7 +53,10 @@ export const PRICE_TABLE: Readonly<Record<Vendor, Readonly<Record<string, ModelP
   }),
   openai: Object.freeze({
     "gpt-6.2-astra": { inUsdPerM: 8, outUsdPerM: 40, source: OPENAI_SRC, readOn: PRICES_READ_ON, note: "short-context price (<=272K); the adapter's input cap keeps every request inside it" },
-    "gpt-5-nano": { inUsdPerM: 0.05, outUsdPerM: 0.4, source: OPENAI_SRC, readOn: PRICES_READ_ON },
+    "gpt-6-luna": {
+      inUsdPerM: 0.1, outUsdPerM: 0.5, long: { overInputTokens: 272_000, inUsdPerM: 0.2, outUsdPerM: 0.75 },
+      source: OPENAI_LUNA_SRC, readOn: "2027-01-02", note: "replaces gpt-5-nano, which OpenAI shut down on 11 Dec 2026",
+    },
   }),
   google: Object.freeze({
     "gemini-4-carbon": { inUsdPerM: 4, outUsdPerM: 20, source: GOOGLE_SRC, readOn: PRICES_READ_ON, note: "the price from 1 Dec 2026 ($2/$10 until 30 Nov): the higher one is used" },
@@ -67,7 +71,7 @@ export const PRICE_TABLE: Readonly<Record<Vendor, Readonly<Record<string, ModelP
 /** the model each tier uses when the user brought a key but named no model. */
 export const DEFAULT_MODELS: Readonly<Record<Vendor, { cheap: string; frontier: string }>> = Object.freeze({
   anthropic: { cheap: "claude-haiku-5-5", frontier: "claude-opus-5-5" },
-  openai: { cheap: "gpt-5-nano", frontier: "gpt-6.2-astra" },
+  openai: { cheap: "gpt-6-luna", frontier: "gpt-6.2-astra" },
   google: { cheap: "gemini-3.5-flash-lite", frontier: "gemini-4-carbon" },
   groq: { cheap: "openai/gpt-oss-20b", frontier: "openai/gpt-oss-120b" },
 });

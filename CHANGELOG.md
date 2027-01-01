@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- With your own OpenAI key and no model named, XWatch now uses `gpt-6-luna`. OpenAI shut down the earlier default,
+  `gpt-5-nano`, on 11 December 2026. If you set `XTARWALL_MODEL_CHEAP=openai:gpt-5-nano` yourself, change it too.
+
 ## 0.2.14 (1 January 2027)
 
 - `xwatch check` reads sign-in that a route inherits: from a parent class or router class (FastAPI, Django), a group or

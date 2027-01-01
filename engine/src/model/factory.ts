@@ -3,7 +3,7 @@
  * so a Watch call costs Xtarwall nothing). With no key the list is empty and every call stays on the offline mock.
  *
  * Env (names only are ever reported; values are never logged, echoed or put in an error):
- *   XTARWALL_MODEL_CHEAP / XTARWALL_MODEL_FRONTIER   "[vendor:]model", e.g. "claude-haiku-5-5" or "openai:gpt-5-nano".
+ *   XTARWALL_MODEL_CHEAP / XTARWALL_MODEL_FRONTIER   "[vendor:]model", e.g. "claude-haiku-5-5" or "openai:gpt-6-luna".
  *       The vendor is inferred from the prefix (claude- → anthropic, gpt- / o<digit> → openai, gemini- → google).
  *       Groq is never inferred: its ids look like "openai/gpt-oss-20b", so write "groq:openai/gpt-oss-20b". A "/" in a
  *       model id is accepted ONLY with the groq: prefix (one "org/model" segment; other vendors put the id in a URL path).

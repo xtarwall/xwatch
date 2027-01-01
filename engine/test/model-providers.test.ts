@@ -13,7 +13,7 @@ import { canonicalUri, credentialsFromIni, signV4 } from "../src/model/providers
 import { checkUserEndpoint } from "../src/model/providers/endpoint.ts";
 import { ModelProviderError } from "../src/model/providers/base.ts";
 import { modelsFromEnv, ModelConfigError, MODEL_KEY_VARS } from "../src/model/factory.ts";
-import type { ModelPrice } from "../src/model/providers/prices.ts";
+import { DEFAULT_MODELS, PRICE_TABLE, priceOf, type ModelPrice, type Vendor } from "../src/model/providers/prices.ts";
 
 const PRICE: ModelPrice = { inUsdPerM: 1, outUsdPerM: 2, source: "test", readOn: "test" };
 const KEY = "sk-test-SECRET-1234567890";
@@ -262,7 +262,7 @@ test("factory: open providers are never auto-picked (AWS / Azure env alone selec
 test("factory money rules: no price = refused; '0,0' only on a loopback endpoint; never for the priced vendors", async () => {
   await assert.rejects(modelsFromEnv({ XTARWALL_MODEL_CHEAP: "ollama:llama3" }), /no price for ollama:llama3.*"0,0"/);
   await assert.rejects(modelsFromEnv({ XTARWALL_MODEL_CHEAP: "openai-compatible:m", XWATCH_MODEL_BASE_URL: "https://api.example.com/v1", XTARWALL_MODEL_CHEAP_PRICE: "0,0" }), /must be > 0/);
-  await assert.rejects(modelsFromEnv({ XTARWALL_MODEL_CHEAP: "openai:gpt-5-nano", OPENAI_API_KEY: "k", XTARWALL_MODEL_CHEAP_PRICE: "0,0" }), /must be > 0/);
+  await assert.rejects(modelsFromEnv({ XTARWALL_MODEL_CHEAP: "openai:gpt-6-luna", OPENAI_API_KEY: "k", XTARWALL_MODEL_CHEAP_PRICE: "0,0" }), /must be > 0/);
   await assert.rejects(modelsFromEnv({ XTARWALL_MODEL_CHEAP: "bedrock:amazon.nova-micro-v1:0", AWS_REGION: "us-east-1", AWS_BEARER_TOKEN_BEDROCK: "t", XTARWALL_MODEL_CHEAP_PRICE: "0,0" }), /must be > 0/);
   const free = await modelsFromEnv({ XTARWALL_MODEL_CHEAP: "ollama:llama3", XTARWALL_MODEL_CHEAP_PRICE: "0,0", XTARWALL_MODEL_FRONTIER_PRICE: "0,0" });
   assert.match(free.tiers[0]!.price.source, /user declared free/);
@@ -416,4 +416,16 @@ test("XW-MODEL fix: status wording for a keyless local model and Bedrock signing
   const bedrock = { XTARWALL_MODEL_CHEAP: "bedrock:amazon.nova-micro-v1:0", AWS_REGION: "us-east-1", AWS_ACCESS_KEY_ID: "AKID", AWS_SECRET_ACCESS_KEY: "S", XTARWALL_MODEL_CHEAP_PRICE: "1,1", XTARWALL_MODEL_FRONTIER_PRICE: "1,1", DH_RUN_BUDGET_CENTS: "10" };
   const bd = (new XtarwallWatch(await loadWatchConfig(bedrock)).status() as { model: { mode: string; keyPresent: boolean } }).model;
   assert.deepEqual([bd.mode, bd.keyPresent], ["provider", true]);
+});
+
+/** Models a vendor has shut down. Source for OpenAI: https://developers.openai.com/api/docs/deprecations (read 2 Jan 2027). */
+const SHUT_DOWN = ["gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-5-pro", "o3", "gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini"];
+
+test("no default or priced model is one the vendor has shut down", () => {
+  const offered = [...Object.values(DEFAULT_MODELS).flatMap((d) => [d.cheap, d.frontier]), ...Object.values(PRICE_TABLE).flatMap((m) => Object.keys(m))];
+  assert.deepEqual(offered.filter((m) => SHUT_DOWN.includes(m)), []);
+});
+
+test("every default model has a price row", () => {
+  for (const [vendor, d] of Object.entries(DEFAULT_MODELS)) for (const m of [d.cheap, d.frontier]) assert.ok(priceOf(vendor as Vendor, m), `${vendor}:${m}`);
 });

@@ -9094,12 +9094,13 @@ function centsFor(p, inputTokens, outputTokens) {
   const tier2 = p.long && inputTokens > p.long.overInputTokens ? p.long : p;
   return (inputTokens * tier2.inUsdPerM + outputTokens * tier2.outUsdPerM) / 1e6 * 100;
 }
-var PRICES_READ_ON, ANTHROPIC_SRC, OPENAI_SRC, GOOGLE_SRC, GROQ_SRC_20B, GROQ_SRC_120B, GROQ_UNIT, PRICE_TABLE, DEFAULT_MODELS;
+var PRICES_READ_ON, ANTHROPIC_SRC, OPENAI_SRC, OPENAI_LUNA_SRC, GOOGLE_SRC, GROQ_SRC_20B, GROQ_SRC_120B, GROQ_UNIT, PRICE_TABLE, DEFAULT_MODELS;
 var init_prices = __esm({
   "engine/src/model/providers/prices.ts"() {
     PRICES_READ_ON = "2026-11-27";
     ANTHROPIC_SRC = "https://platform.claude.com/docs/en/about-claude/pricing";
     OPENAI_SRC = "https://developers.openai.com/api/docs/pricing";
+    OPENAI_LUNA_SRC = "https://developers.openai.com/api/docs/models/gpt-6-luna";
     GOOGLE_SRC = "https://aistudio.google.com/docs/pricing";
     GROQ_SRC_20B = "https://console.groq.com/docs/model/openai/gpt-oss-20b";
     GROQ_SRC_120B = "https://console.groq.com/docs/model/openai/gpt-oss-120b";
@@ -9118,7 +9119,14 @@ var init_prices = __esm({
       }),
       openai: Object.freeze({
         "gpt-6.2-astra": { inUsdPerM: 8, outUsdPerM: 40, source: OPENAI_SRC, readOn: PRICES_READ_ON, note: "short-context price (<=272K); the adapter's input cap keeps every request inside it" },
-        "gpt-5-nano": { inUsdPerM: 0.05, outUsdPerM: 0.4, source: OPENAI_SRC, readOn: PRICES_READ_ON }
+        "gpt-6-luna": {
+          inUsdPerM: 0.1,
+          outUsdPerM: 0.5,
+          long: { overInputTokens: 272e3, inUsdPerM: 0.2, outUsdPerM: 0.75 },
+          source: OPENAI_LUNA_SRC,
+          readOn: "2027-01-02",
+          note: "replaces gpt-5-nano, which OpenAI shut down on 11 Dec 2026"
+        }
       }),
       google: Object.freeze({
         "gemini-4-carbon": { inUsdPerM: 4, outUsdPerM: 20, source: GOOGLE_SRC, readOn: PRICES_READ_ON, note: "the price from 1 Dec 2026 ($2/$10 until 30 Nov): the higher one is used" },
@@ -9131,7 +9139,7 @@ var init_prices = __esm({
     });
     DEFAULT_MODELS = Object.freeze({
       anthropic: { cheap: "claude-haiku-5-5", frontier: "claude-opus-5-5" },
-      openai: { cheap: "gpt-5-nano", frontier: "gpt-6.2-astra" },
+      openai: { cheap: "gpt-6-luna", frontier: "gpt-6.2-astra" },
       google: { cheap: "gemini-3.5-flash-lite", frontier: "gemini-4-carbon" },
       groq: { cheap: "openai/gpt-oss-20b", frontier: "openai/gpt-oss-120b" }
     });
@@ -35791,7 +35799,12 @@ var init_bicep = __esm({
           this.next();
           v = { k: "null", line: t.line };
         } else if (this.isP(t, "{")) v = this.object(depth + 1, type);
-        else if (this.isP(t, "[") && this.peek(1)?.v !== "for") v = this.array(depth + 1, type);
+        else if (this.isP(t, "[") && !(() => {
+          let o = 1;
+          while (this.peek(o)?.t === "nl") o++;
+          const tk = this.peek(o);
+          return !!tk && tk.t === "id" && tk.v === "for";
+        })()) v = this.array(depth + 1, type);
         if (v === null) {
           if (t.t === "nl" || t.t === "p" && (CLOSE.has(t.v) || t.v === ",")) return { k: "unknown", ref: "", line: t.line };
           if (!(t.t === "p" && OPEN.has(t.v))) this.next();
@@ -36041,6 +36054,13 @@ var init_hcl = __esm({
       isP(t, v) {
         return !!t && t.t === "p" && t.v === v;
       }
+      /** True when a `[` or `{` opens a `for` comprehension, ignoring leading newlines and string literals. */
+      startsWithFor() {
+        let o = 1;
+        while (this.peek(o)?.t === "nl") o++;
+        const tok = this.peek(o);
+        return !!tok && tok.t === "id" && tok.v === "for";
+      }
       /** a block body: attributes and nested blocks, until "}" (depth > 0) or the end. */
       body(depth, line) {
         if (depth > MAX_DEPTH) throw new DepthExceeded("depth");
@@ -36132,14 +36152,18 @@ var init_hcl = __esm({
         } else if (t.t === "num") {
           this.next();
           v = { k: "num", v: Number(t.v), line: t.line };
+        } else if (this.isP(t, "-") && this.peek(1)?.t === "num") {
+          this.next();
+          const num2 = this.next();
+          v = { k: "num", v: -Number(num2.v), line: t.line };
         } else if (t.t === "id" && (t.v === "true" || t.v === "false")) {
           this.next();
           v = { k: "bool", v: t.v === "true", line: t.line };
         } else if (t.t === "id" && t.v === "null") {
           this.next();
           v = { k: "null", line: t.line };
-        } else if (this.isP(t, "[") && this.peek(1)?.v !== "for") v = this.list(depth);
-        else if (this.isP(t, "{") && this.peek(1)?.v !== "for") v = this.object(depth);
+        } else if (this.isP(t, "[") && !this.startsWithFor()) v = this.list(depth);
+        else if (this.isP(t, "{") && !this.startsWithFor()) v = this.object(depth);
         else if (t.t === "id" && t.v === "jsonencode" && this.isP(this.peek(1), "(")) {
           this.next();
           this.next();
@@ -36421,17 +36445,17 @@ function checkTfDir(dir, budget) {
         if (isFalse(a("at_rest_encryption_enabled"))) ctx.hit("XW-IAC-UNENCRYPTED-DATA", a("at_rest_encryption_enabled").line, id, "at_rest_encryption_enabled");
         break;
       case "aws_security_group":
-        for (const ing of items(a("ingress"))) awsRule(ing, [...strs(field(ing, "cidr_blocks")), ...strs(field(ing, "ipv6_cidr_blocks"))], str(field(ing, "protocol")), ctx, id);
+        for (const ing of items(a("ingress"))) awsRule(ing, [...strs(field(ing, "cidr_blocks")), ...strs(field(ing, "ipv6_cidr_blocks"))], protoStr(field(ing, "protocol")), ctx, id);
         for (const dyn of items(a("dynamic"))) {
           if (strs(field(dyn, "__labels"))[0] !== "ingress") continue;
-          for (const ing of items(field(dyn, "content"))) awsRule(ing, [...strs(field(ing, "cidr_blocks")), ...strs(field(ing, "ipv6_cidr_blocks"))], str(field(ing, "protocol")), ctx, id);
+          for (const ing of items(field(dyn, "content"))) awsRule(ing, [...strs(field(ing, "cidr_blocks")), ...strs(field(ing, "ipv6_cidr_blocks"))], protoStr(field(ing, "protocol")), ctx, id);
         }
         break;
       case "aws_security_group_rule":
-        if (str(a("type")) === "ingress") awsRule(b, [...strs(a("cidr_blocks")), ...strs(a("ipv6_cidr_blocks"))], str(a("protocol")), ctx, id);
+        if (str(a("type")) === "ingress") awsRule(b, [...strs(a("cidr_blocks")), ...strs(a("ipv6_cidr_blocks"))], protoStr(a("protocol")), ctx, id);
         break;
       case "aws_vpc_security_group_ingress_rule":
-        awsRule(b, [...strs(a("cidr_ipv4")), ...strs(a("cidr_ipv6"))], str(a("ip_protocol")), ctx, id);
+        awsRule(b, [...strs(a("cidr_ipv4")), ...strs(a("cidr_ipv6"))], protoStr(a("ip_protocol")), ctx, id);
         break;
       case "aws_iam_policy":
       case "aws_iam_role_policy":
@@ -36655,7 +36679,7 @@ function azRule(r, ctx, id) {
     }
   }
 }
-var MAX_POLICY_JSON, withLine, refText, isAssoc, refsOf, DIRECT, INDIRECT, resolvedRef, summaries, GCP_IAM_ANY, gcpIamTarget, BASIC_ROLES, INVOKER_ROLES, EVERYONE, OLD_CF_TLS2, S3_DOMAIN2;
+var MAX_POLICY_JSON, withLine, protoStr, refText, isAssoc, refsOf, DIRECT, INDIRECT, resolvedRef, summaries, GCP_IAM_ANY, gcpIamTarget, BASIC_ROLES, INVOKER_ROLES, EVERYONE, OLD_CF_TLS2, S3_DOMAIN2;
 var init_terraform = __esm({
   "engine/src/iac/terraform.ts"() {
     init_ctx();
@@ -36670,6 +36694,7 @@ var init_terraform = __esm({
       set2(v);
       return v;
     };
+    protoStr = (v) => str(v) ?? (v?.k === "num" ? String(v.v) : void 0);
     refText = (v) => v && v.k === "unknown" ? v.ref : v && v.k === "str" ? v.v : "";
     isAssoc = (r) => r.type === "aws_wafv2_web_acl_association" || r.type === "aws_wafregional_web_acl_association";
     refsOf = (r) => refText(field(r.body, "resource_arn")) + " " + refText(field(r.body, "resource_id"));
