@@ -42,7 +42,7 @@ import { PRODUCT_NAME } from "../brand.ts";
 import { exportArgsFrom, ExportArgsError, EXPORT_USAGE, EXPORT_VALUE_FLAGS, EXPORT_BOOL_FLAGS, fromScan, writeExports, exportRepoId, uploadExports, describeUpload, type ExportArgs } from "../export/index.ts";
 import { RULES as IAC_RULES, countsByRule, scanIac, toDetectedNotes, type IacReport } from "../iac/index.ts";
 import { LOCAL_TEXT } from "../app/check-app.ts";
-import { codeCounts, codeDetectedLine, codeDetectedNotes, codeGapLine, codeHasNews, codeJson, type CodeReport } from "../mcp/code-checks.ts";
+import { codeCounts, codeDetectedLine, codeDetectedNotes, codeGapLine, codeHasNews, codeJson, codeNotAssessed, type CodeReport } from "../mcp/code-checks.ts";
 import type { DetectedNoteIn } from "../report/sarif.ts";
 
 export const SCAN_USAGE =
@@ -218,11 +218,12 @@ export async function runScan(argv: readonly string[], env: WatchEnv, io: ScanIo
       ? [...(infra && infra.findings.length ? toDetectedNotes(infra) : []), ...(codeReport ? codeDetectedNotes(codeReport) : [])]
       : [];
     const detected = notes.length ? notes : undefined;
+    const notAssessed = codeReport ? codeNotAssessed(codeReport) : undefined;
     const codeLine = codeReport ? codeDetectedLine(codeReport) : undefined;
     // no silent 0: a fixed, count-only line whenever something in the change was not read or the checks failed
     const gapLine = codeReport ? codeGapLine(codeReport) : undefined;
 
-    if (args.sarif) await writeOut(args.sarif, toSarifString(raw, { toolVersion: WATCH_VERSION, category: "xwatch/", ...(detected ? { detected } : {}) }) + "\n");
+    if (args.sarif) await writeOut(args.sarif, toSarifString(raw, { toolVersion: WATCH_VERSION, category: "xwatch/", ...(notAssessed ? { notAssessed } : {}), ...(detected ? { detected } : {}) }) + "\n");
     if (args.comment) {
       // public PR comments are world-readable: the proof is ALWAYS redacted here; the full proof is only in SARIF.
       let md: string;
@@ -255,7 +256,7 @@ export async function runScan(argv: readonly string[], env: WatchEnv, io: ScanIo
       const repoId = await exportRepoId(args.export, resolved.top, env as { [k: string]: string | undefined }, (l) => io.stderr(`xwatch scan: note: ${l}\n`));
       const list = fromScan(raw, { repoId });
       const now = new Date();
-      const written = await writeExports(list, args.export, { repoTop: resolved.top, repoId, toolVersion: WATCH_VERSION, sarifCategory: "xwatch/", now, run: "scan" });
+      const written = await writeExports(list, args.export, { repoTop: resolved.top, repoId, toolVersion: WATCH_VERSION, sarifCategory: "xwatch/", now, run: "scan", ...(notAssessed ? { notAssessed } : {}) });
       io.stderr(`xwatch scan: wrote ${written.length} export file(s): ${written.join(", ") || "none (no findings for ASFF)"}\n`);
       if (args.export.upload) {
         // opt-in only. A scan reads only the changed paths, so a finding missing from it is not fixed: never close.

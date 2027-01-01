@@ -25,6 +25,7 @@ import { isAlertable } from "../findings/state.ts";
 import { generalize } from "../corpus/corpus.ts";
 import { PRODUCT_NAME, WIRE_PREFIX } from "../brand.ts";
 import { PACKAGE_VERSION } from "../version.ts";
+import { runNotes, type NotAssessedSummary } from "../export/sarif.ts";
 
 /** Where a confirmed finding lives, for the report. Physical if we can point at
  *  a file+line; otherwise a logical location keyed by the application. */
@@ -38,6 +39,8 @@ export interface FindingLocation {
 }
 
 export interface SarifOptions {
+  /** routes of the change that could not be assessed: notes of the run, never results, so no alert. */
+  notAssessed?: NotAssessedSummary;
   toolVersion?: string;
   informationUri?: string;
   /** map a confirmed finding to a location; omit → logical location by app id. */
@@ -195,6 +198,7 @@ export function toSarif(findings: readonly Finding[], opts: SarifOptions = {}): 
         // stable per-category identity so GitHub resolves fixed alerts and never
         // overwrites another category's analysis (see SarifOptions.category).
         ...(opts.category ? { automationDetails: { id: opts.category } } : {}),
+        ...(opts.notAssessed?.routes ? runNotes(opts.notAssessed) : {}),
         results: [...confirmed.map((f) => buildResult(f, opts)), ...(opts.detected ?? []).map(detectedResult)],
         // every error result we emit is proof-backed; record that as a run property, and say so when the caller
         // opted in to detected notes (they are `note` level, never proven).
@@ -202,6 +206,7 @@ export function toSarif(findings: readonly Finding[], opts: SarifOptions = {}): 
           discipline: opts.detected && opts.detected.length ? "no-exploit-no-alert; detected-notes-included" : "no-exploit-no-alert",
           confirmed: confirmed.length,
           assessed: findings.length,
+          ...(opts.notAssessed ? { notAssessed: opts.notAssessed.routes, signInNotKnown: opts.notAssessed.signInUnknown } : {}),
           ...(opts.detected && opts.detected.length ? { detectedNotProven: opts.detected.length } : {}),
         },
       },

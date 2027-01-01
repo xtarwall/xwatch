@@ -612,6 +612,36 @@ function joinsSql(a: { code: string; masked: string }, taint: Set<string>, R: Ru
   return joined && carries(a.code, a.masked, taint, R, lang);
 }
 
+/** Go: functions of a file that answer an error unless their text matches a pattern of letters, digits and "_" from its
+ *  first to its last character: `if !name.MatchString(s) { return fmt.Errorf(..) }; return nil`. What passes one of them
+ *  cannot carry SQL. Nothing else is read into it: another statement, another character or an open end, and it is none. */
+const GO_PLAIN = new WeakMap<HelperFile, ReadonlySet<string>>();
+function plainTextChecks(file: HelperFile | undefined): ReadonlySet<string> {
+  const none: ReadonlySet<string> = new Set();
+  if (!file || !file.code.includes("MustCompile")) return none;
+  const hit = GO_PLAIN.get(file);
+  if (hit) return hit;
+  const pats = new Map<string, number>(), out = new Set<string>();
+  for (const m of file.code.matchAll(/(?<![\w.])(\w+)\s*:?=\s*(regexp\.MustCompile\(\s*[`"]\^(?:\[(?:[a-zA-Z0-9]-[a-zA-Z0-9]|[a-zA-Z0-9_])+\](?:[+*]|\{\d+(?:,\d*)?\})?)+\$[`"]\s*\))?/g)) pats.set(m[1], (pats.get(m[1]) ?? 0) + (m[2] ? 1 : 100)); // set twice, or to anything else: not one
+  for (const m of file.code.matchAll(/\bfunc\s+(\w+)\s*\(\s*(\w+)\s+string\s*\)\s*error\s*\{\s*if\s+!(\w+)\.MatchString\(\s*(\w+)\s*\)\s*\{\s*return\s+(?!nil\b)[^{}]{1,300}\}\s*return\s+nil\s*\}/g)) if (m[2] === m[4] && pats.get(m[3]) === 1) out.add(m[1]);
+  GO_PLAIN.set(file, out);
+  return out;
+}
+/** the names such a function has passed before the first SQL call, at the top of the body, and that are never set again. */
+function plainNames(masked: string, file: HelperFile | undefined, R: Rules, ctx: HandlerCtx): Set<string> {
+  const out = new Set<string>(), fns = plainTextChecks(file);
+  if (!fns.size) return out;
+  const first = masked.search(R.sqlCalls);
+  R.sqlCalls.lastIndex = 0;
+  for (const m of masked.matchAll(/\bif\s+(\w+)\s*:=\s*(\w+)\(\s*(\w+)\s*\)\s*;\s*(\w+)\s*!=\s*nil\s*\{\s*return\b[^{};]{0,200}\}/g)) {
+    if (m[1] !== m[4] || !fns.has(m[2]) || first < 0 || m.index! > first) continue;
+    let d = /^\s*(?:func\b|\{)/.test(masked) ? -1 : 0;
+    for (let i = 0; i < m.index!; i++) if (masked[i] === "{") d++; else if (masked[i] === "}") d--;
+    if (d === 0 && !ctx.assigns.some((a) => a.lhs.split(",").some((x) => x.trim() === m[3])) && !new RegExp(`&\\s*${m[3]}\\b|\\b${m[3]}\\s*[-+]?=(?!=)`).test(masked)) out.add(m[3]);
+  }
+  return out;
+}
+
 /** Blank (same length) the arguments of every file-name-only call (basename, secure_filename, filepath.Base...). */
 function stripClean(a: { code: string; masked: string }): { code: string; masked: string } {
   let code = a.code, masked = a.masked;
@@ -656,6 +686,8 @@ function closeAt(masked: string, open: number, limit = 4000): number {
  *  ("Possible: a check was seen at <file:line>; confirm it covers this call"). Every attempt to tell a real guard from
  *  a look-alike opened a new way to stay silent; a free detector fails closed. Only structurally certain safe forms say
  *  nothing: an argv array with a literal program and no shell, parameterised SQL, a URL or path with no request input. */
+/** Go: `"https://images.example.com/" + name`: the "/" ends the host, so what follows can pick a page there, no other host. */
+const FIXED_HOST = /^\s*"https?:\/\/[A-Za-z0-9.-]+(?::\d+)?\/[^"]*"\s*\+/;
 class HandlerCtx {
   readonly assigns: Assign[];
   readonly taint: Set<string>;
@@ -846,10 +878,25 @@ class HandlerCtx {
     return guardAt >= 0 ? { kind: "path_traversal", weak: true, guardAt } : { kind: "path_traversal" };
   }
 
+  /** the file this text stands in, when it is a helper's. */
+  home?: HelperFile;
+  private fixedHost(a: { code: string; masked: string }): boolean {
+    if (FIXED_HOST.test(a.code)) return true;
+    const n = /^\s*(\w+)\s*\+/.exec(a.masked)?.[1], f = this.home;
+    if (!n || !f || f.masked.length > 512 * 1024 || this.taint.has(n) || this.assigns.some((x) => x.lhs.split(",").some((y) => y.trim() === n))) return false;
+    // a constant of the file: `const api = "https://api.example.com/"`, alone or in a `const ( ... )` block
+    for (const m of f.masked.matchAll(/^const\s*(?:\(([^()]*)\)|([^\n]*))/gm)) {
+      const from = m.index! + m[0].indexOf(m[1] ?? m[2]!), c = f.code.slice(from, from + (m[1] ?? m[2]!).length);
+      const v = new RegExp(`(?:^|\\n)\\s*${n}\\s*(?:string\\s*)?=\\s*([^\\n]*)`).exec(c);
+      if (v) return /^["`]https?:\/\/[A-Za-z0-9.-]+(?::\d+)?\/[^"`]*["`]\s*$/.test(v[1]!);
+    }
+    return false;
+  }
+
   /** SSRF for one outbound call: null only when its URL carries no request input. An allow-list check anywhere in the
    *  handler makes the hit weak, never silent; a deny-list name never counts (see ALLOWY). */
   ssrfHit(urlArgs: Call["args"]): SinkHit | null {
-    if (!urlArgs.some((a) => this.carries(a))) return null;
+    if (!urlArgs.some((a) => this.carries(a) && !(this.lang === "go" && this.fixedHost(a)))) return null;
     return this.ssrfHintAt >= 0 ? { kind: "ssrf", weak: true, guardAt: this.ssrfHintAt } : { kind: "ssrf" };
   }
 }
@@ -1055,9 +1102,10 @@ export function handlerSinks(code: string, masked: string, lang: SinkLang, file?
 
 /** string templates read inside templates (`"${f("${g(h)}")}"`): past this depth a call carrying input is listed. */
 const MAX_TPL_DEPTH = 3;
-function sinksOnce(code: string, masked: string, lang: SinkLang, seed?: readonly string[], tplDepth = 0, mode?: CutMode): { res: SinkResult; ctx: HandlerCtx } {
+function sinksOnce(code: string, masked: string, lang: SinkLang, seed?: readonly string[], tplDepth = 0, mode?: CutMode, home?: HelperFile): { res: SinkResult; ctx: HandlerCtx } {
   const R = RULES[lang];
   const ctx = new HandlerCtx(code, masked, R, lang, seed, mode);
+  ctx.home = home;
   const taint = ctx.taint, table = ctx.table;
   // XW13 item 1: a sink written inside a string template (`"${Runtime.getRuntime().exec(cmd)}"`) is blanked in the
   // masked text: each interpolation is checked as code of its own with this text's input (before the early exit, as a
@@ -1217,16 +1265,19 @@ function sinksOnce(code: string, masked: string, lang: SinkLang, seed?: readonly
   if (unclosed(R.pathCalls)) unread = true;
   // SQL: the query text joined inline, or a variable assigned SQL joined with input and then passed to the call
   const sqlVars = new Set<string>();
+  // names that passed a check of their every character (Go): the SQL part is read without them
+  const plain = lang === "go" && home && seed ? plainNames(masked, home, R, ctx) : null;
+  const sctx = plain?.size ? new HandlerCtx(code, masked, R, lang, seed!.filter((n) => !plain.has(n)), ctx.mode) : ctx, sqlTaint = sctx.taint;
   for (const a of ctx.assigns) {
-    if (IDENT.test(a.lhs) || /^\$\w+$/.test(a.lhs)) if (joinsSql({ code: a.rhsCode, masked: a.rhsMasked }, taint, R, lang)) sqlVars.add(a.lhs);
+    if (IDENT.test(a.lhs) || /^\$\w+$/.test(a.lhs)) if (joinsSql({ code: a.rhsCode, masked: a.rhsMasked }, sqlTaint, R, lang)) sqlVars.add(a.lhs);
   }
-  const multi = lang === "js" ? null : sqlAcrossStatements(ctx, sqlVars);
+  const multi = lang === "js" ? null : sqlAcrossStatements(sctx, sqlVars);
   for (const c of calls(code, masked, R.sqlCalls, table)) {
     const q = c.args.find((a) => !/^\s*(ctx|context|r\.Context\(\))\s*$/.test(a.masked));
     if (!q) continue;
     // each query call's text is charged before it is read, so nested calls (execute(execute(..))) stay linear
     if (multi && !multi.charge(q.masked.length)) break;
-    if (joinsSql(q, taint, R, lang) || sqlVars.has(q.masked.trim()) || (multi && multi.reaches(q))) { out.set("sql_concat", { kind: "sql_concat" }); break; }
+    if (joinsSql(q, sqlTaint, R, lang) || sqlVars.has(q.masked.trim()) || (multi && multi.reaches(q))) { out.set("sql_concat", { kind: "sql_concat" }); break; }
   }
   if (unclosed(R.sqlCalls)) unread = true;
   // the template hits (XW13 item 1): a guard-like check in this text makes an SSRF / path hit Possible, as elsewhere
@@ -2800,7 +2851,7 @@ function followHelpers(own: { res: SinkResult; ctx: HandlerCtx }, code: string, 
         if (memo.has(key)) continue;
         if (depth >= MAX_HELPER_DEPTH || followed >= MAX_HELPERS) { over = true; continue; }
         memo.add(key); followed++;
-        const r = sinksOnce(hCode, hMasked, lang, [...fed], 0, own.ctx.mode);
+        const r = sinksOnce(hCode, hMasked, lang, [...fed], 0, own.ctx.mode, file);
         for (const h of r.res.hits) merge(h);
         if (r.res.skipped && !skipped) skipped = r.res.skipped;
         visit(hCode, hMasked, r.ctx, depth + 1, undefined, sc);

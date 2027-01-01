@@ -25,6 +25,7 @@ import { fileSinkKinds, jsClientSide, sinkLangOf } from "../mapper/sinks.ts";
 import type { CoverageReason } from "../mapper/types.ts";
 import { LOCAL_TEXT } from "../app/check-app.ts";
 import type { DetectedNoteIn } from "../report/sarif.ts";
+import type { NotAssessedSummary } from "../export/sarif.ts";
 
 export type CodeCheckState = "ok" | "incomplete" | "failed";
 export type FileNotReadReason = SkippedFile["reason"];
@@ -244,6 +245,17 @@ export function codeDetectedNotes(r: CodeReport): DetectedNoteIn[] {
       resource: `${h.method} ${h.path}`, tag: "local-code-check", ...(h.weak ? { detail: "Possible: a check was seen in this handler" } : {}),
     };
   });
+}
+
+/** What the change scan could not assess, for the notes of a SARIF run: routes whose sign-in is not known and routes whose
+ *  code was not read. A route that is both is counted once. */
+export function codeNotAssessed(r: CodeReport): NotAssessedSummary | undefined {
+  const at = (x: { method: string; path: string; file: string; line: number }) => `${x.method} ${x.path} ${x.file}:${x.line}`;
+  const open = (r.signInUnknown ?? []).map(({ method, path, file, line }) => ({ method, path, file: r.rootRel + file, line, reason: "Its sign-in is not known: neither open nor protected", signIn: true as const }));
+  const seen = new Set((r.signInUnknown ?? []).map(at));
+  const unread = r.notRead.filter((x) => !seen.has(at(x))).map(({ method, path, file, line }) => ({ method, path, file: r.rootRel + file, line, reason: "Its code was not fully read" }));
+  const list = [...open, ...unread];
+  return list.length ? { routes: list.length, signInUnknown: open.length, list } : undefined;
 }
 
 /** The --json block of `xwatch scan` (local output: file and line included). */

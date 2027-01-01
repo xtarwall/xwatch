@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { runCheck } from "../src/cli/check.ts";
+import { runScan } from "../src/cli/scan.ts";
 import { mapFiles } from "../src/mapper/map.ts";
 import { codeJson, codeMcpView, codeReportFrom } from "../src/mcp/code-checks.ts";
 
@@ -45,4 +46,13 @@ test("xwatch scan: --json and the MCP answer carry the routes of the change whos
   assert.equal(r.state, "ok"); // what the code checks read is complete; sign-in is another question
   assert.deepEqual(codeJson(r).signInNotKnown, [{ method: "POST", path: "/purge", file: "server.js", line: 4 }]);
   assert.equal(codeMcpView(r, (s) => String(s), 10).routesSignInNotKnown, 1);
+});
+test("xwatch scan --sarif: the same routes are notes of the run, never results; exit code 0 as before", async () => {
+  const dir = repo();
+  writeFileSync(join(dir, "r", "server.js"), APP["server.js"] + "// changed\n");
+  const code = await runScan(["--repo", join(dir, "r"), "--sarif", join(dir, "s.sarif")], { XWATCH_HOME: join(dir, "home") }, { stdout: () => {}, stderr: () => {}, cwd: dir });
+  assert.equal(code, 0);
+  const run = JSON.parse(readFileSync(join(dir, "s.sarif"), "utf8")).runs[0];
+  assert.deepEqual([run.properties.notAssessed, run.properties.signInNotKnown, run.results.length], [1, 1, 0]);
+  assert.match(run.invocations[0].toolExecutionNotifications[0].message.text, /POST \/purge/);
 });

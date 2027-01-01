@@ -26,7 +26,7 @@ export interface NotAssessedSummary { routes: number; signInUnknown: number; lis
 const MAX_NOTES = 1_000;
 const noteText = (x: string): string => x.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ").slice(0, 600);
 /** the run's own notes (SARIF "notifications"): a reader sees what was left open, and no tool turns them into alerts. */
-function runNotes(n: NotAssessedSummary): Json {
+export function runNotes(n: NotAssessedSummary): Json {
   return {
     invocations: [{
       executionSuccessful: true,
