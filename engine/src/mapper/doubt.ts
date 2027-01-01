@@ -9,6 +9,7 @@
  */
 import type { RepoFile } from "./files.ts";
 import { sentName } from "./flow.ts";
+import { personKey } from "./known.ts";
 import { EVERYBODY, NO_APP_CODE } from "./limits.ts";
 
 const MAX_FILE = 512 * 1024, MAX_PLACES = 400;
@@ -73,9 +74,12 @@ export function filledByCaller(files: readonly RepoFile[], lang: "python" | "rub
     for (const { head, re } of PLACES[lang]!) for (const m of t.matchAll(re)) {
       if (++n > MAX_PLACES) return new Set([EVERYBODY]);
       const above = since(t, m.index!, head), value = m[m.length - 1]!.replace(/[;)]+\s*$/, "");
+      // `session[:oauth_state] = params[:state]`: no place flow.ts takes for the person (known.ts)
+      const key = /^(?:session|\$_SESSION)$/.test(m[1]!) ? /\[\s*:?["']?(\w+)/.exec(m[0])?.[1] : undefined;
+      if (key && !personKey(key)) continue;
       // where people sign in, the name they typed goes into the session after their password was compared
       if (/^(?:session|\$_SESSION|login\w*)$/.test(m[1]!) && !LITERAL.test(value) && /passw|compare|verif|check|valid|authenticate/i.test(above)) continue;
-      if (lang === "ruby" && m[1] !== "session" && (/^(?:@|self\.)?\w+$/.test(value.trim()) && !LITERAL.test(value) || /^[A-Z]\w*\.anonymous$/.test(value.trim()))) { if (/^\w+$/.test(value.trim()) && new RegExp(`\\b${value.trim()}[ \\t]*=(?!=)[^\\n]*(?:\\bparams\\b|\\brequest\\b|\\bcookies\\[|\\.(?:first|new)\\b)`).test(above)) out.add(m[1]!); continue; }
+      if (lang === "ruby" && m[1] !== "session" && (/^(?:@|self\.)?\w+$/.test(value.trim()) && !LITERAL.test(value) || /^[A-Z]\w*\.anonymous$/.test(value.trim()))) { if (/^\w+$/.test(value.trim()) && new RegExp(`\\b${value.trim()}[ \\t]*=(?!=)[^\\n]*(?:\\bparams\\b|\\brequest\\b|\\bcookies\\[|\\b[A-Z]\\w*\\.(?:first|new)\\b)`).test(above)) out.add(m[1]!); continue; }
       if (!empty(value, above)) continue;
       const place = lang === "python" && m[2] && m.length > 3 ? m[2] : m[1]!;
       // the framework's own sign-in checks look at these places, whatever they are called

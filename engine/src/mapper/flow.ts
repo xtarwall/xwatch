@@ -464,7 +464,7 @@ function readRuby(m: string): Node[] {
     const c = m[k];
     if (c === "(" || c === "[" || c === "{") d++;
     else if (c === ")" || c === "]" || c === "}") d--;
-    if (k === m.length || (d <= 0 && (c === ";" || (c === "\n" && !/(?:&&|\|\||[,.+=(|]|\band|\bor|\bnot)\s*$/.test(m.slice(Math.max(i, k - 12), k)) && !/^\s*(?:\.\w|&\.|&&|\|\|)/.test(m.slice(k + 1, k + 80)))))) {
+    if (k === m.length || (d <= 0 && (c === ";" || (c === "\n" && !/(?:&&|\|\||[,.+=(|]|\band|\bor|\bnot)\s*$/.test(m.slice(Math.max(i, k - 12), k).replace(/^[\s\S]*$/, (x) => (/\bdo\s*\|[^|\n]*\|\s*$/.test(m.slice(Math.max(i, k - 200), k)) ? "" : x))) && !/^\s*(?:\.\w|&\.|&&|\|\|)/.test(m.slice(k + 1, k + 80)))))) {
       const t = m.slice(i, k), lead = /^\s*/.exec(t)![0].length;
       if (t.trim()) parts.push({ start: i + lead, end: i + t.trimEnd().length });
       if (parts.length > MAX_NODES) throw new Bail();
@@ -872,7 +872,7 @@ class Walk {
     const t = this.text(s).trim(), c = this.c.slice(s.start, s.end).trim(), root = /^[$@]?[A-Za-z_$][\w$]*/.exec(t)?.[0] ?? "";
     const from = this.k.from.get(root), whole = t === root, src = whole && from ? from : c; // where the value comes from
     const text = /^(?:""|''|``)$/.test(val), no = /^(?:false|False)$/.test(val), none = !text && !no && val !== "0";
-    if (from === DIFFERS) return none && !(this.lang === "js" && strict);
+    if (from?.startsWith(DIFFERS)) return none && !(this.lang === "js" && strict);
     if (val === "0" && COUNTED.test(t)) return !/\?\.|&\.|\?->/.test(t);
     switch (this.lang) {
       case "js": {
@@ -1190,7 +1190,7 @@ class Walk {
       // `head :unauthorized, "WWW-Authenticate" => "..."`: headers only, and `redirect_to signin_path(back_url: url)`
       if (/^\s*head\s*\(?\s*(?::(?:unauthorized|forbidden)|40[13])\b[^()\[\]#]*\)?\s*$/.test(c)) return true;
       const to = /^\s*redirect_to\s*\(?\s*(?:new_)?(?:log_?in|sign_?in|(?:\w+_)?session)\w*_(?:path|url)\s*\(([^()]*)\)\s*\)?\s*$/.exec(t);
-      if (to && to[1]!.split(",").every((x) => { const v = /(?:=>|\w:)\s*(\w+)\s*$/.exec(x)?.[1]; return !!v && /^\s*(?:request\.\w+|url_for\b|params\b)/.test(this.k.from.get(v) ?? ""); })) return true;
+      if (to && to[1]!.split(",").every((x) => { const v = /(?:=>|\w:)\s*(?:(\w+)|["'][^"']*["'])\s*$/.exec(x); return !!v && (!v[1] || (this.k.from.get(v[1]) ?? "-").replace(DIFFERS, "").split("\n").every((y) => /^\s*(?:request\.\w+|url_for\b[^\n]*|params\b[^\n]*)\s*$/.test(y))); })) return true;
     }
     if (!(this.w.refuse.test(t) || (!!this.o.refuses?.size && [...t.matchAll(/([A-Za-z_]\w*)\s*\(/g)].slice(0, 8).some((x) => this.o.refuses!.has(x[1]!))) || (this.lang === "ruby" && this.w.refuse.test(c)))) return false;
     if (this.split(s, true).length > 1 || this.split(s, false).length > 1 || this.ternary(s)) return false;

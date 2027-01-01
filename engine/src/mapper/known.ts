@@ -8,7 +8,7 @@
 /** "list": rows, a query, an Optional. "result": an answer object around the rows. Both are there when nothing was found. */
 export type Many = "list" | "result";
 const EMPTY = /^\s*(?:null|undefined|nil|None|false|False)?\s*;?\s*$/;
-/** where a name comes from, when the two ways disagree. */
+/** in front of where a name comes from, when the two ways disagree: both follow, one per line. */
 export const DIFFERS = "\u0000";
 
 export class Known {
@@ -40,7 +40,7 @@ export class Known {
     k.many = new Map([...a.many, ...b.many]); k.boxes = new Map([...a.boxes, ...b.boxes]);
     for (const n of k.sent) k.ids.delete(n);
     for (const n of [...k.many.keys(), ...k.boxes.keys()]) { k.ids.delete(n); k.negs.delete(n); }
-    for (const [n, f] of [...a.from, ...b.from]) k.from.set(n, a.from.get(n) === b.from.get(n) ? f : DIFFERS);
+    for (const [n, f] of [...a.from, ...b.from]) { const x = a.from.get(n), y = b.from.get(n); k.from.set(n, x === y ? f : (DIFFERS + [x, y].filter((z) => z !== undefined).map((z) => z!.replace(DIFFERS, "")).join("\n")).slice(0, 2_000)); }
     k.put = [...new Set([...a.put, ...b.put])];
     k.there = a.there && b.there; k.named = a.named && b.named;
     return k;

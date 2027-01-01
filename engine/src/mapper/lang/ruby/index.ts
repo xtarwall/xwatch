@@ -362,7 +362,7 @@ function emit(ctx: Ctx, at: { file: string; line: number }, method: Method, segs
 
 const DEF_KIND = new WeakMap<Def, Map<string, GuardKind>>();
 const DEF_ASKS = new WeakMap<Def, string[]>();
-const ASKS = /^[ \t]*([a-z_]\w{0,60}[?!]?)(?=[ \t]*(?:$|\())/gm;
+const ASKS = /^[ \t]*(?:return[ \t]+unless[ \t]+)?([a-z_]\w{0,60}[?!]?)(?=[ \t]*(?:$|\())/gm;
 /** what a filter / helper def amounts to, worked out once per def. */
 function defKind(d: Def, find?: Find): GuardKind {
   // the filters this one asks can be written again in another controller: the answer belongs to what the names mean HERE
@@ -392,6 +392,9 @@ function bodyKind(t: { code: string; masked: string }, named: GuardKind | null, 
   // `redirect_to "/login"`: the address is a string, so it is read in the text that keeps strings
   const refuses = REFUSE.test(t.masked) || /(?<![\w.])redirect_to\s*\(?\s*["']\/?(?:[\w-]+\/){0,3}(?:log_?in|sign_?in|session\/new|sessions\/new)["']/.test(t.code);
   if (named && ((refuses && held) || /(?<![\w.:@$])super(?![\w:?!])/.test(t.masked))) return named;
+  // `return unless require_login`, then `unless User.current.admin? ... render_403`: the filter it asks has been read and
+  // turns strangers away; "admin" only when it asks for that as well and has an answer for everybody else
+  if (named && held && enforce.size) return named === "admin" && /\badmin\?/.test(t.masked) && /\brender_40[13]\b|\bdeny_\w+|\baccess_denied\b/.test(t.masked) ? "admin" : "session";
   if (body === "maybe" || refuses || named) return "maybe";
   return "clear";
 }
