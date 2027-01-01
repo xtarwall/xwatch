@@ -9,6 +9,7 @@
 const KEY = "(?:user_id|owner_id|userId|ownerId|createdBy|createdById|created_by|authorId|author_id|accountId|account_id|tenantId|tenant_id|orgId|org_id|workspaceId|workspace_id)";
 const OWNER = new RegExp(`\\b${KEY}\\b`);
 const DB = /\.(?:find\w*|get|delete\w*|update\w*|destroy|upsert|remove|query|execute|select|first|count|aggregate)\s*\(|\.from\s*\(|\bsql\s*`/;
+const CHANGES = /\.(?:delete\w*|update\w*|destroy|upsert|remove|insert\w*|create\w*|findOneAnd\w+|findByIdAnd\w+|save)\s*\(|\b(?:delete\s+from|update\s+\S+\s+set|insert\s+into)\b/i;
 /** the signed-in person, as the usual frameworks hand him over. */
 const PERSON = "(?:(?:req|request|ctx|context|c|event|res)\\??\\.(?:state\\??\\.|locals\\??\\.)?(?:user|auth|session)|(?:c|ctx|context)\\.(?:get|var)\\s*[(.]\\s*[\"'`]?(?:user|session|auth|userId)[\"'`]?\\)?)(?:\\??\\.\\w+)*";
 const WHO_CALL = /\b(?:auth|getAuth|getUser|getSession|getServerSession|currentUser|getCurrentUser|getIronSession|validateRequest|verifyToken|requireUser|requireAuth|requireSession|jwt\.verify|jwtVerify)\s*(?:<[^<>()]{0,80}>)?\s*\(/;
@@ -75,10 +76,15 @@ export function provesOwner(code: string, masked: string): boolean {
     return out;
   };
   const madeBy = new Map<string, { in: Set<string>; at: number }>();
-  const ok = new Set<string>(), work: { in: Set<string>; at: number; own: boolean }[] = [];
+  // the first statement after which the owner of what this key names is known: a delete or an update before it is too late
+  const since = new Map<string, number>();
+  const ok = { add(x: string) { if (!since.has(x)) since.set(x, now); }, has: (x: string) => since.has(x) };
+  let now = 0;
+  const work: { in: Set<string>; at: number; own: boolean; writes: boolean }[] = [];
   const pending = new Map<string, Set<string>>(); // a record looked up by its owner as well: it counts once somebody looks whether it was found
   let asked = false;
   for (const [n, s] of st.entries()) {
+    now = n;
     const c = code.slice(s.start, s.end), m = masked.slice(s.start, s.end), ME = isMe();
     const a = /^\s*(?:const|let|var)\s+(\{[^=]*\}|[A-Za-z_$][\w$]*)\s*(?::[^=]{1,120})?=(?!=)\s*([\s\S]*)$/.exec(m), rhs = a ? c.slice(c.length - a[2]!.length) : "";
     const db = DB.test(m), mine = inputs(a ? rhs : c, a ? a[2]! : m);
@@ -91,7 +97,7 @@ export function provesOwner(code: string, masked: string): boolean {
       asked = true;
       if (a && /^[A-Za-z_$]/.test(a[1]!) && !/OrThrow\s*\(/.test(m)) pending.set(a[1]!, mine); else if (!a || /OrThrow\s*\(/.test(m)) for (const x of mine) if (/OrThrow\s*\(/.test(m)) ok.add(x);
     }
-    if (db && mine.size) work.push({ in: mine, at: n, own: scoped });
+    if (db && mine.size) work.push({ in: mine, at: n, own: scoped, writes: CHANGES.test(c) });
     // whether the record was found at all
     for (const [x, i] of pending) if (new RegExp(`^\\s*if\\s*\\(\\s*(?:!\\s*${x.replace(/\$/g, "\\$")}\\b\\s*\\)|${x.replace(/\$/g, "\\$")}\\s*={2,3}\\s*(?:null|undefined)\\s*\\))`).test(m) && LEAVES.test(code.slice(s.start + m.indexOf(")", m.indexOf("if")), s.end + 200))) { for (const k of i) ok.add(k); pending.delete(x); }
     // `if (note.userId !== session.user.id) return 403`: the record compared, the person, and everybody else leaves
@@ -113,5 +119,5 @@ export function provesOwner(code: string, masked: string): boolean {
     }
   }
   if (!asked) return false;
-  return work.every((w) => w.own || [...w.in].every((x) => ok.has(x)) || [...madeBy.values()].some((r) => r.at === w.at && [...r.in].every((x) => ok.has(x))));
+  return work.every((w) => w.own || w.writes && [...w.in].every((x) => (since.get(x) ?? Infinity) < w.at) || !w.writes && [...w.in].every((x) => ok.has(x)) || [...madeBy.values()].some((r) => r.at === w.at && [...r.in].every((x) => ok.has(x))));
 }

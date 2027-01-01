@@ -63,7 +63,7 @@ const WORDS: Record<Exclude<FlowLang, "kotlin">, Words> = {
   go: {
     enforce: NEVER,
     read: /(?:\b[\w]+\.)*\b(?:[rR]equire(?:Auth|User|Login|Session|APIKey|ApiKey|Admin|Role)\w*|[eE]nsureAuth\w*|[mM]ustAuth\w*|[iI]s(?:Authenticated|Admin|LoggedIn|SignedIn)|[vV]erify(?:Token|JWT|APIKey|Signature|Webhook\w*)|[cC]heck(?:APIKey|Auth|Session|Token)\w*|[vV]alidate(?:APIKey|Token|Session)\w*|[hH]asRole|[rR]equireAnyRole|[aA]uthenticate\w*|\w*(?:UserFrom|userFrom|CurrentUser|currentUser|ClaimsFrom|claimsFrom|IdentityFrom|PrincipalFrom)\w*|\w*(?:[vV]erify|[vV]alidate|[pP]arse|[cC]heck)\w*(?:Session|Claims|Token|Auth|JWT|Credential)\w*|\w*(?:[gG]et|[fF]ind|[lL]ookup|[lL]oad|[rR]ead|[pP]arse|[cC]heck)\w*(?:User|Session|Claims|Token|Auth|Identity|Principal|Credential)\w*(?=\s*\(\s*(?:w\s*,\s*)?(?:r|req|request|c|ctx)(?:\.Request)?(?:\.Context\(\))?\s*\))|jwt\.Parse\w*|jwtauth\.FromContext|ConstructEvent\w*|ConstantTimeCompare|hmac\.Equal|BasicAuth)\s*\(|\.Context\(\)\.Value\s*\(|\b(?:c|ctx)\.(?:Get|MustGet|Locals|Value|GetString|GetInt\w*|GetUint\w*)\s*\(/,
-    self: /^(?:[\w.]*\.(?:Role|IsAdmin)\b)/,
+    self: /^(?:[\w.]*\.(?:Role|IsAdmin)\b|(?:sessions\.Default\(\s*\w+\s*\)|\w*[sS]ess(?:ion)?\w*)\.(?:Get\s*\(|Values\s*\[)\s*"\w*(?:[uU]ser|[aA]ccount|[mM]ember|[aA]uth|[lL]og(?:in|ged)|[uU]id|[iI]dentity|[pP]rincipal)\w*")/,
     guest: null,
     raw: /\bHeader\b|\bGetHeader\s*\(|\bCookies?\s*\(|\bBearer|\bAuthorization\b/,
     exit: /^(?:panic|log\.Fatal\w*|os\.Exit)\s*\(/,
@@ -99,7 +99,7 @@ const WORDS: Record<Exclude<FlowLang, "kotlin">, Words> = {
   python: {
     enforce: /\b(?:jwt\.decode|verify_jwt_in_request|require_user|require_login|requires_auth|require_admin|requires_admin|require_api_key|verify_api_key|\w*Webhook\.construct_event|stripe\.\w*construct_event|construct_event)\s*\(/,
     read: /\b(?:get_current_user|get_current_active_user|current_active_user|get_user(?=\s*\(\s*request\s*[,)])|authenticate|get_jwt_identity|get_jwt|decode_\w*(?:token|jwt|session)\w*|jwt\.decode|compare_digest|(?:verify|validate|check)_\w*(?:auth|key|token|session|signature|webhook|jwt|credential|header)\w*|has_role|has_perm\w*|has_permission\w*|\w*(?:current_user|user_from|session_user|load_session)\w*)\s*\(/,
-    self: /^(?:[\w.]*(?:request\.user|current_user|g\.user|user)\.(?:is_authenticated|is_staff|is_superuser|is_admin|is_active|role\b|has_\w+)|g\.user\b|session\s*(?:\[|\.get\s*\()|[\w.]*\brole\b|[\w.]*\bis_admin\b|request\.auth\b)/,
+    self: /^(?:(?:self\.)?request\.session\s*(?:\[|\.get\s*\()\s*["']\w*(?:user|account|member|auth|admin|login|logged|uid|identity|principal)\w*["']|[\w.]*(?:request\.user|current_user|g\.user|user)\.(?:is_authenticated|is_staff|is_superuser|is_admin|is_active|role\b|has_\w+)|g\.user\b|session\s*(?:\[|\.get\s*\()|[\w.]*\brole\b|[\w.]*\bis_admin\b|request\.auth\b)/,
     guest: /\bis_anonymous\b/,
     raw: /\brequest\.(?:headers|cookies|META)\b|\b(?:token|credentials?|authorization|api_?key|x_api_key|bearer|jwt|sid|session_id|cookie)\b/i,
     exit: /^(?:abort|flask\.abort|sys\.exit)\s*\(/,
@@ -141,6 +141,13 @@ const WHO_NAME = /user|auth|session|claims|token|member|account|principal|identi
 /** names a helper of the repo or a library gives the refusal it hands back. */
 const REFUSAL_PART = /\.(?:response|error|err|denied|failure|redirect)$/;
 const NULLISH = /^(?:null|undefined|nil|None|false|False|0|""|''|``|DBNull\.Value|void 0)$/;
+/** JavaScript: answers that are `null` when nobody is there, and places that are `undefined` then. `=== null` proves
+ *  something only for the first, `=== undefined` only for the second; `== null` is right for both. */
+const GIVES_NULL = /(?<![\w$])(?:getServerSession|currentUser|auth\.api\.getSession|getToken)\s*\(|\.(?:findUnique|findFirst|findOne|findById|maybeSingle)\s*\(|\bheaders\(?\)?\.get\s*\(|\b(?:cookieStore|searchParams)\.get\s*\(/, GIVES_UNDEFINED = /^(?:req|request)\??\.(?:user\b|auth\b|session\??\.\w|headers\s*[.[]|cookies\s*[.[])|\bres\.locals\??\.\w|\.rows\s*\[\s*0\s*\]|\brows\s*\[\s*0\s*\]|\.find\s*\(\s*\(?\w+\)?\s*=>/;
+/** an answer that is true or false and nothing else. */
+const YES_OR_NO = /(?:^|[.>:?])\s*(?:is|has|can|check|verif|valid|allow|contains|exists|includes|equals|compare|safeEqual|timingSafeEqual|hash_equals|hmac\.Equal|tokenCan)\w*[?!]?\s*(?:\([\s\S]*\))?\s*$|\bis_(?:authenticated|anonymous|staff|superuser|active)\s*$|\b\w+_(?:signed|logged)_in\?\s*$|\b(?:signed|logged)_in\?\s*$/i;
+/** a number that counts something: 0 when nothing was found. */
+const COUNTED = /(?:\.|->|&\.)\s*(?:length|size|count|rowCount|Count|RowsAffected|num_rows)\s*(?:\(\s*\))?\s*$|^\s*(?:len|count|sizeof)\s*\(/;
 /** what the caller sent, next to a credential the caller sent: equal means nothing. */
 const SENT = /\b(?:req|request|ctx|c|context)\b[\w.?>()-]{0,200}\b(?:body|query|params?|form|args|values|json|input|post|get|nexturl|url|data|files|getparameter|postform|formvalue|querystring|routevalues)\b|\$_(?:GET|POST|REQUEST)\b|->(?:input|query|post|json|all)\s*\(|\bparams\s*\[|\bsearchParams\b|\.(?:FormValue|PostFormValue|PathValue)\s*\(|\.URL\.Query\s*\(|\bgetParameter\s*\(/i;
 /** a value that stands in the code: a text, a number, a constant, a name of a list (`Role.ADMIN`, `RoleAdmin`, `:admin`). */
@@ -183,6 +190,23 @@ export function sentName(c: string): "secret" | "person" | "other" | null {
 
 /* ------------------------------------------------ reading the text into statements ------------------------------------------------ */
 
+const LISTS = /\.(?:Query|QueryContext|Queryx|QueryxContext|NamedQuery|Exec|ExecContext|Raw)\s*\(|\.(?:Select|SelectContext|Find|Scan|Pluck|Count)\s*\(/, ONE_ROW = /\.(?:First|Take|Last|FirstOrFail|QueryRow\w*|Get|GetContext|One|Only)\s*\(/;
+/** a lookup whose answer is there even when nothing was found: a list, a result object, a query that has not run, an
+ *  Optional. That it is there says nothing; how many it holds, or its first one, does. */
+const MANY: Partial<Record<FlowLang, RegExp>> = {
+  js: /\.(?:query|execute|findMany|\$?queryRaw\w*|raw|all|select|toArray|aggregate|findAll|scan|list)\s*\([^()]*\)\s*(?:\.\s*(?:from|where|limit|exec|lean|orderBy|innerJoin|leftJoin|toArray)\s*\([^()]*\)\s*)*$|\.find\s*\(\s*\{[^()]*\)\s*(?:\.\w+\s*\([^()]*\)\s*)*$/,
+  python: /\.(?:filter|filter_by|where|query|scalars|execute|select|all)\s*\([^()]*\)\s*$/,
+  php: /(?:->|::)(?:where\w*|get|all|query|prepare|select|newQuery|execute)\s*\([^()]*\)\s*$/,
+  ruby: /\.(?:where|all|limit|order|joins|includes|select)\b\s*(?:\([^()]*\))?\s*$/,
+  jvm: /\.(?:find\w*|query\w*|getResultList|lookup\w*|list\w*)\s*\([^()]*\)\s*$/,
+  csharp: /\.(?:Where|ToList|ToListAsync|ToArray|ToArrayAsync|AsQueryable|Select)\s*\([^()]*\)\s*$/,
+};
+/** the first one of a list, or the question whether it holds any. */
+const FROM_MANY = /(?:\[\s*0\s*\]|\.at\(\s*0\s*\)|(?:\.|->)(?:first|First\w*|exists|isNotEmpty|isPresent|any\?|present\?|Any\w*|scalar\w*|one_or_none|fetch\w*|orElse\w*)\s*(?:\([^()]*\))?)(?:\??\.\w+)*\s*$/, NONE_OF_MANY = /(?:\.|->)(?:isEmpty|empty\?|blank\?|none\?)\s*(?:\(\s*\))?\s*$/;
+/** a chain of calls without what stands in their brackets: `db.Where().Find().Error`. */
+function chain(t: string): string { let out = "", d = 0; for (let i = 0; i < t.length && i < 4_000; i++) { const c = t[i]!; if (c === ")" || c === "]" || c === "}") d--; if (d <= 0) out += c; if (c === "(" || c === "[" || c === "{") d++; } return out; }
+/** the same text with everything inside the brackets of its calls blanked, but the first character. */
+function flat(t: string): string { const x = t.trim().replace(/^\(?\s*await\s+/, "").replace(/;$/, ""); let out = "", d = 0; for (let i = 0; i < x.length && i < 4_000; i++) { const c = x[i]!; if (c === ")" || c === "]" || c === "}") d--; if (d <= 0) out += c; else if (d === 1 && c === "{") out += "{"; if (c === "(" || c === "[" || c === "{") d++; } return out.trim(); }
 class Bail extends Error {}
 
 /** close of every bracket, and an open bracket for every close; null when they do not match. */
@@ -527,6 +551,8 @@ class Walk {
   private boxes = new Map<string, string>();
   /** what was put into the places of the request that say who is calling, and whether somebody had been recognised. */
   readonly filled: { name: string; good: boolean }[] = [];
+  /** names that hold what MANY describes. */
+  private many = new Set<string>();
   private ids = new Set<string>(); private negs = new Set<string>(); private raws = new Set<string>();
   readonly m: string; readonly c: string; readonly lang: FlowLang; readonly mode: FlowMode; readonly o: FlowOptions; readonly w: Words; readonly pass: RegExp;
   constructor(m: string, c: string, lang: FlowLang, mode: FlowMode, o: FlowOptions) {
@@ -549,6 +575,7 @@ class Walk {
     if (this.w.guest?.test(t)) return "neg";
     const box = this.lang === "js" ? this.box(t) : null;
     if (box) return box.part === null ? null : PERSON.test(box.part) ? "id" : box.part === "error" && /getUser/.test(box.from) ? "neg" : null;
+    if (this.many.has(root)) return COUNTED.test(t) || FROM_MANY.test(t) ? "id" : NONE_OF_MANY.test(t) ? "neg" : null;
     if (this.negs.has(root) && /^[$@]?[\w$]+(?:\??\.\w+)*$/.test(t)) return "neg";
     // `access.response`: the refusal a helper made; `session.error` says nothing about a session that is missing
     if (this.ids.has(root)) return !REFUSAL_PART.test(t) ? "id" : this.helped.has(root) && !/\?\./.test(t) ? "neg" : null;
@@ -556,7 +583,8 @@ class Walk {
     if (this.dbSession && root === "session") return null;
     // a name of this function says who it is by what was put into it, not by being called `user`
     if (this.w.self.test(c) && !this.from.has(root) && !this.put.some((x) => c.startsWith(x))) return this.claimed(t, c) ? null : "id";
-    if (this.named(t, c, /\bawait\b/.test(this.m.slice(at.start, s)))) return this.lang === "jvm" && /SecurityContextHolder/.test(t) && /isAuthenticated/.test(t) ? null : "id";
+    if (this.lang === "jvm" && this.anonymous(t, root)) return null;
+    if (this.named(t, c, /\bawait\b/.test(this.m.slice(at.start, s)))) return "id";
     if (!this.raws.has(root) && this.plain(t, c)) return null; // `users.find(req.headers["x-user-id"])`: whoever he says he is
     if (this.raws.has(root) || (this.w.raw.test(c) && !/[=<>]/.test(t.replace(/->|=>/g, "")))) {
       // a yes / no question asked about the credential: `known(token)`, `tokens.has(t)`
@@ -578,6 +606,12 @@ class Walk {
       if (/^(?:isset|empty)$/.test(f[1]!) && this.w.self.test(this.c.slice(this.c.indexOf("(", s) + 1, e))) return f[1] === "empty" ? "neg" : "id";
     }
     return null;
+  }
+  /** Spring puts an anonymous person there for everybody: he is not null and isAuthenticated() says true. It counts only in a
+   *  method that also asks for AnonymousAuthenticationToken (or for the name "anonymousUser"). */
+  private anonymous(t: string, root: string): boolean {
+    const src = `${t}\n${this.from.get(root) ?? ""}`;
+    return /SecurityContextHolder|\bgetContext\s*\(\s*\)\s*\.\s*(?:getA|a)uthentication|\bcontext\.authentication\b/.test(src) && !/\bhas(?:Role|Authority)\b/.test(t) && !(/\bAnonymousAuthenticationToken\b/.test(this.m) || /["']anonymousUser["']/.test(this.c));
   }
   /** the caller says so himself (`req.body.role`), a role that hangs on nobody, or a place this repo fills with a guess. */
   private claimed(t: string, c: string): boolean {
@@ -692,7 +726,7 @@ class Walk {
     const c = this.c.slice(s.start, Math.min(s.end, s.start + 2_000)).trim();
     return [c, ...[...this.m.slice(s.start, Math.min(s.end, s.start + 2_000)).matchAll(/(?<![.\w$])[$@]?[A-Za-z_$][\w$]*/g)].slice(0, 20).map((x) => this.from.get(x[0]) ?? "")].filter(Boolean).join("\n");
   }
-  private awaited = true;
+  private awaited = true; private keyOfCaller = false;
 
   /** the parts of an expression around a top-level operator. */
   private split(s: Span, or: boolean): Span[] {
@@ -744,21 +778,35 @@ class Walk {
       if (c === ")" || c === "]" || c === "}") { d--; continue; }
       if (d !== 0) continue;
       const op = /^(?:===|!==|==|!=|<=|>=|is\s+not\b|is\b(?!\w)|instanceof\b|<(?![\w<])|>(?![\w>=]))/.exec(this.m.slice(k, k + 12))?.[0];
+      if (this.lang === "python" && /^(?:not\s+in|in)\s/.test(this.m.slice(k, k + 10)) && /\s/.test(this.m[k - 1] ?? "")) { // `"user_id" not in session`
+        const where = this.text({ start: k + /^(?:not\s+in|in)/.exec(this.m.slice(k, k + 10))![0].length, end }).trim(), what = this.c.slice(start, k).trim();
+        if (!/^(?:self\.)?(?:request\.)?session$/.test(where) || (where === "session" && this.dbSession) || !/^["']\w*(?:user|account|member|auth|admin|login|logged|uid|identity|principal)\w*["']$/.test(what) || this.put.length || this.o.doubt?.has(EVERYBODY) || this.o.doubt?.has("session")) return NOTHING;
+        return this.m[k] === "n" ? [false, true] : [true, false];
+      }
       if (!op || (/^i/.test(op) && /[\w$]/.test(this.m[k - 1] ?? " ")) || (/^[<>]$/.test(op) && !/\s/.test(this.m[k - 1] ?? "")) || (op === "is" && this.lang !== "python" && this.lang !== "csharp" && this.lang !== "jvm")) continue;
       const l = { start, end: k }, r = { start: k + op.length, end };
       const lt = this.text(l).trim().replace(/^typeof\s+/, ""), rt = this.text(r).trim();
       const typeofL = /^typeof\b/.test(this.text(l).trim());
       if (op === "instanceof") { const v = this.kind(l) === "neg" || (this.kind(l) === "id" && /Response$/.test(rt)); return v ? [false, true] : NOTHING; }
+      const typeofAny = typeofL || /^typeof\b/.test(rt);
       const eq = op === "===" || op === "==" || /^is(?!\s+not)/.test(op), ne = op === "!==" || op === "!=" || /^is\s+not/.test(op);
       if (!eq && !ne) { if (/^[<>]$/.test(op) && rt === "0" && this.kind(l) === "id") return op === ">" ? [true, false] : [false, true]; return NOTHING; }
-      const nullR = NULLISH.test(this.c.slice(r.start, r.end).trim()) || (typeofL && /undefined/.test(this.c.slice(r.start, r.end))), nullL = NULLISH.test(this.c.slice(l.start, l.end).trim());
-      if (/^(?:true|True)$/.test(rt)) { const v = this.says(l, depth + 1); return eq ? v : [v[1], v[0]]; }
-      if (rt === "false" || rt === "False") { const v = this.says(l, depth + 1); return eq ? [v[1], v[0]] : v; }
-      const other = nullR ? { start: typeofL ? l.start + this.text(l).indexOf(lt) : l.start, end: l.end } : nullL ? r : null;
+      const cl = this.c.slice(l.start, l.end).trim(), cr = this.c.slice(r.start, r.end).trim();
+      if (typeofAny) { // `typeof x === "undefined"`; the bare word undefined is no answer of typeof, and null is an "object"
+        const word = /^["'](\w+)["']$/.exec(cr)?.[1], x = { start: l.start + this.text(l).indexOf(lt), end: l.end };
+        if (!typeofL || !word || !/^(?:undefined|string|number|bigint)$/.test(word) || this.kind(x) !== "id" || (word === "undefined" && !this.emptyIs(x, "undefined", true))) return NOTHING;
+        return (word === "undefined") === eq ? [false, true] : [true, false];
+      }
+      if (/^(?:true|True|TRUE)$/.test(rt)) { const v = this.says(l, depth + 1), b = YES_OR_NO.test(lt); return eq ? [v[0], b && v[1]] : [b && v[1], v[0]]; }
+      const nullR = NULLISH.test(cr), nullL = !nullR && NULLISH.test(cl);
+      const other = nullR ? l : nullL ? r : null;
       if (other) {
+        const val = nullR ? cr : cl, strict = op.length === 3 || /^is/.test(op);
+        if (/^(?:false|False)$/.test(val) && YES_OR_NO.test(this.text(other).trim()) && !/\?\.|&\.|\?->/.test(this.text(other))) { const v = this.says(other, depth + 1); return eq ? [v[1], v[0]] : v; }
         const kd = this.kind(other);
-        const there = kd === "id";
-        const v: Says = there ? [false, true] : kd === "neg" ? [true, false] : NOTHING; // `== null`
+        if (kd === "neg" && !/^(?:null|undefined|nil|None|void 0)$/.test(val)) return NOTHING;
+        if (kd === "id" && !this.emptyIs(other, val, strict)) return NOTHING; // the stranger's empty place is not equal to it
+        const v: Says = kd === "id" ? [false, true] : kd === "neg" ? [true, false] : NOTHING; // `== null`
         return eq ? v : [v[1], v[0]];
       }
       const key = (s: Span) => this.kind(s) ?? (this.w.raw.test(this.c.slice(s.start, s.end)) && sentName(this.c.slice(s.start, s.end)) === "other" ? "raw" as const : null); // any header may carry a shared secret
@@ -776,12 +824,40 @@ class Walk {
     return kd === "id" ? [true, false] : kd === "neg" ? [false, true] : NOTHING;
   }
 
+  /** is this what really stands there when nobody is signed in? A missing user is not equal to "" or false in most languages:
+   *  `session["user"] == ""` turns nobody away. Only the value the place holds then counts; anything else is not known. */
+  private emptyIs(s: Span, val: string, strict: boolean): boolean {
+    const t = this.text(s).trim(), c = this.c.slice(s.start, s.end).trim(), root = /^[$@]?[A-Za-z_$][\w$]*/.exec(t)?.[0] ?? "";
+    const from = this.from.get(root), whole = t === root, src = whole && from ? from : c; // where the value comes from
+    const text = /^(?:""|''|``)$/.test(val), no = /^(?:false|False)$/.test(val), none = !text && !no && val !== "0";
+    if (val === "0" && COUNTED.test(t)) return !/\?\.|&\.|\?->/.test(t);
+    switch (this.lang) {
+      case "js": {
+        if (!none) return false;
+        if (!strict) return true; // `== null`, `== undefined`: both of them
+        const optional = /\?\./.test(t), src1 = src.replace(/^\s*\(?\s*(?:await\s+)?/, "");
+        if (val === "null") return !optional && (whole || !from) && GIVES_NULL.test(src1) && !/\?\.\w+\s*$/.test(src1) && !/(?:\)|\])\s*\)?\s*\??\.\w+\s*$/.test(src1);
+        // undefined: a place of the request that nobody filled; `?.` over a user who is null gives undefined as well
+        return GIVES_UNDEFINED.test(src1) || (optional && /\?\.[\w$]+\s*$/.test(t) && !/\?\.(?:user|data|session)\s*$/.test(t));
+      }
+      case "go": { // typed: only a value of type `any` (a context value, a session value) is nil and never "" or 0
+        const any = /\.Value\s*\(|\.(?:Get|MustGet|Locals)\s*\(|\.Values\s*\[/.test(src) && !/\)\s*\.\s*\(\s*\*?[\w.]+\s*\)|\b(?:GetHeader|Header)\b|\.Header\.Get\s*\(|\bClaims\b/.test(src);
+        return none ? true : !any;
+      }
+      case "php": return !strict || (none && !/(?:\?\?|\?:)\s*\S/.test(src.replace(/\?\?\s*null\b/, ""))) || (text && /\?\?\s*(?:''|"")/.test(src));
+      case "python": return none || (text && /\.get\s*\([^()]*,\s*(?:""|'')\s*\)/.test(src));
+      case "ruby": return none || (text && /\.to_s\s*$/.test(t));
+      default: return none; // Java, Kotlin, C#
+    }
+  }
   /** `user.id`, `session.user.id`: reading it stops with an error when there is no user. */
   private failsAlone(s: Span): boolean {
     const t = this.text(s), m = /^(\s*[\s\S]*[\w)\]])(?:\.|->)\w+(?:\(\s*\))?\s*$/.exec(t);
     return !!m && !/\?\.|&\.|\?->|\?\?|\|\|/.test(t) && this.kind({ start: s.start, end: s.start + m[1]!.length }) === "id";
   }
   private learn(lhs: string, rhs: Span): void {
+    // Go: a query for a list, and gorm's Find, find nothing without an error. The rows say something, the error does not
+    if (this.lang === "go" && LISTS.test(chain(this.text(rhs))) && !ONE_ROW.test(chain(this.text(rhs))) && (!/\.(?:Select|SelectContext|Find|Scan|Pluck|Count)\s*\(/.test(chain(this.text(rhs))) || /\.(?:Select|SelectContext|Find|Scan|Pluck|Count)\s*\([^()]*&/.test(this.text(rhs)))) { for (const x of lhs.matchAll(/[A-Za-z_]\w*/g)) { this.ids.delete(x[0]); this.raws.delete(x[0]); this.negs.delete(x[0]); this.from.set(x[0], ""); } return; }
     const place = /(?:^|\()\s*(?:req|request|ctx|context|c|event|res|r|rq|_req|g|self)\b(?:\s+as\s[^()]{1,80}\))?[\w.?]*\.(\w+)\s*(\|\||\?\?|&&|or)?\s*$/.exec(lhs);
     if (place && PERSON_PLACE.test(place[1]!)) this.fill(place[1]!, lhs, rhs, !!place[2]);
     else if (/^\s*(?:req|request)\s*\[/.test(lhs)) this.filled.push({ name: "user", good: false });
@@ -793,7 +869,7 @@ class Walk {
     if (!pattern && !/,/.test(lhs)) list = this.lang === "python" || (this.lang === "js") || (this.lang === "jvm" && /:/.test(lhs)) ? list.slice(0, 1) : this.lang === "go" ? list.slice(0, 1) : list.slice(-1);
     if (/^\s*[\w$@]+(?:\.|->)/.test(lhs)) { const p = lhs.trim(); if (/^@/.test(p) || /user|session|auth/i.test(p)) list = [p.split(/\.|->/)[0]!]; else return; if (!/^@/.test(p)) return; }
     const t = this.text(rhs), c = this.c.slice(rhs.start, rhs.end);
-    for (const n of list) { this.boxes.delete(n); this.ids.delete(n); this.negs.delete(n); this.raws.delete(n); this.sent.delete(n); this.helped.delete(n); this.from.set(n, c.slice(0, 1_000)); }
+    for (const n of list) { this.boxes.delete(n); this.ids.delete(n); this.negs.delete(n); this.raws.delete(n); this.sent.delete(n); this.helped.delete(n); this.many.delete(n); this.from.set(n, c.slice(0, 1_000)); }
     if (!DIGEST.test(t) && (SENT.test(c) || [...t.matchAll(/(?<![.\w$>])[$@]?[A-Za-z_$][\w$]*/g)].some((x) => this.sent.has(x[0]) && !list.includes(x[0])))) for (const n of list) this.sent.add(n);
     if (this.lang === "js" && /^(?!.*(?:\|\||\?\?))/s.test(t)) {
       const b = this.box(t.trim().replace(/^await\s+/, ""));
@@ -808,7 +884,7 @@ class Walk {
     }
     const by = CALLEE.exec(t.slice(0, 600));
     if (by && (this.o.read?.has(by[2]!) || /\bauth\.$/.test(by[1]!))) for (const n of list) this.helped.add(n);
-    if (/\.catch\s*\(|(?:\|\||\?\?)\s*(?!\s*(?:null|undefined|false|throw)\b)/.test(t) && this.lang === "js") return;
+    if (/\.catch\s*\(|(?:\|\||\?\?)\s*(?!\s*(?:null|undefined|false|throw)\b|(?:""|''|``)\s*;?\s*$)/.test(c) && this.lang === "js") { if (this.isSent(t, c)) for (const n of list) this.sent.add(n); return; } // `sent || KEY` may be what was sent
     const v = this.says(rhs);
     const root = this.kind(rhs);
     let kind: "id" | "raw" | null = root === "id" || root === "raw" ? root : null;
@@ -825,6 +901,7 @@ class Walk {
       if (uses) kind = looked ? "id" : "raw";
     }
     if (!kind) return;
+    if (kind === "id" && !(this.lang === "js" && /^\s*(?:const|let|var)?\s*(?:\[|\{\s*rows\s*:\s*\[)/.test(lhs)) && !(this.lang === "jvm" && !/\b(?:Optional|List|Collection|Set|Stream|var)\b/.test(lhs)) && MANY[this.lang]?.test(flat(t))) { for (const n of list) if (n !== "rowCount" && n !== "count") this.many.add(n); else this.ids.add(n); return; }
     for (const n of list) {
       if (n === "_" || n === "nil") continue;
       if (ERR_NAME.test(n) && (list.length > 1 || pattern || /^(?:err|error|\w+(?:Err|Error|_err|_error))$/.test(n))) { if (kind === "id" && /\(/.test(t) && !/\bgetSession\s*\(/.test(t)) this.negs.add(n); } // no session is no error there
@@ -944,6 +1021,12 @@ class Walk {
     this.awaited = /\bawait\b/.test(t) || !!ret;
     const inner = (known: boolean) => {
       for (const f of n.fns) {
+        // Go: the function that hands jwt.Parse its key. It has to be a key of our own and must not switch the check off
+        if (this.lang === "go" && /\bfunc\s*\(\s*\w+\s+\*?(?:\w+\.)?Token\s*\)/.test(f.params) && /\.Parse\w*\s*\(/.test(t)) {
+          const sk = n.skip[n.fns.indexOf(f)]!, b = this.text(sk), bc = this.c.slice(sk.start, sk.end);
+          if (!this.pass.test(b) && !this.writes(b, bc) && !/None|Unsafe/.test(b) && !this.isSent(b.replace(/\b(?:t|tok|token)\b/g, ""), bc.replace(/\b(?:t|tok|token)\.Header\b/g, ""))) continue;
+          this.keyOfCaller = true;
+        }
         const save = this.snap();
         const e = /\(?\s*(?:async\s*)?\(?\s*(\w*[eE]rr(?:or)?|e)\s*[,)]/.exec(f.params.slice(-160))?.[1];
         const checked = this.w.read.test(t) || this.w.enforce.test(t);
@@ -1004,6 +1087,7 @@ class Walk {
       if (!ok && (this.writes(rt, this.c.slice(rhs.start, rhs.end)) || kept)) this.bad = true;
       if (dead) { const v = this.says({ start: rhs.start, end: rhs.start + dead.index }); if (v[0]) { ok = true; this.saw = true; this.proof.push(this.sources(rhs)); } }
       if (this.mode === "gate" && this.pass.test(rt)) { this.passed = true; if (!ok) this.bad = true; }
+      if (this.keyOfCaller) { this.keyOfCaller = false; return { ok, out: false }; }
       this.learn(lhs, rhs);
       return { ok, out: false };
     }
