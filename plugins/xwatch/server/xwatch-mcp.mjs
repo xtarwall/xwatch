@@ -4623,9 +4623,9 @@ var require_resolve_block_scalar = __commonJS({
     }
     function splitLines(source) {
       const split = source.split(/\n( *)/);
-      const first = split[0];
-      const m = first.match(/^( *)/);
-      const line0 = m?.[1] ? [m[1], first.slice(m[1].length)] : ["", first];
+      const first2 = split[0];
+      const m = first2.match(/^( *)/);
+      const line0 = m?.[1] ? [m[1], first2.slice(m[1].length)] : ["", first2];
       const lines2 = [line0];
       for (let i = 1; i < split.length; i += 2)
         lines2.push([split[i], split[i + 1]]);
@@ -4712,20 +4712,20 @@ var require_resolve_flow_scalar = __commonJS({
       return foldLines(source.slice(1, -1)).replace(/''/g, "'");
     }
     function foldLines(source) {
-      let first, line;
+      let first2, line;
       try {
-        first = new RegExp("(.*?)(?<![ 	])[ 	]*\r?\n", "sy");
+        first2 = new RegExp("(.*?)(?<![ 	])[ 	]*\r?\n", "sy");
         line = new RegExp("[ 	]*(.*?)(?:(?<![ 	])[ 	]*)?\r?\n", "sy");
       } catch {
-        first = /(.*?)[ \t]*\r?\n/sy;
+        first2 = /(.*?)[ \t]*\r?\n/sy;
         line = /[ \t]*(.*?)[ \t]*\r?\n/sy;
       }
-      let match = first.exec(source);
+      let match = first2.exec(source);
       if (!match)
         return source;
       let res = match[1];
       let sep4 = " ";
-      let pos = first.lastIndex;
+      let pos = first2.lastIndex;
       line.lastIndex = pos;
       while (match = line.exec(source)) {
         if (match[1] === "") {
@@ -8303,9 +8303,9 @@ function routeLabel(route) {
 }
 function firstRequestLine(poc) {
   if (typeof poc !== "string") return null;
-  const first = poc.slice(0, 4096).split(/\r?\n/).find((l) => l.trim() !== "");
-  if (!first) return null;
-  const m = /^\s*(GET|HEAD|POST|PUT|PATCH|DELETE)\s+(\S{1,512})(\s|$)/.exec(first);
+  const first2 = poc.slice(0, 4096).split(/\r?\n/).find((l) => l.trim() !== "");
+  if (!first2) return null;
+  const m = /^\s*(GET|HEAD|POST|PUT|PATCH|DELETE)\s+(\S{1,512})(\s|$)/.exec(first2);
   return m ? `${m[1]} ${m[2]}` : null;
 }
 function familyOf(cls) {
@@ -9399,10 +9399,10 @@ function geminiBody(r, maxOutputTokens) {
 function geminiParse(json) {
   const j = json ?? {};
   const cands = Array.isArray(j.candidates) ? j.candidates : [];
-  const first = cands[0];
-  const parts = Array.isArray(first?.content?.parts) ? first.content.parts : [];
+  const first2 = cands[0];
+  const parts = Array.isArray(first2?.content?.parts) ? first2.content.parts : [];
   const text6 = parts.filter((p) => typeof p?.text === "string" && p.thought !== true).map((p) => p.text).join("");
-  const refused = !!j.promptFeedback?.blockReason || !first || typeof first.finishReason === "string" && BLOCKED.has(first.finishReason);
+  const refused = !!j.promptFeedback?.blockReason || !first2 || typeof first2.finishReason === "string" && BLOCKED.has(first2.finishReason);
   const u = j.usageMetadata ?? {};
   const inp = tokenCount(u.promptTokenCount), cand = tokenCount(u.candidatesTokenCount);
   const out = cand === void 0 ? void 0 : cand + (tokenCount(u.thoughtsTokenCount) ?? 0);
@@ -10006,8 +10006,8 @@ async function openTier(env, seams, readFile2, tier2, vendor, model, priceVar, m
         adapter = new AzureOpenAIAdapter({ ...az, apiKey: env.AZURE_OPENAI_API_KEY.trim() });
         keyFrom = "AZURE_OPENAI_API_KEY";
       } else if (set(env, "AZURE_OPENAI_AD_TOKEN_FILE")) {
-        const first = await secretFile("AZURE_OPENAI_AD_TOKEN_FILE");
-        adapter = new AzureOpenAIAdapter({ ...az, auth: "bearer", apiKey: first, keyProvider: () => secretFile("AZURE_OPENAI_AD_TOKEN_FILE") });
+        const first2 = await secretFile("AZURE_OPENAI_AD_TOKEN_FILE");
+        adapter = new AzureOpenAIAdapter({ ...az, auth: "bearer", apiKey: first2, keyProvider: () => secretFile("AZURE_OPENAI_AD_TOKEN_FILE") });
         keyFrom = "AZURE_OPENAI_AD_TOKEN_FILE";
       } else if (set(env, "AZURE_OPENAI_AD_TOKEN")) {
         adapter = new AzureOpenAIAdapter({ ...az, auth: "bearer", apiKey: env.AZURE_OPENAI_AD_TOKEN.trim() });
@@ -10022,8 +10022,8 @@ async function openTier(env, seams, readFile2, tier2, vendor, model, priceVar, m
       const location = val(env, "XWATCH_VERTEX_LOCATION", "GOOGLE_CLOUD_LOCATION")?.v ?? "global";
       const vx = { ...common, price, project: project.v, location };
       if (set(env, "XWATCH_VERTEX_ACCESS_TOKEN_FILE")) {
-        const first = await secretFile("XWATCH_VERTEX_ACCESS_TOKEN_FILE");
-        adapter = new VertexAdapter({ ...vx, apiKey: first, keyProvider: () => secretFile("XWATCH_VERTEX_ACCESS_TOKEN_FILE") });
+        const first2 = await secretFile("XWATCH_VERTEX_ACCESS_TOKEN_FILE");
+        adapter = new VertexAdapter({ ...vx, apiKey: first2, keyProvider: () => secretFile("XWATCH_VERTEX_ACCESS_TOKEN_FILE") });
         keyFrom = "XWATCH_VERTEX_ACCESS_TOKEN_FILE";
       } else if (set(env, "XWATCH_VERTEX_ACCESS_TOKEN")) {
         adapter = new VertexAdapter({ ...vx, apiKey: env.XWATCH_VERTEX_ACCESS_TOKEN.trim() });
@@ -11000,8 +11000,8 @@ async function git(cwd, args) {
   return new Promise((resolve3, reject) => {
     execFile("git", [...SAFE_GIT, ...trust, "-C", cwd, ...args], { env: gitEnv(), timeout: 15e3, maxBuffer: 8 * 1024 * 1024, encoding: "utf8" }, (err, stdout, stderr) => {
       if (err) {
-        const first = String(stderr || err.message).split("\n")[0].slice(0, 160);
-        reject(new Error(`git ${args[0]} failed: ${first}`));
+        const first2 = String(stderr || err.message).split("\n")[0].slice(0, 160);
+        reject(new Error(`git ${args[0]} failed: ${first2}`));
       } else resolve3(stdout);
     });
   });
@@ -11666,10 +11666,10 @@ function importsOf(src) {
   return out;
 }
 function hasTopDirective(src, directive) {
-  const first = src.literals[0];
-  if (!first) return false;
-  if (src.masked.slice(0, first.start).trim() !== "") return false;
-  return first.value === directive;
+  const first2 = src.literals[0];
+  if (!first2) return false;
+  if (src.masked.slice(0, first2.start).trim() !== "") return false;
+  return first2.value === directive;
 }
 var REGEX_PREV, CLOSE_MIN_LEN, closeTables;
 var init_source = __esm({
@@ -12001,9 +12001,9 @@ var init_answer = __esm({
           if (m[1]) this.t.push({ k: "str", v: m[1], s, e: p });
           else if (m[2]) this.t.push({ k: "num", v: m[2], s, e: p });
           else if (m[3]) {
-            const cut = /[!?]$/.test(m[3]) && lang !== "ruby" ? 1 : 0;
-            p -= cut;
-            this.t.push({ k: "id", v: cut ? m[3].slice(0, -1) : m[3], s, e: p });
+            const cut2 = /[!?]$/.test(m[3]) && lang !== "ruby" ? 1 : 0;
+            p -= cut2;
+            this.t.push({ k: "id", v: cut2 ? m[3].slice(0, -1) : m[3], s, e: p });
           } else if (m[4]) {
             if (/^:[a-z_]/.test(m[4])) {
               if (lang === "ruby") this.t.push({ k: "sym", v: m[4], s, e: p });
@@ -12134,9 +12134,9 @@ var init_answer = __esm({
         this.named(depth, bare, address);
       }
       named(depth, bare, address) {
-        const first = this.t[this.i++];
-        if (first.k !== "id") throw new Left();
-        const path = [first.v];
+        const first2 = this.t[this.i++];
+        if (first2.k !== "id") throw new Left();
+        const path = [first2.v];
         while (this.t[this.i + 1]?.k === "id" && this.dot()) path.push(this.t[this.i++].v);
         const last = path[path.length - 1], root = path[0], one = path.length === 1;
         if (this.lang === "go" && this.is("{") && /^(?:gin\.H|fiber\.Map|echo\.Map)$/.test(path.join("."))) {
@@ -12230,7 +12230,47 @@ var init_answer = __esm({
   }
 });
 
+// engine/src/mapper/limits.ts
+function reached() {
+  cut = true;
+}
+function first(list2, max) {
+  if (list2.length <= max) return list2;
+  reached();
+  return list2.slice(0, max);
+}
+function watched(read) {
+  const before = cut;
+  cut = false;
+  try {
+    const value = read();
+    return { value, cut };
+  } finally {
+    cut = before;
+  }
+}
+var EVERYBODY, cut, NO_APP_CODE;
+var init_limits = __esm({
+  "engine/src/mapper/limits.ts"() {
+    EVERYBODY = "*";
+    cut = false;
+    NO_APP_CODE = /(?:^|\/)(?:tests?|specs?|__tests__|__mocks__|mocks?|e2e|features|fixtures|testing|testdata|examples?|docs?|vendor|node_modules|dist|build|\.next|public|static|migrations|db\/seeds)\/|(?:^|\/)(?:test_[^/]*|conftest)\.py$|_(?:test|spec)\.(?:py|rb|go)$|Test\.(?:php|java|kt)$|Tests?\.cs$|\.(?:test|spec|d|min)\.[cm]?[jt]sx?$/;
+  }
+});
+
 // engine/src/mapper/flow.ts
+function sentName(c) {
+  let out = null, n = 0;
+  for (const x of c.matchAll(SENT_NAMES)) {
+    if (++n > 20) break;
+    const name = x[1] ?? x[2];
+    if (/signed|encrypted/i.test(x[0].slice(0, x[0].length - name.length))) return "secret";
+    if (PERSON_NAME.test(name)) out = "person";
+    else if (SECRET_NAME2.test(name)) return "secret";
+    else out ??= "other";
+  }
+  return out;
+}
 function brackets(m) {
   const at = new Int32Array(m.length).fill(-1);
   const st = [];
@@ -12573,12 +12613,22 @@ function shortRuns(t, strings) {
   }
   return from ? out + t.slice(from) : t;
 }
+function doubting(names, read) {
+  const before = doubted;
+  doubted = names;
+  try {
+    return read();
+  } finally {
+    doubted = before;
+  }
+}
 function holds(code, masked, lang, mode = "handler", o = {}) {
   return proof(code, masked, lang, mode, o) !== null;
 }
 function proof(code, masked, language, mode = "handler", o = {}) {
   if (masked.length > MAX_TEXT || code.length !== masked.length) return null;
-  const plain2 = !o.enforce?.size && !o.read?.size && !o.distrust?.size && !o.refuses?.size && !o.pass;
+  if (doubted.size && language !== "js") o = { ...o, doubt: doubted };
+  const plain2 = !o.enforce?.size && !o.read?.size && !o.distrust?.size && !o.refuses?.size && !o.pass && !o.doubt?.size && !o.always?.size;
   const key = plain2 ? `${language}${mode}${o.refuse ? 1 : 0}\0${code}` : "";
   if (plain2) {
     const hit = memo.get(key);
@@ -12616,6 +12666,29 @@ function proof(code, masked, language, mode = "handler", o = {}) {
   }
   return res;
 }
+function fills(code, masked, language, o = {}) {
+  if (masked.length > MAX_TEXT || code.length !== masked.length) return null;
+  const short = shortRuns(masked, false), lang = language === "kotlin" ? "jvm" : language;
+  if (short === null) return null;
+  masked = short;
+  code = shortRuns(code, true);
+  try {
+    let nodes;
+    if (lang === "python") nodes = readPython(masked);
+    else if (lang === "ruby") nodes = readRuby(masked);
+    else {
+      const pair2 = brackets(masked);
+      if (!pair2) return null;
+      nodes = entry(masked, new BraceReader(masked, lang, pair2, language === "csharp" || language === "jvm"), lang, pair2);
+    }
+    const w = new Walk(masked, code, lang, "gate", o);
+    w.run(nodes, false);
+    return w.filled;
+  } catch (e) {
+    if (!(e instanceof Bail) && !(e instanceof RangeError)) throw e;
+    return null;
+  }
+}
 function provenKind(p, claimed) {
   if (claimed === "session" || KIND_WORDS.some(([k2, re]) => k2 === claimed && re.test(p))) return claimed;
   return /api[-_]?key/i.test(p) ? "api_key" : "session";
@@ -12628,10 +12701,11 @@ function innermost(nodes, m) {
   }
   return nodes;
 }
-var MAX_TEXT, MAX_DEPTH2, MAX_NODES, NEVER, WORDS, WRITES, NOT_A_WRITE, MAKES, DIGEST, CALLEE, PREPARES, LOOKS, LEADS, TAILS, wordsOf, RAW_SQL, DB_NAME, NOT_DB, SENDS, REDIRECT, ERR_NAME, WHO_NAME, REFUSAL_PART, NULLISH, SENT, EQUAL_FN, UNPACKS, PY_ASYNC, YES_FN, NO_FN, RAW_OP, Bail, BraceReader, NOTHING, Walk, STRONG, ASYNC_READ, SYNC_ENFORCE, MAX_RUN, memo, KIND_WORDS, leavesEarly;
+var MAX_TEXT, MAX_DEPTH2, MAX_NODES, NEVER, WORDS, WRITES, NOT_A_WRITE, MAKES, DIGEST, CALLEE, PREPARES, LOOKS, LEADS, TAILS, wordsOf, RAW_SQL, DB_NAME, NOT_DB, SENDS, REDIRECT, ERR_NAME, WHO_NAME, REFUSAL_PART, NULLISH, SENT, WRITTEN_OUT, EQUAL_FN, UNPACKS, PY_ASYNC, YES_FN, NO_FN, RAW_OP, CALLER_WROTE, ROLE_WORD, HAS_PERSON, PERSON, ALWAYS_THERE, PERSON_PLACE, CHECKS_ITSELF, SENT_NAMES, SECRET_NAME2, PERSON_NAME, Bail, BraceReader, NOTHING, Walk, STRONG, ASYNC_READ, SYNC_ENFORCE, MAX_RUN, memo, doubted, KIND_WORDS, leavesEarly;
 var init_flow = __esm({
   "engine/src/mapper/flow.ts"() {
     init_answer();
+    init_limits();
     MAX_TEXT = 64 * 1024;
     MAX_DEPTH2 = 40;
     MAX_NODES = 4e3;
@@ -12721,12 +12795,23 @@ var init_flow = __esm({
     REFUSAL_PART = /\.(?:response|error|err|denied|failure|redirect)$/;
     NULLISH = /^(?:null|undefined|nil|None|false|False|0|""|''|``|DBNull\.Value|void 0)$/;
     SENT = /\b(?:req|request|ctx|c|context)\b[\w.?>()-]{0,200}\b(?:body|query|params?|form|args|values|json|input|post|get|nexturl|url|data|files|getparameter|postform|formvalue|querystring|routevalues)\b|\$_(?:GET|POST|REQUEST)\b|->(?:input|query|post|json|all)\s*\(|\bparams\s*\[|\bsearchParams\b|\.(?:FormValue|PostFormValue|PathValue)\s*\(|\.URL\.Query\s*\(|\bgetParameter\s*\(/i;
+    WRITTEN_OUT = /^(?:["'`\d:-]|(?:[\w$]+(?:\.|::))*[A-Z][A-Z0-9_]*$|\w*[rR]oles?\w*(?:\.|::)\w+$|(?:\w+\.)?Role[A-Z]\w*$)/;
     EQUAL_FN = /equal|compare|same|match/i;
     UNPACKS = /^\s*(?:await\s+)?(?:[\w$]+(?:\([^()]*\))?\.)*(?:jwt_?decode|decode_?jwt|decode|decodeToken|atob|b64decode|b64_decode|base64\w*|parse_?unverified|get_?unverified\w*|unverified\w*|json_decode|parse|loads)\s*\(/i;
     PY_ASYNC = /^(?:get_current\w*|current_\w+|authenticate\w*|requires?_\w+|verify_(?:api_key|session|token|user)\w*|validate_session\w*|\w*(?:current_user|user_from|session_user|load_session)\w*)$/;
     YES_FN = /^(?!is_?(?:string|array|object|number|function|empty|blank|nil|null|defined|iterable|undefined|instance)\b)(?:is|has|check|verif|valid|known|allow|exist|match|contain|compare|auth|can|lookup|find|equal|ok|good|include|secure)/i;
     NO_FN = /(?:invalid|bad|missing|empty|blank|unknown|denied|IsNullOrEmpty|IsNullOrWhiteSpace|nil|null)/i;
     RAW_OP = /(?:^|\.|->|::)(?:trim\w*|split\w*|replace\w*|substr\w*|slice|fields|to_?string|to_?lower\w*|to_?upper\w*|strip|removeprefix|string|str|get|first|at|partition|parts|bearer\w*|header|headers|cookies?|join|cut|explode|startsWith|hasPrefix)\w*\s*\(?[^()]*\)?/i;
+    CALLER_WROTE = /(?:\b(?:req|request|ctx|c|context|r|Request|event)|\$request)\b(?:\??\.(?:req|request|HttpContext|Request))?\??(?:\.|->)\s*(?:body|query\w*|params?|form|args|values|json|get_json|input|post|data|GET|POST|all|url|nextUrl|URL|FormValue|PostFormValue|PathValue|headers?|Headers?|cookies?|Cookies?|getParameter|getHeader|Query|Form|RouteValues)\b|\bparams\s*[\[.]|\bsearchParams\b|\$_(?:GET|POST|REQUEST|COOKIE)\b|\bcookies\s*\[|\bgetParameter\s*\(|\bheaders\s*\(\s*\)/;
+    ROLE_WORD = /^([\s\S]*?)(?:[gG]etRole|\b(?:role|isAdmin|is_admin|Role|IsAdmin))\b/;
+    HAS_PERSON = /user|auth|session|account|member|principal|profile|claims|token|\bme\b|viewer|admin|actor|caller|identity|current|payload|decoded|staff|employee|owner/i;
+    PERSON = /^(?:user|userId|user_id|uid|sub|id|session|sessionId|isLoggedIn|loggedIn|isAuthenticated|isSignedIn|sessionClaims|claims|orgId|email|username|admin|isAdmin|account|accountId|profile|member|role)$/;
+    ALWAYS_THERE = /^(?:[\w$]+\??\.)*(?:auth\.(?:getUser|getSession)|getIronSession)\s*(?:<[^<>()]{0,80}>)?\s*\(/;
+    PERSON_PLACE = /^(?:jwtPayload|user|userId|auth|account|member|principal|currentUser|viewer|identity|role|isAdmin|session|admin|claims|loggedIn|isLoggedIn|isAuthenticated|uid)$/;
+    CHECKS_ITSELF = /verif|jwt|decode|compare|equal|construct|hmac|signature|passw|hash/i;
+    SENT_NAMES = /(?:headers?|cookies?|\bMETA|_SERVER|_COOKIE|environ|\benv)\b[\w.()>-]{0,24}?[\[(]\s*(?:["'`]|:(?=\w))([\w-]{1,80})|\b(?:headers|cookies)\??\.(?!(?:get|has|set|fetch|signed|encrypted|permanent|getFirst|firstHeader|delete|append|entries|keys|values|items)\b)([A-Za-z]\w{0,80})/gi;
+    SECRET_NAME2 = /auth|token|jwt|bearer|secret|passw|credential|signature|hmac|sess|sid$|key$|(?:^|[-_])(?:sid|key|sig|hash|digest|nonce|otp|assertion|webhook)(?:$|[-_])/i;
+    PERSON_NAME = /(?:^|[-_])(?:\w*user(?:name)?|uid|e?mail|name|roles?|account|tenant|org|groups?|member|login|admin|customer|client)(?:[-_]?(?:id|name))?$|(?:user|account|member|customer)[-_]?id$|authenticated|verified|logged/i;
     Bail = class extends Error {
     };
     BraceReader = class {
@@ -12970,8 +13055,14 @@ var init_flow = __esm({
       helped = /* @__PURE__ */ new Set();
       from = /* @__PURE__ */ new Map();
       coroutine;
+      /** Python: `session` is a database session here (`session: Session = Depends(...)`, `with Session(e) as session`). */
+      dbSession;
       /** `req.user = guest`: a place that says who is calling and was filled here with something else. */
       put = [];
+      /** names that hold an answer which is there for everybody (`const session = await auth()`), and the call they come from. */
+      boxes = /* @__PURE__ */ new Map();
+      /** what was put into the places of the request that say who is calling, and whether somebody had been recognised. */
+      filled = [];
       ids = /* @__PURE__ */ new Set();
       negs = /* @__PURE__ */ new Set();
       raws = /* @__PURE__ */ new Set();
@@ -12991,6 +13082,7 @@ var init_flow = __esm({
         const words = WORDS[lang];
         this.w = o.refuse ? { ...words, refuse: o.refuse } : words;
         this.coroutine = lang === "python" && /^\s*(?:@[^\n]*\n\s*)*async\s+def\b/.test(m);
+        this.dbSession = lang === "python" && (/\bas\s+session\b/.test(m) || /\bdef\s+\w+\s*\([^:]{0,400}\bsession\b/.test(m.slice(0, 2e3)));
         this.pass = o.pass ?? (lang === "go" ? /\b\w+\.ServeHTTP\s*\(|\b\w*[nN]ext\w*\s*\(|\b(?:h|fn|f|handler|inner|hf|wrapped)\s*\(\s*\w+\s*(?:,\s*\w+\s*)?\)/ : lang === "php" ? /\$next\s*\(|\bparent::handle\s*\(/ : /\bnext\s*\(\s*\)|\bnext\s*\(\s*(?:req|ctx|request|context)\b/);
       }
       text(s) {
@@ -13007,10 +13099,15 @@ var init_flow = __esm({
         const c = this.c.slice(s, e).trim();
         const root = /^[$@]?[A-Za-z_$][\w$]*/.exec(t)?.[0] ?? "";
         if (this.w.guest?.test(t)) return "neg";
+        const box = this.lang === "js" ? this.box(t) : null;
+        if (box) return box.part === null ? null : PERSON.test(box.part) ? "id" : box.part === "error" && /getUser/.test(box.from) ? "neg" : null;
         if (this.negs.has(root) && /^[$@]?[\w$]+(?:\??\.\w+)*$/.test(t)) return "neg";
         if (this.ids.has(root)) return !REFUSAL_PART.test(t) ? "id" : this.helped.has(root) && !/\?\./.test(t) ? "neg" : null;
-        if (this.w.self.test(c) && !this.from.has(root) && !this.put.some((x) => c.startsWith(x))) return "id";
+        if (this.lang !== "js" && this.o.doubt?.size && (this.o.doubt.has(EVERYBODY) && !CHECKS_ITSELF.test(t) || [...c.matchAll(/[$A-Za-z_]\w*[?]?/g)].some((x) => this.o.doubt.has(x[0])))) return null;
+        if (this.dbSession && root === "session") return null;
+        if (this.w.self.test(c) && !this.from.has(root) && !this.put.some((x) => c.startsWith(x))) return this.claimed(t, c) ? null : "id";
         if (this.named(t, c, /\bawait\b/.test(this.m.slice(at.start, s)))) return this.lang === "jvm" && /SecurityContextHolder/.test(t) && /isAuthenticated/.test(t) ? null : "id";
+        if (!this.raws.has(root) && this.plain(t, c)) return null;
         if (this.raws.has(root) || this.w.raw.test(c) && !/[=<>]/.test(t.replace(/->|=>/g, ""))) {
           const f3 = /([A-Za-z_]\w*)\s*(?:[?!]?\([\s\S]*\)|\?)$/.exec(t);
           const own2 = f3 && (this.w.raw.test(f3[0].slice(0, f3[1].length)) || this.w.raw.test(c.slice(0, f3.index)) || f3.index > 0 && this.raws.has(root));
@@ -13035,35 +13132,104 @@ var init_flow = __esm({
         }
         return null;
       }
+      /** the caller says so himself (`req.body.role`), a role that hangs on nobody, or a place this repo fills with a guess. */
+      claimed(t, c) {
+        if (CALLER_WROTE.test(c)) return true;
+        const role = ROLE_WORD.exec(t);
+        if (role && !HAS_PERSON.test(role[1]) && !(this.lang === "ruby" && !role[1].trim())) return true;
+        return !!this.o.doubt?.has(EVERYBODY) || !!this.o.doubt?.size && [...c.matchAll(/[A-Za-z_]\w*/g)].some((x) => this.o.doubt.has(x[0])) || !!this.o.always?.has("getAuth") && /^(?:req|request)\.auth$/.test(t);
+      }
+      /** a header or cookie that names a person and no credential of this function beside it. */
+      plain(t, c) {
+        const k2 = sentName(c);
+        return (k2 === "person" || k2 === "other") && ![...t.matchAll(/(?<![.\w$>])[$@]?[A-Za-z_$][\w$]*/g)].slice(0, 60).some((x) => this.raws.has(x[0]));
+      }
+      /** an answer that is there for everybody, or a part of it: `auth()`, `(await auth()).userId`, `data.user`. */
+      box(t) {
+        const inner = /^\(\s*(?:await\s+)?([\s\S]{1,600}\))\s*\)((?:\??\.\w+)*)$/.exec(t);
+        if (inner) {
+          const b = this.box(inner[1]);
+          return b && b.part === null ? this.partOf(inner[2], b.from) : null;
+        }
+        const root = /^[A-Za-z_$][\w$]*/.exec(t)?.[0];
+        if (root && this.boxes.has(root)) return this.partOf(t.slice(root.length), this.boxes.get(root));
+        const call = ALWAYS_THERE.exec(t) ?? (root && this.o.always?.has(root) ? /^[\w$]+\s*\(/.exec(t) : null);
+        if (!call) return null;
+        let d = 0, k2 = call[0].length - 1;
+        for (; k2 < t.length; k2++) {
+          if (t[k2] === "(") d++;
+          else if (t[k2] === ")" && --d === 0) break;
+        }
+        return this.partOf(t.slice(k2 + 1).trim(), call[0]);
+      }
+      partOf(rest, from) {
+        if (rest && !/^(?:\??\.\w+)+$/.test(rest)) return { part: "?", from };
+        const names = rest.split(/\??\./).filter(Boolean);
+        if (names[0] === "data" && /auth\./.test(from)) names.shift();
+        return { part: names.length ? names[names.length - 1] : null, from };
+      }
+      /** is what is put there known to be the caller, or nothing at all? */
+      sure(s, depth = 0) {
+        const t = this.text(s).trim();
+        if (!t || NULLISH.test(t)) return true;
+        const q = depth < 4 ? this.ternary(s) : null;
+        if (q) return this.sure(q.a, depth + 1) && this.sure(q.b, depth + 1);
+        const or = t.search(/\|\||\?\?/);
+        if (or >= 0) {
+          const at = s.start + this.text(s).indexOf(t) + or;
+          return depth < 4 && this.sure({ start: s.start, end: at }, depth + 1) && this.sure({ start: at + 2, end: s.end }, depth + 1);
+        }
+        return this.kind(s) === "id";
+      }
+      fill(name, lhs, rhs, had) {
+        if (this.filled.length > 200) {
+          if (this.filled[this.filled.length - 1].name !== EVERYBODY) this.filled.push({ name: EVERYBODY, good: false });
+          return;
+        }
+        const t = this.text(rhs), c = this.c.slice(rhs.start, rhs.end);
+        const good = /\bsession\b/.test(lhs) ? !(this.isSent(t, c) && !/passw|compare|verif|hash/i.test(this.c)) && !/^\s*[{["'`\d]/.test(t) && !/(?:\|\||\?\?)\s*[{["'`\d]/.test(t) && !had : this.sure(rhs);
+        this.filled.push({ name, good });
+      }
       /** a comparison of two things proves something only when one of them did not come with the request. */
       fair(t, c) {
         if (t.length > 2e3) return false;
+        const nothing = (x) => /^(?:b?(["'`])\1|nil|null|None|undefined|\[\])$/.test(c.slice(x.start, x.end).trim());
         const at = /(?:equal|compare|same|match)\w*\s*\(/i.exec(t);
         const parts = at ? this.args(at.index + at[0].length, t.length, t) : [];
-        return parts.length < 2 || parts.some((x) => !this.isSent(t.slice(x.start, x.end), c.slice(x.start, x.end)));
+        return parts.length < 2 || !parts.some(nothing) && parts.some((x) => !this.isSent(t.slice(x.start, x.end), c.slice(x.start, x.end)));
       }
       isSent(t, c) {
         if (DIGEST.test(t)) return false;
-        return SENT.test(c) || this.w.raw.test(c) && /[.([]/.test(t) || [...t.matchAll(/(?<![.\w$>])[$@]?[A-Za-z_$][\w$]*/g)].slice(0, 40).some((x) => this.sent.has(x[0]) || this.raws.has(x[0]));
+        return SENT.test(c) || this.w.raw.test(c) && /[.([]/.test(t) || [...t.matchAll(/(?<![.\w$>])[$@]?[A-Za-z_$][\w$]*/g)].some((x) => this.sent.has(x[0]) || this.raws.has(x[0]));
       }
       /** `jwt.decode(token, KEY)` proves a token; without a key, with `verify=False` or with options read elsewhere it only unpacks it. */
       decodes(c) {
         const at = /\bjwt\.decode\s*\(/.exec(c);
         if (!at) return true;
         const from = at.index + at[0].length, args = this.args(from, c.length, c).map((x) => c.slice(x.start, x.end).trim()).filter(Boolean);
-        if (args.length < 2 || !args.slice(1).some((x) => !/^\w+\s*=(?!=)/.test(x) || /^key\s*=/.test(x)) || args.some((x) => /^verify\s*=/.test(x) && !/=\s*True$/.test(x) || /^\*\*/.test(x))) return false;
+        if (args.length < 2 || !args.slice(1).some((x) => (!/^\w+\s*=(?!=)/.test(x) || /^key\s*=/.test(x)) && !this.isSent(x.replace(/^key\s*=\s*/, ""), x)) || args.some((x) => /^verify\s*=/.test(x) && !/=\s*True$/.test(x) || /^\*\*/.test(x))) return false;
         const opt2 = args.find((x) => /^options\s*=/.test(x));
         return !opt2 || /^options\s*=\s*\{[^{}]*\}$/.test(opt2) && [...opt2.matchAll(/["']verify\w*["']\s*:\s*([^,}]+)/g)].every((x) => x[1].trim() === "True");
+      }
+      /** `jwt.verify(token, req.headers["x-key"])`: the caller brought the key along. */
+      ownKey(c) {
+        const at = /\b(?:jwt\.verify|jwtVerify|constructEvent(?:Async)?)\s*\(/.exec(c);
+        if (!at) return false;
+        const from = at.index + at[0].length, key = this.args(from, c.length, c)[/constructEvent/.test(at[0]) ? 2 : 1];
+        if (!key) return false;
+        const k2 = c.slice(key.start, key.end);
+        return !/=>|\bfunction\b/.test(k2) && this.isSent(k2.replace(/(["'`])[^"'`]*\1/g, (x) => x[0] + "x".repeat(Math.max(0, x.length - 2)) + x[0]), k2);
       }
       named(t, c, awaited = false) {
         const n = /^(?:[\w$]+\s*(?:\.|->|::)\s*)*([A-Za-z_$][\w$]*)\s*\(/.exec(t)?.[1];
         if (n && this.o.distrust?.has(n)) return false;
+        if (n === "isAuthenticated" && (this.o.doubt?.has("user") || this.o.doubt?.has(EVERYBODY))) return false;
         if (n && this.coroutine && !awaited && PY_ASYNC.test(n) && !/^[\w.]+\.\w+\s*\(/.test(t)) return false;
         if (atTop(this.w.read, t) || atTop(this.w.enforce, t)) {
           if (this.lang === "python" && /\bjwt\.decode\s*\(/.test(t) && !this.decodes(c)) return false;
           if (/unverified/i.test(n ?? "")) return false;
           if (/equal|compare/i.test(t.slice(0, 400)) && !this.fair(t, c)) return false;
-          if (this.lang === "js" && /["']none["']/i.test(c)) return false;
+          if (this.lang === "js" && (/["']none["']/i.test(c) || this.ownKey(c))) return false;
           return !(this.lang === "js" && ASYNC_READ.test(t) && !this.awaited);
         }
         return !!n && (!!this.o.enforce?.has(n) || !!this.o.read?.has(n));
@@ -13199,19 +13365,37 @@ var init_flow = __esm({
             const v = there ? [false, true] : kd2 === "neg" ? [true, false] : NOTHING;
             return eq ? v : [v[1], v[0]];
           }
-          const kl = this.kind(l), kr = this.kind(r);
+          const key = (s2) => this.kind(s2) ?? (this.w.raw.test(this.c.slice(s2.start, s2.end)) && sentName(this.c.slice(s2.start, s2.end)) === "other" ? "raw" : null);
+          const kl = key(l), kr = key(r);
           const other2 = kl ? r : l;
           if ((kl || kr) && this.isSent(this.text(other2), this.c.slice(other2.start, other2.end))) return NOTHING;
+          if (kl === "id" || kr === "id") {
+            const who = kl === "id" ? l : r, ot = kl === "id" ? r : l;
+            if (!WRITTEN_OUT.test(this.c.slice(ot.start, ot.end).trim()) && !this.failsAlone(who)) return NOTHING;
+          } else if (/\?\.|&\.|\?->|\|\||\?\?|\?:|\bor\b/.test(this.text(other2))) return NOTHING;
           const same = kl === "id" || kr === "id" || kl === "raw" !== (kr === "raw") && (kl === "raw" || kr === "raw") && !/^["'`]?\s*["'`]?$/.test(rt) && !/^["'`]/.test(rt);
           return same ? eq ? [true, false] : [false, true] : NOTHING;
         }
         const kd = this.kind(s);
         return kd === "id" ? [true, false] : kd === "neg" ? [false, true] : NOTHING;
       }
+      /** `user.id`, `session.user.id`: reading it stops with an error when there is no user. */
+      failsAlone(s) {
+        const t = this.text(s), m = /^(\s*[\s\S]*[\w)\]])(?:\.|->)\w+(?:\(\s*\))?\s*$/.exec(t);
+        return !!m && !/\?\.|&\.|\?->|\?\?|\|\|/.test(t) && this.kind({ start: s.start, end: s.start + m[1].length }) === "id";
+      }
       learn(lhs, rhs) {
+        const place = /(?:^|\()\s*(?:req|request|ctx|context|c|event|res|r|rq|_req|g|self)\b(?:\s+as\s[^()]{1,80}\))?[\w.?]*\.(\w+)\s*(\|\||\?\?|&&|or)?\s*$/.exec(lhs);
+        if (place && PERSON_PLACE.test(place[1])) this.fill(place[1], lhs, rhs, !!place[2]);
+        else if (/^\s*(?:req|request)\s*\[/.test(lhs)) this.filled.push({ name: "user", good: false });
         if (/^\s*[$@]?[\w$]+(?:\.|->)/.test(lhs) && /user|session|auth|principal/i.test(lhs) && this.put.length < 64) {
           const k2 = this.kind(rhs);
           if (k2 !== "id" || /\|\||\?\?|\?:|\bor\b/.test(this.text(rhs))) this.put.push(lhs.trim());
+        }
+        if (/^\s*(?:request\.|self\.request\.)?(?:session|\$_SESSION)\s*\[/.test(lhs)) {
+          const k2 = this.kind(rhs);
+          if (k2 !== "id" || /\|\||\?\?|\bor\b/.test(lhs + this.text(rhs))) this.put.push(/^[^\[]*/.exec(lhs)[0].trim());
+          return;
         }
         const names = [...lhs.replace(/\b(?:const|let|var|val|final|my)\b/g, " ").matchAll(/([$@]?[A-Za-z_$][\w$]*)(\s*:(?!=))?/g)];
         const pattern = /^\s*(?:const|let|var)?\s*[{[(]/.test(lhs);
@@ -13225,6 +13409,7 @@ var init_flow = __esm({
         }
         const t = this.text(rhs), c = this.c.slice(rhs.start, rhs.end);
         for (const n of list2) {
+          this.boxes.delete(n);
           this.ids.delete(n);
           this.negs.delete(n);
           this.raws.delete(n);
@@ -13232,7 +13417,32 @@ var init_flow = __esm({
           this.helped.delete(n);
           this.from.set(n, c.slice(0, 1e3));
         }
-        if (!DIGEST.test(t) && (SENT.test(c) || [...t.matchAll(/(?<![.\w$>])[$@]?[A-Za-z_$][\w$]*/g)].slice(0, 80).some((x) => this.sent.has(x[0]) && !list2.includes(x[0])))) for (const n of list2) this.sent.add(n);
+        if (!DIGEST.test(t) && (SENT.test(c) || [...t.matchAll(/(?<![.\w$>])[$@]?[A-Za-z_$][\w$]*/g)].some((x) => this.sent.has(x[0]) && !list2.includes(x[0])))) for (const n of list2) this.sent.add(n);
+        if (this.lang === "js" && /^(?!.*(?:\|\||\?\?))/s.test(t)) {
+          const b = this.box(t.trim().replace(/^await\s+/, ""));
+          if (b && b.part === null) {
+            if (!pattern) {
+              for (const n of list2) this.boxes.set(n, b.from);
+              return;
+            }
+            if (!/auth\./.test(b.from)) {
+              for (const x of lhs.matchAll(/([A-Za-z_$][\w$]*)\s*(?::\s*([A-Za-z_$][\w$]*))?\s*(?=[,}=])/g)) if (PERSON.test(x[1])) this.ids.add(x[2] ?? x[1]);
+              return;
+            }
+            const d = /\bdata\s*(?::\s*([A-Za-z_$][\w$]*)\s*)?(?=[,}=])/.exec(lhs);
+            if (d) {
+              const n = d[1] ?? "data";
+              list2 = list2.filter((x) => x !== n);
+              this.boxes.set(n, b.from);
+            }
+            for (const n of list2) {
+              if (ERR_NAME.test(n)) {
+                if (/getUser/.test(b.from)) this.negs.add(n);
+              } else if (WHO_NAME.test(n)) this.ids.add(n);
+            }
+            return;
+          }
+        }
         const by = CALLEE.exec(t.slice(0, 600));
         if (by && (this.o.read?.has(by[2]) || /\bauth\.$/.test(by[1]))) for (const n of list2) this.helped.add(n);
         if (/\.catch\s*\(|(?:\|\||\?\?)\s*(?!\s*(?:null|undefined|false|throw)\b)/.test(t) && this.lang === "js") return;
@@ -13244,9 +13454,18 @@ var init_flow = __esm({
           for (const n of list2) this.negs.add(n);
           return;
         }
+        if (kind !== "id" && (this.plain(t, c) || this.lang === "js" && this.ownKey(c))) {
+          for (const n of list2) this.sent.add(n);
+          return;
+        }
         if (!kind || kind === "raw") {
           const uses = this.w.raw.test(c) || [...t.matchAll(/[$@]?[A-Za-z_$][\w$]*/g)].slice(0, 80).some((x) => this.raws.has(x[0]));
           const looked = uses && /[\w\])]\s*(?:\(|\[)/.test(t) && !UNPACKS.test(t) && !(this.lang === "python" && !this.decodes(c)) && !this.w.raw.test(c.replace(/\([\s\S]*$|\[[\s\S]*$/, "")) && !RAW_OP.test(t.replace(/^\s*await\s+/, "").replace(/[([][\s\S]*$/, "("));
+          const bare = this.lang === "js" ? /^\s*(?:await\s+)?(?:[\w$]+\.)*([A-Za-z_$][\w$]*)\s*\(/.exec(t) : null;
+          if (bare && (this.o.distrust?.has(bare[1]) || !/\./.test(bare[0]))) {
+            for (const n of list2) this.sent.add(n);
+            return;
+          }
           if (uses) kind = looked ? "id" : "raw";
         }
         if (!kind) return;
@@ -13408,6 +13627,11 @@ var init_flow = __esm({
             this.back(save);
           }
         };
+        const set2 = eqAt < 0 && this.lang === "js" ? /^\s*(?:(?:c|ctx|context)\.set\s*\(\s*["'`](\w+)["'`]\s*,|Object\.assign\s*\(\s*(?:req|request)\b)/.exec(this.c.slice(at.start, at.end)) : null;
+        if (set2?.[1] && PERSON_PLACE.test(set2[1])) {
+          const a = this.args(at.start + this.m.slice(at.start, at.end).indexOf("(") + 1, at.end)[1];
+          if (a) this.fill(set2[1], set2[0], a, false);
+        } else if (set2 && !set2[1]) this.filled.push({ name: "user", good: false });
         if (eqAt < 0 && !thrown) {
           const q = this.ternary(body);
           if (q) {
@@ -13447,10 +13671,14 @@ var init_flow = __esm({
         let e = this.w.enforce.exec(t);
         if (e && this.o.distrust?.has(/([\w$]+)\s*\($/.exec(e[0])?.[1] ?? "")) e = null;
         const own2 = this.o.enforce?.size && this.lang === "ruby" ? [/([a-z_]\w*[?!]?)(?![\w.:])/.exec(t)].find((x) => !!x && !t.slice(0, x.index).trim() && this.o.enforce.has(x[1])) ?? void 0 : this.o.enforce?.size ? [...t.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)].slice(0, 20).find((x) => this.o.enforce.has(x[1])) : void 0;
+        if (e && this.lang === "ruby" && /http_(?:basic|token|digest)$/.test(e[0])) {
+          const to = this.m.slice(at.start, at.start + 2e3), block2 = /\bdo\b\s*\|/.test(t) ? to.slice(0, /\n\s*end\b/.exec(to)?.index ?? 0) : t;
+          if (!/secure_compare|==\s*(?!["']\s*["']|nil\b|true\b)|find_by|authenticate\b|compare|exists|valid|digest|lookup|verif/i.test(block2.slice(e.index + e[0].length)) || /\|\s*true\b|\|\||\bor\b/.test(block2.slice(e.index))) e = null;
+        }
         const hit = own2 ?? e;
         if (hit) {
           const before = t.slice(0, hit.index), after = t.slice(hit.index);
-          const sure2 = !/&&|\|\||\?(?!\.)|=>|\bfunction\b|\bor\b|\band\b/.test(before) && !/\)\s*\.\s*catch\s*\(|\boptional\s*[=:]\s*(?!(?:false|False)\b)/.test(after) && !(this.lang === "js" && /["']none["']/i.test(this.c.slice(at.start, at.end))) && (this.lang !== "python" || this.decodes(this.c.slice(at.start, at.end)) && !(this.coroutine && !/\bawait\s+(?:[\w]+\.)*$/.test(before) && /^requires?_|^verify_api_key/.test(after))) && (this.lang !== "js" || SYNC_ENFORCE.test(after) || /\bawait\s+(?:[\w$]+\.)*$/.test(before) || !!ret) && !(n.fns.length && /^jwt\.verify/.test(after));
+          const sure2 = !/&&|\|\||\?(?!\.)|=>|\bfunction\b|\bor\b|\band\b/.test(before) && !/\)\s*\.\s*catch\s*\(|\boptional\s*[=:]\s*(?!(?:false|False)\b)/.test(after) && !(this.lang === "js" && (/["']none["']/i.test(this.c.slice(at.start, at.end)) || this.ownKey(this.c.slice(at.start, at.end)))) && (this.lang !== "python" || this.decodes(this.c.slice(at.start, at.end)) && !(this.coroutine && !/\bawait\s+(?:[\w]+\.)*$/.test(before) && /^requires?_|^verify_api_key/.test(after))) && (this.lang !== "js" || SYNC_ENFORCE.test(after) || /\bawait\s+(?:[\w$]+\.)*$/.test(before) || !!ret) && !(n.fns.length && /^jwt\.verify/.test(after));
           if (sure2) {
             ok2 = true;
             this.saw = true;
@@ -13597,18 +13825,40 @@ var init_flow = __esm({
     SYNC_ENFORCE = /^(?:[\w$]+\.)*(?:jwt\.verify|constructEvent)\s*\(|^verify\s*\(|^(?:wh|webhook|svix)\.verify\s*\(/;
     MAX_RUN = 600;
     memo = /* @__PURE__ */ new Map();
+    doubted = /* @__PURE__ */ new Set();
     KIND_WORDS = [["signature", /sign|verif|hmac|digest|equal|event|webhook|unmarshal|svix|compare/i], ["admin", /admin|role|staff|superuser|owner|\bperm|has_perm|permission|can\s*\(|authorize|denies|allows|policy/i], ["api_key", /api[-_]?key/i]];
     leavesEarly = (n, m) => n.k !== "stmt" && (n.k !== "if" || [...n.then, ...n.else ?? []].some((x) => x.k !== "stmt" || x.fns.length > 0 || /^(?:return|throw|panic)\b/.test(m.slice(x.at.start, x.at.start + 8))));
   }
 });
 
 // engine/src/mapper/jsguard.ts
-var SAYS_401, THROWS_401, WHO, WHO_NAMES, OFF, CHECK_NAME, MAX_CALLS, MAX_BODY, SIGN_IN_PACKAGE, ASKS_CALLER, PLAIN_MIDDLEWARE, JsGuards;
+function functionAround(s, at, root) {
+  for (let k2 = at - 1, d = 0; k2 >= 0 && at - k2 < MAX_BODY; k2--) {
+    const c = s[k2];
+    if (c === "}") {
+      d++;
+      continue;
+    }
+    if (c !== "{") continue;
+    if (d > 0) {
+      d--;
+      continue;
+    }
+    const base = Math.max(0, k2 - 400), head = s.slice(base, k2);
+    const h = /(?:\basync\s*)?(?:\bfunction\b[^(){};]{0,80})?\(([^()]*)\)\s*(?::[^=(){};]{0,200})?(?:=>)?\s*$/.exec(head) ?? /(?:\basync\s+)?([A-Za-z_$][\w$]*)\s*=>\s*$/.exec(head);
+    if (!h || /\b(?:if|for|while|switch|catch|with)\s*$/.test(head.slice(0, h.index)) || !new RegExp(`(?<![\\w$])${root}(?![\\w$])`).test(h[1])) continue;
+    const to = matchClose(s, k2);
+    return to < 0 ? null : { from: base + h.index, to };
+  }
+  return null;
+}
+var SAYS_401, THROWS_401, WHO, WHO_NAMES, OFF, CHECK_NAME, MAX_CALLS, MAX_BODY, MAX_PLACES, EVERY, SIGN_IN_PACKAGE, ASKS_CALLER, PLAIN_MIDDLEWARE, PLACES, FILLS_ALL, FILLS, FOUR_PARAMETERS, JsGuards;
 var init_jsguard = __esm({
   "engine/src/mapper/jsguard.ts"() {
     init_source();
     init_node();
     init_flow();
+    init_limits();
     SAYS_401 = /\b401\b|\b[\w$]*[uU]nauthori[sz]ed[\w$]*\s*\(|\bUnauthori[sz]edError\b/;
     THROWS_401 = /\bthrow\b[^;\n]{0,200}(?:401|[uU]nauthori[sz]ed)|(?:^|[;{}\n)])\s*(?:unauthorized|redirect)\s*\(/;
     WHO = /\b[\w$]*(?:[cC]heckAuth|[vV]erify(?:Auth|Session|Token|User|Jwt|JWT)|[gG]et(?:Server)?Session|[gG]etAuth|[cC]urrentUser|[gG]etUser|[aA]uthenticate|[vV]alidate(?:Session|Token)|jwtVerify)[\w$]*\s*\(/;
@@ -13617,9 +13867,15 @@ var init_jsguard = __esm({
     CHECK_NAME = /^(?:require(?:Auth|User|Session|Login|Admin|Role|ApiKey|Authentication)|is(?:Authenticated|Admin)|adminOnly|assertAdmin|ensure(?:Admin|Authenticated|Auth|LoggedIn)|checkA(?:dmin|uth)|hasRole|(?:verify|check|validate)ApiKey|apiKey(?:Auth|Guard)|authenticate|withAuth|protect|protectedRoute|verify(?:Token|JWT|Jwt)|auth(?:Middleware|Guard)|requiresAuth|verifySignature|validateSignature|verifyWebhook\w*)$/;
     MAX_CALLS = 12;
     MAX_BODY = 32 * 1024;
+    MAX_PLACES = 400;
+    EVERY = /* @__PURE__ */ new Set([EVERYBODY]);
     SIGN_IN_PACKAGE = /auth|clerk|passport|jwt|jose|jsonwebtoken|iron-session|lucia|supabase|firebase|workos|supertokens|kinde|keycloak|openid|oidc|stytch|descope|logto|svix|webhook|stripe|^node:crypto$|^crypto$|csrf|session/i;
     ASKS_CALLER = /cookie|header|session|token|auth|\breq\b|request|\bctx\b|context|jwt|user|principal|caller/i;
     PLAIN_MIDDLEWARE = /^(?:cors|helmet|compression|morgan|logger|cookieParser|csrf|session|cookieSession|(?:express|bodyParser)\.(?:json|urlencoded|text|raw|static)|json|urlencoded|\w*(?:[rR]ate)?[lL]imit\w*|\w*[mM]iddleware|passport\.(?:initialize|session|authenticate))\s*\(/;
+    PLACES = "jwtPayload|user|userId|auth|account|member|principal|currentUser|viewer|identity|role|isAdmin|session|admin|claims|loggedIn|isLoggedIn|uid";
+    FILLS_ALL = new RegExp(`\\b(req|request|ctx|context|c|res|event|r|rq|_req)\\b(?:\\s+as\\s[^()\\n]{1,80}\\))?(?:\\??\\.\\w+){0,3}?\\??\\.(${PLACES})\\s*(?:\\|\\||\\?\\?|&&)?=(?![=>])|\\b(?:c|ctx|context)\\.set\\s*\\(|\\bObject\\.assign\\s*\\(\\s*(?:req|request)\\b|\\b(?:req|request)\\s*\\[[^\\]\\n]{1,40}\\]\\s*=(?![=>])`, "g");
+    FILLS = new RegExp(FILLS_ALL.source);
+    FOUR_PARAMETERS = /(?:\bfunction\b[^(){}]{0,80}|^[^(){}]{0,120}|[=>(:,]\s*(?:async\s*)?)\(\s*[\w$]+[^(),]{0,80}(?:,\s*[\w$]+[^(),]{0,80}){3,}\)\s*(?::[^=(){};]{0,120})?(?:=>|\{)/;
     JsGuards = class {
       byPath;
       paths;
@@ -13629,7 +13885,12 @@ var init_jsguard = __esm({
       helpers = /* @__PURE__ */ new Map();
       named = null;
       gates = /* @__PURE__ */ new Map();
-      constructor(byPath, paths, cache) {
+      doubts = null;
+      building = false;
+      gap;
+      decorated = null;
+      constructor(byPath, paths, cache, gap = false) {
+        this.gap = gap;
         this.byPath = byPath;
         this.paths = paths;
         this.cache = cache;
@@ -13642,6 +13903,13 @@ var init_jsguard = __esm({
           const f2 = this.byPath.get(file);
           if (f2) {
             for (const i of importsOf(this.cache(f2))) for (const n of [...i.names, ...i.def ? [i.def] : []]) if (!m.has(n)) m.set(n, i.spec);
+          }
+          if (f2) for (const d of this.cache(f2).masked.matchAll(/\b(?:const|let|var)\s*\{([^{}]{1,1000})\}\s*=\s*require\s*\(\s*/g)) {
+            const lit = literalAt(this.cache(f2), d.index + d[0].length);
+            if (lit && lit.quote !== "`") for (const x of d[1].split(",")) {
+              const n = /([A-Za-z_$][\w$]*)\s*$/.exec(x)?.[1];
+              if (n && !m.has(n)) m.set(n, lit.value);
+            }
           }
           this.imports.set(file, m);
         }
@@ -13660,6 +13928,86 @@ var init_jsguard = __esm({
         }
         return this.named.has(spec.split("/").slice(0, spec[0] === "@" ? 2 : 1).join("/"));
       }
+      /** calls of this file whose answer is there for everybody: Clerk's `auth()` and `getAuth()` always hand back an object. */
+      always(file) {
+        this.home(file, "");
+        const out = /* @__PURE__ */ new Set();
+        for (const [n, spec] of this.imports.get(file) ?? []) if (/^@clerk\//.test(spec) && /^(?:auth|getAuth)$/.test(n)) out.add(n);
+        return out;
+      }
+      /** places such as `req.user` that code of this repo fills with something nobody has checked: a header, a field of the
+       *  body, a guest. Wherever that code stands, finding somebody there proves nothing any more. Read once for the repo. */
+      doubt() {
+        if (this.building) return EVERY;
+        if (this.doubts) return this.doubts;
+        const out = /* @__PURE__ */ new Set();
+        if (this.gap) {
+          out.add(EVERYBODY);
+          this.doubts = out;
+          return out;
+        }
+        this.building = true;
+        try {
+          this.fillings(out);
+        } finally {
+          this.building = false;
+        }
+        this.helpers.clear();
+        this.gates.clear();
+        this.doubts = out;
+        return out;
+      }
+      /** adds every doubted place; `EVERYBODY` when a limit is reached or a place cannot be followed. */
+      fillings(out) {
+        let n = 0;
+        for (const [path, f2] of this.byPath) {
+          if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(path) || NO_APP_CODE.test(path) || !FILLS.test(f2.text)) continue;
+          const src = this.cache(f2), s = src.masked, found = /* @__PURE__ */ new Map();
+          for (const m of s.matchAll(FILLS_ALL)) {
+            if (++n > MAX_PLACES) {
+              out.add(EVERYBODY);
+              return;
+            }
+            if (!m[1] && /\.set\s*\($/.test(m[0])) {
+              const lit = literalAt(src, m.index + m[0].length + /^\s*/.exec(s.slice(m.index + m[0].length))[0].length);
+              if (lit && !new RegExp(`^(?:${PLACES})$`).test(lit.value)) continue;
+            }
+            const fn = functionAround(s, m.index, m[1] ?? /^\w+/.exec(m[0].replace(/^Object\.assign\s*\(\s*/, ""))[0]);
+            if (!fn) {
+              out.add(EVERYBODY);
+              return;
+            }
+            const had = found.get(fn.from);
+            if (had) had.places++;
+            else found.set(fn.from, { to: fn.to, places: 1 });
+          }
+          for (const [from, { to, places }] of found) {
+            const code = src.code.slice(from, to), masked = s.slice(from, to);
+            const got = fills(code, masked, "js", this.flowOf({ file: path, masked }).flow);
+            if (!got || got.length < places) {
+              out.add(EVERYBODY);
+              return;
+            }
+            for (const x of got) if (!x.good) out.add(x.name);
+          }
+        }
+      }
+      /** `app.decorate("authenticate", fn)` of Fastify: where the function of that name is written. null = written twice. */
+      decorator(name) {
+        if (!this.decorated) {
+          this.decorated = /* @__PURE__ */ new Map();
+          for (const [path, f2] of this.byPath) {
+            if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(path) || NO_APP_CODE.test(path) || !/\.\s*decorate\s*\(/.test(f2.text)) continue;
+            const src = this.cache(f2);
+            for (const m of src.masked.matchAll(/\.\s*decorate\s*\(/g)) {
+              const args = splitArgs(src.masked, m.index + m[0].length - 1);
+              const n = args?.[0] ? /^\s*["'`](\w+)["'`]\s*$/.exec(src.code.slice(args[0].start, args[0].end))?.[1] : void 0;
+              if (n && args[1]) this.decorated.set(n, this.decorated.has(n) ? null : { file: path, at: args[1].start, end: args[1].end });
+            }
+          }
+        }
+        return this.decorated.get(name);
+      }
       /** where every function-like name of a file is written, read in one pass. */
       def(file, name) {
         const f2 = this.byPath.get(file);
@@ -13668,11 +14016,13 @@ var init_jsguard = __esm({
         let all = this.defs.get(file);
         if (!all) {
           all = /* @__PURE__ */ new Map();
+          const given = /* @__PURE__ */ new Map();
+          for (const d2 of s.matchAll(/(?<![\w$])([A-Za-z_$][\w$]*)[ \t]{0,40}=(?![=>])/g)) given.set(d2[1], (given.get(d2[1]) ?? 0) + 1);
           for (const d2 of s.matchAll(/\bfunction(?:[ \t]{0,40}\*)?[ \t]{0,40}([A-Za-z_$][\w$]*)[ \t]*[(<]|\b(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*(?::[^=;\n]{0,200})?=(?![=>])|\bexports\.([A-Za-z_$][\w$]*)[ \t]*=(?![=>])|(?:^|[\n;{},])[ \t]*(?:async[ \t]+|static[ \t]+){0,2}([A-Za-z_$][\w$]*)[ \t]*(?:\([^()\n]{0,200}\)[ \t]*(?::[^{};\n]{0,120})?\{|:[ \t]*(?:async\b|function\b|\([^()\n]{0,200}\)[ \t]*=>))/g)) {
             const n = d2[1] ?? d2[2] ?? d2[3] ?? d2[4];
             if (/^(?:if|for|while|switch|catch|return|function)$/.test(n)) continue;
             const at2 = d2.index + d2[0].indexOf(n);
-            all.set(n, all.has(n) ? -1 : at2);
+            all.set(n, all.has(n) || (given.get(n) ?? 0) > (d2[2] || d2[3] ? 1 : 0) ? -1 : at2);
           }
           this.defs.set(file, all);
         }
@@ -13697,25 +14047,38 @@ var init_jsguard = __esm({
         const masked = s.slice(at, end);
         return { code: src.code.slice(at, end), masked, fn: /\bfunction\b|=>|\)\s*(?::[^{};]{0,200})?\{/.test(masked) };
       }
-      helper(file, name) {
-        const home = this.home(file, name);
-        if (!home) return this.packaged(file, name) ? null : "unclear";
+      /** `requireAuth = (req, res, next) => { ... }`: read from the function on, past the name it is given. */
+      fnOf(d) {
+        const eq = /^[\w$]+\s*(?::[^=;\n]{0,200})?=(?![=>])\s*(?=(?:async\b\s*)?(?:\(|function\b|[A-Za-z_$][\w$]*\s*=>))/.exec(d.masked);
+        return eq ? { ...d, code: d.code.slice(eq[0].length), masked: d.masked.slice(eq[0].length) } : d;
+      }
+      /** `member`: the helper hangs on the name (`guards.requireUser`). */
+      helper(file, root, member2) {
+        const home = this.home(file, root), name = member2 ?? root;
+        if (!home) return this.packaged(file, root) ? null : "unclear";
         const key = `${home}#${name}`;
         const hit = this.helpers.get(key);
         if (hit !== void 0) return hit;
         this.helpers.set(key, "unclear");
         const d = this.def(home, name);
         let out = "unclear";
-        if (d?.fn) {
+        const body = d ? this.fnOf(d) : null;
+        if (d?.fn && body) {
           const read = new Set([...d.masked.matchAll(WHO_NAMES)].slice(0, 40).map((x) => x[1]));
           const who = WHO.test(d.masked.slice(name.length)), says = SAYS_401.test(d.masked);
-          out = THROWS_401.test(d.masked) && !/\breturn\b[^;\n]{0,200}(?:\b401\b|[uU]nauthori[sz]ed)/.test(d.masked) && holds(d.code, d.masked, "js", "filter", { read }) ? "enforce" : who && says ? /\breturn\b/.test(d.masked) && !THROWS_401.test(d.masked) ? "read" : "weak" : who || says ? "weak" : ASKS_CALLER.test(d.masked.slice(name.length)) ? "none" : "blind";
+          out = THROWS_401.test(d.masked) && !/\breturn\b[^;\n]{0,200}(?:\b401\b|[uU]nauthori[sz]ed)/.test(d.masked) && holds(body.code, body.masked, "js", "filter", { read, always: this.always(home), doubt: this.doubt() }) ? "enforce" : who && says ? /\breturn\b/.test(d.masked) && !THROWS_401.test(d.masked) ? "read" : "weak" : who || says ? "weak" : ASKS_CALLER.test(d.masked.slice(name.length)) ? "none" : "blind";
         }
         this.helpers.set(key, out);
         return out;
       }
+      alwaysObject(file, name) {
+        const home = this.home(file, name), d = home ? this.def(home, name) : null;
+        const back = d ? [...this.fnOf(d).masked.matchAll(/\breturn\b\s*([^\s;}]?)/g)].map((x) => x[1]) : [];
+        return back.length > 0 && back.every((x) => x === "{");
+      }
       /** the helpers of the repo a handler calls, for flow.ts. `weak` = one of them has to do with sign-in. */
       flowOf(route) {
+        const doubt = this.doubt();
         const m = route.masked.slice(0, 64 * 1024);
         const enforce = /* @__PURE__ */ new Set(), read = /* @__PURE__ */ new Set(), distrust = /* @__PURE__ */ new Set(), seen = /* @__PURE__ */ new Set();
         let weak = false;
@@ -13755,6 +14118,11 @@ var init_jsguard = __esm({
             }
             continue;
           }
+          if (h !== "enforce" && !check && WHO.test(name + "(") && this.alwaysObject(route.file, name)) {
+            distrust.add(name);
+            weak = true;
+            continue;
+          }
           if (h === "enforce") enforce.add(name);
           else if (h === "read") {
             read.add(name);
@@ -13764,31 +14132,55 @@ var init_jsguard = __esm({
             if (check) distrust.add(name);
           }
         }
+        for (const c of [...m.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\.(?:[\w$]+\.)*((?:require|ensure|assert)[A-Z][\w$]*)\s*\(/g)].slice(0, MAX_CALLS)) {
+          if (!CHECK_NAME.test(c[2]) || /^(?:req|request|passport)$/.test(c[1])) continue;
+          const h = this.helper(route.file, c[1], c[2]);
+          if (h !== null && h !== "enforce") {
+            distrust.add(c[2]);
+            weak = true;
+          }
+        }
         for (const n of distrust) {
           enforce.delete(n);
           read.delete(n);
         }
-        return { flow: { enforce, read, distrust }, weak, found: enforce.size + read.size > 0 };
+        return { flow: { enforce, read, distrust, always: this.always(route.file), doubt }, weak, found: enforce.size + read.size > 0 };
       }
       /** does the middleware `name` of the repo let only known callers on? null = its code is not in the repo. */
       gate(file, name, member2, depth) {
         const home = this.home(file, name);
         if (!home) return this.packaged(file, name) ? null : false;
-        if (home === file && !this.byPath.has(file)) return null;
+        const doubt = this.doubt();
         const want = member2 ?? name, key = `${home}#${want}`;
         const hit = this.gates.get(key);
         if (hit !== void 0) return hit;
         this.gates.set(key, false);
         const d = this.def(home, want);
         let out = false;
-        if (!d) out = home === file ? null : false;
-        else if (d.fn) out = holds(d.code, d.masked, "js", "gate");
+        if (!d) out = member2 !== null && home === file && this.decoration(member2);
+        else if (d.fn) out = !FOUR_PARAMETERS.test(d.masked) && holds(this.fnOf(d).code, this.fnOf(d).masked, "js", "gate", { doubt, always: this.always(home) });
         else {
           const eq = d.masked.indexOf("=");
           out = eq > 0 && depth < 3 && this.piece(home, d.code.slice(eq + 1), d.masked.slice(eq + 1), depth + 1);
         }
         this.gates.set(key, out);
         return out;
+      }
+      /** Fastify's own recipe: a decorator whose function verifies the token and answers when that fails. */
+      decoration(name) {
+        const d = this.decorator(name);
+        if (!d) return false;
+        const src = this.cache(this.byPath.get(d.file));
+        let code = src.code.slice(d.at, d.end), masked = src.masked.slice(d.at, d.end), file = d.file;
+        if (/^\s*[A-Za-z_$][\w$]*\s*$/.test(masked)) {
+          const n = masked.trim(), home = this.home(file, n), x = home ? this.def(home, n) : null;
+          if (!x?.fn || !home) return false;
+          file = home;
+          code = this.fnOf(x).code;
+          masked = this.fnOf(x).masked;
+        }
+        if (!/=>|\bfunction\b|\{/.test(masked) || !/\basync\b/.test(masked.slice(0, 200))) return false;
+        return holds(code, masked, "js", "filter", { doubt: this.doubt(), always: this.always(file), refuse: /\b40[13]\b|[uU]nauthori[sz]ed|[fF]orbidden|\breply\.send\s*\(\s*(?:e|err|error)\s*\)/ });
       }
       piece(file, code, masked, depth = 0) {
         const lead = /^\s*/.exec(masked)[0].length;
@@ -13846,6 +14238,142 @@ var init_jsguard = __esm({
   }
 });
 
+// engine/src/mapper/owner.ts
+function inside(m, c, open8) {
+  let d = 0, k2 = open8;
+  for (; k2 < m.length; k2++) {
+    const x = m[k2];
+    if (x === "(" || x === "[" || x === "{") d++;
+    else if ((x === ")" || x === "]" || x === "}") && --d === 0) break;
+  }
+  return c.slice(open8, k2 + 1);
+}
+function conditions(m, c) {
+  const out = [];
+  for (const x of m.matchAll(/\bwhere\s*:\s*\{/g)) out.push(inside(m, c, x.index + x[0].length - 1));
+  for (const x of m.matchAll(/\.(?:where|andWhere|match)\s*\(/g)) out.push(inside(m, c, x.index + x[0].length - 1));
+  for (const x of m.matchAll(/\.eq\s*\(/g)) out.push("eq" + inside(m, c, x.index + x[0].length - 1));
+  for (const x of m.matchAll(/\.(?:find|findOne|findOneAnd\w+|deleteOne|deleteMany|updateOne|updateMany|exists|countDocuments)\s*\(\s*\{/g)) {
+    const t = inside(m, c, x.index + x[0].length - 1);
+    if (!/\b(?:where|data|select|include)\s*:/.test(t)) out.push(t);
+  }
+  return out;
+}
+function sqlAsks(m, c) {
+  const q = /\bwhere\b([\s\S]*)/i.exec(c);
+  if (!q || /\bor\b|<>|!=|\bnot\b/i.test(q[1].split(/["'`]/)[0])) return false;
+  const sql = new RegExp(`\\b${KEY}["]?\\s*=\\s*(?:\\$\\{\\s*#+\\s*\\}|\\$(\\d{1,2})|(\\?))`).exec(q[1]);
+  if (!sql) return false;
+  if (!sql[1] && !sql[2]) return true;
+  const list2 = /,\s*\[/.exec(m.slice(m.search(/\.(?:query|execute)\s*\(/) + 1)), at = list2 ? m.search(/\.(?:query|execute)\s*\(/) + 1 + list2.index + list2[0].length : -1;
+  if (at < 0) return false;
+  const values = inside(m, c, at - 1).slice(1, -1).split(","), before = c.slice(0, q.index + q[0].length - q[1].length + sql.index + sql[0].length);
+  return /^\s*#+\s*$/.test(values[sql[1] ? Number(sql[1]) - 1 : (before.match(/\?/g) ?? []).length - 1] ?? "");
+}
+function statements(m) {
+  const out = [], open8 = [];
+  let from = 0;
+  const cut2 = (to, next) => {
+    if (m.slice(from, to).trim()) out.push({ start: from, end: to });
+    from = next;
+  };
+  for (let i = 0; i < m.length; i++) {
+    if (out.length > 400) return null;
+    const c = m[i], top = open8[open8.length - 1];
+    if (c === "(" || c === "[") open8.push(c);
+    else if (c === ")" || c === "]") open8.pop();
+    else if (c === "{") {
+      const block2 = /(?:\)|=>|\b(?:else|try|finally|do))\s*$/.test(m.slice(Math.max(0, i - 40), i)) || /\)\s*:\s*[^(){};]{1,80}$/.test(m.slice(Math.max(0, i - 100), i));
+      open8.push(block2 ? "{" : "o");
+      if (block2) cut2(i, i + 1);
+    } else if (c === "}") {
+      if (open8.pop() === "{") cut2(i, i + 1);
+    } else if (c === ";" && (top === void 0 || top === "{")) cut2(i, i + 1);
+    else if (c === "\n" && (top === void 0 || top === "{") && !/^\s*[.?:+&|]/.test(m.slice(i + 1, i + 40)) && !/[=+&|?:,(]\s*$/.test(m.slice(Math.max(0, i - 20), i))) cut2(i, i + 1);
+  }
+  cut2(m.length, m.length);
+  return out;
+}
+function provesOwner(code, masked) {
+  if (!OWNER.test(code) || code.length > 64 * 1024 || code.length !== masked.length) return false;
+  const st = statements(masked);
+  if (!st) return false;
+  const me = /* @__PURE__ */ new Set(), from = /* @__PURE__ */ new Map();
+  const isMe = () => new RegExp(`(?<![\\w$.])(?:${PERSON2}${me.size ? `|(?:${[...me].map((x) => x.replace(/\$/g, "\\$")).join("|")})(?:\\??\\.\\w+)*` : ""})(?![\\w$(])`, "g");
+  const inputs = (c, mk) => {
+    const out = /* @__PURE__ */ new Set();
+    for (const x of c.matchAll(INPUT)) out.add(x[1] ?? x[2] ?? x[3] ?? x[4]);
+    for (const x of mk.matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*(?!\s*:)/g)) {
+      const k2 = from.get(x[0]);
+      if (k2) out.add(k2);
+    }
+    return out;
+  };
+  const madeBy = /* @__PURE__ */ new Map();
+  const ok2 = /* @__PURE__ */ new Set(), work = [];
+  const pending = /* @__PURE__ */ new Map();
+  let asked = false;
+  for (const [n, s] of st.entries()) {
+    const c = code.slice(s.start, s.end), m = masked.slice(s.start, s.end), ME = isMe();
+    const a = /^\s*(?:const|let|var)\s+(\{[^=]*\}|[A-Za-z_$][\w$]*)\s*(?::[^=]{1,120})?=(?!=)\s*([\s\S]*)$/.exec(m), rhs = a ? c.slice(c.length - a[2].length) : "";
+    const db = DB.test(m), mine = inputs(a ? rhs : c, a ? a[2] : m);
+    const bare = c.replace(ME, (x) => /\?\./.test(x) ? x : "#".repeat(x.length));
+    const scoped = db && (conditions(m, bare).some((x, k2) => !LOOSE.test(x) && (new RegExp(`\\b${KEY}["'\`]?\\s*:\\s*#+\\s*(?=[,}\\n])|^eq\\(\\s*["'\`]${KEY}["'\`]\\s*,\\s*#+\\s*\\)|\\beq\\(\\s*[\\w.]*\\.${KEY}\\s*,\\s*#+\\s*\\)`).test(x) || [...conditions(m, c)[k2].matchAll(new RegExp(`[{,]\\s*(${KEY})\\s*(?=[,}])`, "g"))].some((y) => me.has(y[1])))) || sqlAsks(m, bare));
+    if (scoped) {
+      asked = true;
+      if (a && /^[A-Za-z_$]/.test(a[1]) && !/OrThrow\s*\(/.test(m)) pending.set(a[1], mine);
+      else if (!a || /OrThrow\s*\(/.test(m)) {
+        for (const x of mine) if (/OrThrow\s*\(/.test(m)) ok2.add(x);
+      }
+    }
+    if (db && mine.size) work.push({ in: mine, at: n, own: scoped });
+    for (const [x, i] of pending) if (new RegExp(`^\\s*if\\s*\\(\\s*(?:!\\s*${x.replace(/\$/g, "\\$")}\\b\\s*\\)|${x.replace(/\$/g, "\\$")}\\s*={2,3}\\s*(?:null|undefined)\\s*\\))`).test(m) && LEAVES.test(code.slice(s.start + m.indexOf(")", m.indexOf("if")), s.end + 200))) {
+      for (const k2 of i) ok2.add(k2);
+      pending.delete(x);
+    }
+    const cmp = /^\s*if\s*\(/.test(m) ? new RegExp(`(?:([A-Za-z_$][\\w$]*)(?:\\.\\w+){0,3}\\.${KEY}\\s*!==?\\s*(#+)|(#+)\\s*!==?\\s*([A-Za-z_$][\\w$]*)(?:\\.\\w+){0,3}\\.${KEY}\\b)`).exec(bare) : null;
+    if (cmp) {
+      const rec = madeBy.get(cmp[1] ?? cmp[4]), rest = bare.slice(0, cmp.index).replace(/^\s*if\s*\(/, "") + bare.slice(cmp.index + cmp[0].length).split(/\)\s*(?:return|throw)\b/)[0];
+      const sole = !/&&/.test(rest) || /&&\s*!?\(?\s*(?:#+|[\w.?]*(?:admin|Admin|role|staff))/.test(rest);
+      let d = 0, k2 = m.indexOf("(");
+      for (; k2 < m.length; k2++) {
+        if (m[k2] === "(") d++;
+        else if (m[k2] === ")" && --d === 0) break;
+      }
+      if (rec && sole && LEAVES.test(code.slice(s.start + k2, s.end + 200))) {
+        asked = true;
+        for (const x of rec.in) ok2.add(x);
+      }
+    }
+    if (!a) continue;
+    const names = a[1][0] === "{" ? [...a[1].matchAll(/([A-Za-z_$][\w$]*)\s*(?::\s*([A-Za-z_$][\w$]*))?\s*(?=[,}=])/g)].map((x) => [x[1], x[2] ?? x[1]]) : [[a[1], a[1]]];
+    const person = !/\?\.|\|\||\?\?/.test(a[2]) && (WHO_CALL.test(a[2]) && !db) || isMe().test(rhs) && !db && !mine.size;
+    for (const [key, name] of names) {
+      me.delete(name);
+      from.delete(name);
+      if (person) {
+        if (names.length === 1 && a[1][0] !== "{" || /user|session|auth|account|claims|owner|sub|org|tenant|data/i.test(key + " " + name)) me.add(name);
+      } else if (db) madeBy.set(name, { in: mine, at: n });
+      else if (mine.size || /\b(?:params|body|query|searchParams)\b|\.json\s*\(\s*\)|\bformData\s*\(/.test(a[2])) from.set(name, a[1][0] === "{" ? key : [...mine][0] ?? name);
+    }
+  }
+  if (!asked) return false;
+  return work.every((w) => w.own || [...w.in].every((x) => ok2.has(x)) || [...madeBy.values()].some((r) => r.at === w.at && [...r.in].every((x) => ok2.has(x))));
+}
+var KEY, OWNER, DB, PERSON2, WHO_CALL, INPUT, LEAVES, LOOSE;
+var init_owner = __esm({
+  "engine/src/mapper/owner.ts"() {
+    KEY = "(?:user_id|owner_id|userId|ownerId|createdBy|createdById|created_by|authorId|author_id|accountId|account_id|tenantId|tenant_id|orgId|org_id|workspaceId|workspace_id)";
+    OWNER = new RegExp(`\\b${KEY}\\b`);
+    DB = /\.(?:find\w*|get|delete\w*|update\w*|destroy|upsert|remove|query|execute|select|first|count|aggregate)\s*\(|\.from\s*\(|\bsql\s*`/;
+    PERSON2 = "(?:(?:req|request|ctx|context|c|event|res)\\??\\.(?:state\\??\\.|locals\\??\\.)?(?:user|auth|session)|(?:c|ctx|context)\\.(?:get|var)\\s*[(.]\\s*[\"'`]?(?:user|session|auth|userId)[\"'`]?\\)?)(?:\\??\\.\\w+)*";
+    WHO_CALL = /\b(?:auth|getAuth|getUser|getSession|getServerSession|currentUser|getCurrentUser|getIronSession|validateRequest|verifyToken|requireUser|requireAuth|requireSession|jwt\.verify|jwtVerify)\s*(?:<[^<>()]{0,80}>)?\s*\(/;
+    INPUT = /\b(?:params|body|query|searchParams|param|formData)\b\)?\s*(?:\??\.\s*(?:get\s*\(\s*["'`]([\w-]+)|(\w+))|\(\s*["'`]([\w-]+)|\[\s*["'`]([\w-]+))/g;
+    LEAVES = /^\s*\)?\s*\{?\s*(?:return\b|throw\b|(?:res|reply)\b[^;\n]{0,80}\b40[134]\b|redirect\s*\(|notFound\s*\(|forbidden\s*\()/;
+    LOOSE = /\bOR\b|\bNOT\b|\bor\s*\(|\bnot\b|\$n(?:e|or|in)\b|\$or\b|\bne\s*\(|<>|!=|\|\||\?\?|\?\s*[^.]/;
+  }
+});
+
 // engine/src/mapper/facts.ts
 function tagSegment(seg) {
   const words = seg.toLowerCase().split(/[-_.~]+/).filter(Boolean);
@@ -13868,12 +14396,12 @@ function handlerFacts(h, sig) {
   const tags = new Set(h.shape.filter((s) => s.startsWith("lit:")).map((s) => s.slice(4)));
   let guard = "unknown";
   const named2 = (x) => SIG.test(x) ? "signature" : ADMIN.test(x) ? "admin" : APIKEY.test(x) ? "api_key" : SESSION.test(x) ? "session" : null;
-  const front = named2(h.trusted ?? ""), inside = named2(h.code);
-  const proven = inside && inside !== front ? proof(h.code, h.masked, "js", "handler", h.flow) : null;
-  const kind = proven === null ? null : inside === "session" ? inside : named2(proven) ?? "session";
+  const front = named2(h.trusted ?? ""), inside2 = named2(h.code);
+  const proven = inside2 && inside2 !== front ? proof(h.code, h.masked, "js", "handler", h.flow) : null;
+  const kind = proven === null ? null : inside2 === "session" ? inside2 : named2(proven) ?? "session";
   if (kind && (kind !== "session" || !front)) guard = kind;
   else if (front) guard = front;
-  else if (!inside && !named2(h.wrappers) && !named2(h.above ?? "") && h.bodyKnown && !sig.globalGuard && !AUTHISH_CALL.test(maskedScan)) guard = "none";
+  else if (!inside2 && !named2(h.wrappers) && !named2(h.above ?? "") && h.bodyKnown && !sig.globalGuard && !AUTHISH_CALL.test(maskedScan) && !(/\b40[13]\b|[uU]nauthori[sz]ed|[fF]orbidden/.test(h.masked) && /\bheaders?\b|\bcookies?\b/i.test(h.masked))) guard = "none";
   const t = /* @__PURE__ */ new Set();
   const imports = h.imports;
   if (MONEY.test(maskedScan) || imports.some((s) => MONEY_IMPORT.test(s)) || tags.has("billing")) t.add("money");
@@ -13888,7 +14416,8 @@ function handlerFacts(h, sig) {
   if (guard === "signature" || tags.has("webhook")) t.add("webhook");
   const touches = TOUCHES.filter((x) => t.has(x));
   let ownerCheck = "unknown";
-  if (OWNER.test(own2)) ownerCheck = "yes";
+  if (provesOwner(h.code, h.masked)) ownerCheck = "yes";
+  else if (OWNER2.test(own2)) ownerCheck = "unknown";
   else if (h.bodyKnown && PARAM_READ.test(maskedScan) && DB_BY_ID.test(maskedScan) && !(sig.supabaseData && /\.from\s*\(/.test(maskedScan)) && guard !== "signature" && guard !== "api_key" && guard !== "admin") ownerCheck = "no";
   let validatesInput = "unknown";
   if (VALIDATES.test(scan)) validatesInput = "yes";
@@ -13911,10 +14440,10 @@ function sqlNamesPeople(code) {
 function inputNames(masked) {
   const out = /* @__PURE__ */ new Set();
   for (const m of masked.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]*)/g)) {
-    if (INPUT.test(m[2]) && !SAFE_VALUE.test(m[2].trim())) out.add(m[1]);
+    if (INPUT2.test(m[2]) && !SAFE_VALUE.test(m[2].trim())) out.add(m[1]);
   }
   for (const m of masked.matchAll(/\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*([^;\n]*)/g)) {
-    if (!INPUT.test(m[2])) continue;
+    if (!INPUT2.test(m[2])) continue;
     for (const part of m[1].split(",")) {
       const name = /([A-Za-z_$][\w$]*)\s*(=[^,]*)?$/.exec(part.replace(/^\s*\.\.\./, "").trim());
       if (name) out.add(name[1]);
@@ -13925,7 +14454,7 @@ function inputNames(masked) {
 function isInput(expr, taint) {
   const e = expr.trim().replace(LEAD_KEYWORD, "");
   if (!e || SAFE_VALUE.test(e)) return false;
-  if (INPUT.test(e)) return true;
+  if (INPUT2.test(e)) return true;
   for (const w of e.matchAll(/(?<![.\w$])[A-Za-z_$][\w$]*/g)) if (taint.has(w[0])) return true;
   return false;
 }
@@ -14019,7 +14548,7 @@ function enclosingCall(masked, at) {
   return "";
 }
 function buildsSqlFromInput(code, masked) {
-  if (!INPUT.test(masked) || !SQL_CALL.test(masked)) return false;
+  if (!INPUT2.test(masked) || !SQL_CALL.test(masked)) return false;
   const taint = inputNames(masked);
   for (const m of code.matchAll(LIT)) {
     const s = m.index;
@@ -14038,11 +14567,12 @@ function buildsSqlFromInput(code, masked) {
   }
   return false;
 }
-var TAG_RULES, SIG, ADMIN, APIKEY, SESSION, AUTHISH_CALL, OWNER, PARAM_READ, DB_BY_ID, MONEY, CREDITS, AI, AI_IMPORT, MONEY_IMPORT, PERSONAL, CREDS, PERSONAL_SEGMENT, PERSONAL_TABLE, PERSONAL_MODEL, UPLOAD, VALIDATES, READS_INPUT, RATE, IDEMP, RATE_ANYWHERE, SESSION_GUARD, SQL_TEXT, SQL_CALL, LIT, LIT_CHAIN, INPUT, NOT_TAG, LEAD_KEYWORD, LOG_CALL, SAFE_VALUE, OPENERS, CLOSERS;
+var TAG_RULES, SIG, ADMIN, APIKEY, SESSION, AUTHISH_CALL, OWNER2, PARAM_READ, DB_BY_ID, MONEY, CREDITS, AI, AI_IMPORT, MONEY_IMPORT, PERSONAL, CREDS, PERSONAL_SEGMENT, PERSONAL_TABLE, PERSONAL_MODEL, UPLOAD, VALIDATES, READS_INPUT, RATE, IDEMP, RATE_ANYWHERE, SESSION_GUARD, SQL_TEXT, SQL_CALL, LIT, LIT_CHAIN, INPUT2, NOT_TAG, LEAD_KEYWORD, LOG_CALL, SAFE_VALUE, OPENERS, CLOSERS;
 var init_facts = __esm({
   "engine/src/mapper/facts.ts"() {
     init_summary_v1();
     init_flow();
+    init_owner();
     TAG_RULES = [
       ["webhook", /^(webhooks?|hooks?|callbacks?|ipn)$/],
       ["billing", /^(billing|invoices?|payments?|pay|checkout|subscriptions?|subscribe|stripe|paddle|prices?|pricing|plans?|credits?|wallet|refunds?|charges?|orders?|purchase|topup)$/],
@@ -14056,7 +14586,7 @@ var init_facts = __esm({
     APIKEY = /\b(requireApiKey|apiKeyAuth|verifyApiKey|checkApiKey|validateApiKey|apiKeyGuard)\b|["']x-api-key["']/i;
     SESSION = /\bauth\.getUser\s*\(|\bauth\.getSession\s*\(|\bgetServerSession\s*\(|\bcurrentUser\s*\(|\bgetAuth\s*\(|\bawait\s+auth\s*\(\s*\)|\bauth\.protect\s*\(|\b(requireAuth|requireUser|requireSession|requireLogin|isAuthenticated|ensureAuthenticated|ensureAuth|ensureLoggedIn|authenticate|withAuth|protect|protectedRoute|verifyToken|verifyJWT|verifyJwt|authMiddleware|authGuard|checkAuth|requiresAuth|clerkMiddleware|requireAuthentication)\b|\bpassport\.authenticate\s*\(|\bisAuthenticated\s*\(|\bjwt\.verify\s*\(|\bjwtVerify\s*\(|\bgetToken\s*\(|\bgetSession\s*\(|\bgetIronSession\s*\(|\bvalidateRequest\s*\(/;
     AUTHISH_CALL = /\b[\w$]*(auth|Auth|session|Session|user|User|login|Login|admin|Admin|guard|Guard|protect|Protect|token|Token|verify|Verify|permission|Permission|role|Role)[\w$]*\s*\(/;
-    OWNER = /\b(user_id|owner_id|userId|ownerId|createdBy|created_by|authorId|author_id|accountId|account_id|tenantId|tenant_id|orgId|org_id|workspaceId|workspace_id)\b/;
+    OWNER2 = /\b(user_id|owner_id|userId|ownerId|createdBy|created_by|authorId|author_id|accountId|account_id|tenantId|tenant_id|orgId|org_id|workspaceId|workspace_id)\b/;
     PARAM_READ = /\bparams\b|\breq\.params\b|\bc\.req\.param\s*\(|\brequest\.params\b|\bquery\.id\b|\bsearchParams\.get\s*\(/;
     DB_BY_ID = /\.(findUnique|findFirst|findOne|findById|findByIdAndUpdate|findByIdAndDelete|deleteOne|updateOne|update|delete|destroy)\s*\(|\.from\s*\(|\bdb\.(select|update|delete|query|insert)\b|\bsql\s*`|\.query\s*\(/;
     MONEY = /\bstripe\b|\bpaddle\b|\bpaymentIntents\b|\bcheckout\.sessions\b|\bcharges?\.create\b|\brefunds?\.create\b|\bsubscriptions\.(create|update|cancel)\b/i;
@@ -14080,7 +14610,7 @@ var init_facts = __esm({
     SQL_CALL = /\.(query|execute|raw|prepare|exec|\$queryRawUnsafe|\$executeRawUnsafe|unsafe)\s*\(/;
     LIT = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
     LIT_CHAIN = new RegExp(`(?:${LIT.source})(?:\\s*\\+\\s*(?:${LIT.source}))*`, "g");
-    INPUT = new RegExp(`${PARAM_READ.source}|${READS_INPUT.source}`);
+    INPUT2 = new RegExp(`${PARAM_READ.source}|${READS_INPUT.source}`);
     NOT_TAG = /^(return|await|yield|case|typeof|void|in|of|else|do|throw|new|delete|instanceof)$/;
     LEAD_KEYWORD = /^(return|await|yield|typeof|void|throw|case|else|do|new)\s+/;
     LOG_CALL = /(^|\.)(console|logger|log|winston|pino)\.\w+$|^(log|debug|info|warn|error|trace|\w*Error)$/;
@@ -14161,7 +14691,7 @@ function makersOf(s) {
   for (const m of s.matchAll(/\b(?:const|let|var)[ \t]+([A-Za-z_$][\w$]*)[ \t]*=[ \t]*(?:await[ \t]+)?(?!require\b|import\b)([A-Za-z_$][\w$]*)[ \t]*\(/g)) if (!out.has(m[1])) out.set(m[1], m[2]);
   return out;
 }
-function findNode(files, cache) {
+function findNode(files, cache, gap = false) {
   const paths = new Set(files.map((f2) => f2.path));
   const byPath = new Map(files.map((f2) => [f2.path, f2]));
   const kinds = /* @__PURE__ */ new Map();
@@ -14171,7 +14701,7 @@ function findNode(files, cache) {
   const uncovered = [];
   const signals = { globalGuard: false, globalRateLimit: false };
   const ownUses = /* @__PURE__ */ new Map();
-  const js = new JsGuards(byPath, paths, cache);
+  const js = new JsGuards(byPath, paths, cache, gap);
   const useTexts = [];
   for (const f2 of files) {
     if (!/\.(ts|js|mjs|cjs|mts|cts|tsx|jsx)$/.test(f2.path)) continue;
@@ -14214,6 +14744,15 @@ function findNode(files, cache) {
         if (last) aliases.set(`${f2.path}#fn:${last[1] ?? last[2]}`, `${f2.path}#${v}`);
       }
     }
+    const plugins = [];
+    const pluginOf = (recv, pos) => {
+      for (let k2 = plugins.length - 1; k2 >= 0; k2--) {
+        const p = plugins[k2];
+        if (p.name === recv && p.from <= pos && pos < p.to) return p;
+      }
+      return null;
+    };
+    const firsts = /fastify/i.test(f2.text) ? new Set([...s.matchAll(/\bfunction\b[^(){};]{0,80}\(\s*([A-Za-z_$][\w$]*)|\(\s*([A-Za-z_$][\w$]*)[^()]{0,200}\)\s*(?::[^=;\n]{0,200})?=>/g)].map((x) => x[1] ?? x[2]).filter((x) => !/^(?:req|request|reply|res|err|error|e|client|http|axios)$/.test(x))) : null;
     const keyFor = (recv) => {
       if (local.has(recv)) {
         kinds.set(`${f2.path}#${recv}`, local.get(recv));
@@ -14368,13 +14907,14 @@ function findNode(files, cache) {
     CALL_RE.lastIndex = 0;
     while (mm = CALL_RE.exec(s)) {
       const [, recv, verb] = mm;
-      if (!local.has(recv) && !(KNOWN_RECEIVERS.has(recv) && (serverFile || params.has(recv)))) continue;
+      const plugin = plugins.length ? pluginOf(recv, mm.index) : null;
+      if (!plugin && !local.has(recv) && !((KNOWN_RECEIVERS.has(recv) || firsts?.has(recv)) && (serverFile || params.has(recv)))) continue;
       const open8 = mm.index + mm[0].length - 1;
       const args = splitArgs(s, open8);
       if (!args) continue;
       const close = matchClose(s, open8);
-      const ownerKey = keyFor(recv);
-      const isRoot = local.get(recv) === "root" || !local.has(recv);
+      const ownerKey = plugin ? plugin.key : keyFor(recv);
+      const isRoot = !plugin && (local.get(recv) === "root" || !local.has(recv));
       if (VERB2.test(verb)) {
         if (args.length < 2) continue;
         addRoute(ownerKey, verb, pathOf(args[0]), mm.index, args.slice(1), 1);
@@ -14419,24 +14959,35 @@ function findNode(files, cache) {
           useTexts.push({ text: t, targetKey: k2, scoped: !!p || !isRoot });
         }
       } else if (verb === "register") {
-        const first = args[0] ? s.slice(args[0].start, args[0].end).trim() : "";
+        const first2 = args[0] ? s.slice(args[0].start, args[0].end).trim() : "";
         const opts = args[1] ? src.code.slice(args[1].start, args[1].end) : "";
         const pre = /\bprefix\s*:\s*(["'])([^"'`$]*)\1/.exec(opts);
         let t = null;
-        const dyn = /^import\s*\(/.test(first) ? literalAt(src, args[0].start + first.indexOf("(") + 1) : null;
+        const inline = /^(?:[\w$]+\s*\(\s*)?(?:async\s*)?(?:function\b[^(){}]{0,80})?\(?\s*([A-Za-z_$][\w$]*)[^{]{0,300}(?:=>|\{)/.exec(first2);
+        if (inline && /=>|\bfunction\b/.test(first2)) {
+          const key = `${f2.path}#plugin@${args[0].start}`;
+          plugins.push({ name: inline[1], from: args[0].start, to: args[0].end, key });
+          if (pre || !/\bprefix\b/.test(opts)) {
+            kinds.set(key, "param");
+            mounts.push({ ownerKey, prefix: pre ? splitPath(pre[2]) : [], targetKey: key });
+          } else kinds.set(key, "router");
+          if (/\b[\w$]*(auth|Auth|jwt|Jwt|session|Session)[\w$]*\b/.test(first2)) signals.globalGuard = true;
+          continue;
+        }
+        const dyn = /^import\s*\(/.test(first2) ? literalAt(src, args[0].start + first2.indexOf("(") + 1) : null;
         if (dyn) {
           const file = resolveSpec(f2.path, dyn.value, paths);
           t = file ? `${file}#default` : null;
-        } else t = targetKey(first);
+        } else t = targetKey(first2);
         if (t) mounts.push({ ownerKey, prefix: pre ? splitPath(pre[2]) : [], targetKey: t });
-        if (/\b[\w$]*(auth|Auth|jwt|Jwt|session|Session)[\w$]*\b/.test(first) && isRoot) signals.globalGuard = true;
-        if (RATE_ANYWHERE.test(first)) signals.globalRateLimit = true;
+        if (/\b[\w$]*(auth|Auth|jwt|Jwt|session|Session)[\w$]*\b/.test(first2) && isRoot) signals.globalGuard = true;
+        if (RATE_ANYWHERE.test(first2)) signals.globalRateLimit = true;
       } else if (verb === "on") {
         const line = lineAt2(src, mm.index);
         const ml = args[0] ? literalAt(src, args[0].start) : null;
-        const first = args[0] ? s.slice(args[0].start, args[0].end).trim() : "";
+        const first2 = args[0] ? s.slice(args[0].start, args[0].end).trim() : "";
         if (!ml || ml.quote === "`") {
-          if (first.startsWith("[")) uncovered.push({ file: f2.path, line, reason: "dynamic_method" });
+          if (first2.startsWith("[")) uncovered.push({ file: f2.path, line, reason: "dynamic_method" });
         } else if (!/^(get|post|put|patch|delete|head|options)$/i.test(ml.value)) continue;
         else addRoute(ownerKey, ml.value.toLowerCase(), pathOf(args[1]), mm.index, args.slice(2), 1);
       }
@@ -14538,17 +15089,17 @@ function findNode(files, cache) {
       uncovered.push({ file: rest.file, line: rest.line, reason: "mount_unresolved", method: rest.method });
       continue;
     }
-    let cut = pre.overflow;
+    let cut2 = pre.overflow;
     const own2 = usesBefore(p.ownerKey, rest.file, p.pos);
     pre.list.forEach((u, i) => {
       if (i > 0 && found.length >= MAX_EXPANDED) {
-        cut = true;
+        cut2 = true;
         return;
       }
       const above = [u.wrap, own2.wrap].filter(Boolean).join("\n"), trusted = [rest.trusted ?? "", u.trust, own2.trust].filter(Boolean).join("\n");
       found.push({ ...rest, ...above ? { above } : {}, ...trusted ? { trusted } : {}, segments: [...u.segs, ...path] });
     });
-    if (cut) uncovered.push({ file: rest.file, line: rest.line, reason: "mount_unresolved", method: rest.method });
+    if (cut2) uncovered.push({ file: rest.file, line: rest.line, reason: "mount_unresolved", method: rest.method });
   }
   return { found, uncovered, signals };
 }
@@ -15393,13 +15944,14 @@ function pyHandlerFacts(h, sig, drfView) {
   let head = body.slice(0, own2 ? sigEnd : 0);
   for (const n of h.hollow ?? []) head = head.split(n).join("_".repeat(n.length));
   const around = positive(head + "\n" + h.wrapMasked, gScan.slice(0, own2 ? sigEnd : 0) + "\n" + h.wrapCode, h.method, sessionDep, apiKeyDep);
-  const inside = positive(head + body.slice(head.length) + "\n" + h.wrapMasked, gScan, h.method, sessionDep, apiKeyDep);
+  const asksSession = !/\bsession\b/.test(signatureOf(body)) && inCheck(body, own_, (m) => /\bsession\s*(?:\[|\.get\s*\()|\bin\s+session\b/.test(m));
+  const inside2 = positive(head + body.slice(head.length) + "\n" + h.wrapMasked, gScan, h.method, sessionDep, apiKeyDep) ?? (h.deps.some((d) => d.scheme) || asksSession ? "session" : null);
   let guard = "unknown";
-  const proven = inside && inside !== around ? proof(own_, body, "python") : null;
-  const kind = proven === null || !inside || inside === "none" || inside === "unknown" ? null : provenKind(proven, inside);
+  const proven = inside2 && inside2 !== around ? proof(own_, body, "python") : null;
+  const kind = proven === null || !inside2 || inside2 === "none" || inside2 === "unknown" ? null : provenKind(proven, inside2);
   if (kind && (kind !== "session" || !around)) guard = kind;
   else if (around) guard = around;
-  else if (inside) guard = "unknown";
+  else if (inside2) guard = "unknown";
   else if (ALLOW_ANY.test(h.wrapMasked) && !AUTHISH_BODY.test(body) && !ADMIN_ATTR.test(body) && !sig.globalGuard && !weakBlocks) guard = "none";
   else if (h.bodyKnown && !global && !depMaybe && !ADMIN_ATTR.test(body) && !AUTHISH_WRAP.test(h.wrapMasked) && !weakBlocks && !AUTHISH_WRAP.test(injected(body)) && !AUTHISH_BODY.test(body)) guard = "none";
   const t = /* @__PURE__ */ new Set();
@@ -15456,7 +16008,7 @@ function ownerScoped(masked, ids) {
   return re.test(masked);
 }
 function neutralOptional(masked, method) {
-  const cut = [];
+  const cut2 = [];
   for (const m of masked.matchAll(/\b(optional\s*=\s*True|auto_error\s*=\s*False)\b/g)) {
     let depth = 0;
     for (let k2 = m.index - 1; k2 >= 0 && k2 > m.index - 400; k2--) {
@@ -15466,7 +16018,7 @@ function neutralOptional(masked, method) {
         if (depth === 0) {
           let b = k2;
           while (b > 0 && /[\w.]/.test(masked[b - 1]) && k2 - b < 200) b--;
-          cut.push([b, k2]);
+          cut2.push([b, k2]);
           break;
         }
         depth--;
@@ -15474,9 +16026,9 @@ function neutralOptional(masked, method) {
     }
   }
   let out = masked;
-  if (cut.length) {
+  if (cut2.length) {
     const arr = masked.split("");
-    for (const [a, b] of cut) arr.fill(" ", a, b);
+    for (const [a, b] of cut2) arr.fill(" ", a, b);
     out = arr.join("");
   }
   out = out.replace(/(Optional\s*\[[^\]\n]{0,200}\]|\|\s*None)\s*=\s*(Depends|Security)\s*\(\s*[\w.]*/g, " ");
@@ -15535,8 +16087,8 @@ var init_facts2 = __esm({
     ADMIN_NAMED = /\b(IsAdminUser|staff_member_required|superuser_required|admin_required|require_admin|requires_admin|admin_only|IsSuperUser|require_role|roles_required|roles_accepted|permission_required|PermissionRequiredMixin)\b/;
     ADMIN_ATTR = /\b(is_superuser|is_staff|is_admin)\b|\bhas_role\s*\(/;
     ADMIN_ROLE = /\brole\b["']?\s*[\])]?\s*(==|!=)\s*(["'])(admin|owner|superadmin)\2/;
-    APIKEY_NAMED = /\b(APIKeyHeader|APIKeyQuery|APIKeyCookie|HasAPIKey|require_api_key|verify_api_key|check_api_key|validate_api_key|api_key_auth|get_api_key)\b/;
-    SESSION_NAMED = /\b(login_required|jwt_required|auth_required|token_required|fresh_jwt_required|verify_jwt_in_request|LoginRequiredMixin|IsAuthenticated|get_current_user|get_current_active_user|current_active_user|require_user|require_login|requires_auth|HTTPBearer|OAuth2PasswordBearer|HTTPBasic|UserPassesTestMixin|user_passes_test)\b|\bfastapi_users\.current_user\s*\(|\bDepends\s*\(\s*(get_)?current_\w*\s*\)/;
+    APIKEY_NAMED = /\b(HasAPIKey|require_api_key|verify_api_key|check_api_key|validate_api_key|api_key_auth|get_api_key)\b/;
+    SESSION_NAMED = /\b(login_required|jwt_required|auth_required|token_required|fresh_jwt_required|verify_jwt_in_request|LoginRequiredMixin|IsAuthenticated|get_current_user|get_current_active_user|current_active_user|require_user|require_login|requires_auth|UserPassesTestMixin|user_passes_test)\b|\bfastapi_users\.current_user\s*\(|\bDepends\s*\(\s*(get_)?current_\w*\s*\)/;
     NOT_SIGNED_IN = /\bnot\s+\(?\s*(?:request\.user|current_user)\.is_authenticated\b|\.is_authenticated\s*(?:is|==)\s*False\b/;
     SIGNED_IN_ASSERT = /^[ \t]*assert[ \t]+(?:request\.user|current_user)\.is_authenticated\b/m;
     SESSION_ATTR = /\b(request\.user|current_user)\.is_authenticated\b/;
@@ -15686,8 +16238,8 @@ function asksRole(code, masked) {
     const x = m[i], y = c[i] ?? "";
     if (/^\s*(?:raise|print|#)|^\s*(?:\w+\.)*(?:log\w*|debug|info|warn\w*|error|print)\s*[.(]/.test(x)) continue;
     const cond = /^\s*(?:if|elif|assert|while|return|and|or|not)\b/.test(x) || /[^=!<>]==|!=|\bnot\s+in\b|\bin\b/.test(x);
-    if (cond && (ROLE_WORD.test(x) || /(?:==|!=|\bin\b)\s*[[({]?\s*["'][\w:. -]*(?:role|admin|superuser|staff|scope|perm)|["'][\w:. -]*(?:role|admin|superuser|staff|scope|perm)[\w:. -]*["']\s*(?:==|!=|\bnot\s+in\b|\bin\b)/i.test(y))) return true;
-    if (/\b(?:has|check|require|verify|ensure|is)_?\w*\s*\([^()]*$|\b(?:has|check|require|verify|ensure|is)_?\w*\s*\([^()]*\)|\b(?:Security|Depends)\s*\(/i.test(x) && ROLE_WORD.test(y)) return true;
+    if (cond && (ROLE_WORD2.test(x) || /(?:==|!=|\bin\b)\s*[[({]?\s*["'][\w:. -]*(?:role|admin|superuser|staff|scope|perm)|["'][\w:. -]*(?:role|admin|superuser|staff|scope|perm)[\w:. -]*["']\s*(?:==|!=|\bnot\s+in\b|\bin\b)/i.test(y))) return true;
+    if (/\b(?:has|check|require|verify|ensure|is)_?\w*\s*\([^()]*$|\b(?:has|check|require|verify|ensure|is)_?\w*\s*\([^()]*\)|\b(?:Security|Depends)\s*\(/i.test(x) && ROLE_WORD2.test(y)) return true;
   }
   return false;
 }
@@ -16104,9 +16656,9 @@ function classFamily(repo, vf, cls) {
     }
     wrap = addWrap(wrap, w);
   }
-  return { kids, wrap: sure(lin, kids, wrap), bases: lin.bases };
+  return { kids, wrap: sure(repo, lin, kids, wrap), bases: lin.bases };
 }
-function sure(lin, kids, wrap) {
+function sure(repo, lin, kids, wrap) {
   let masked = wrap.masked, code = wrap.code, weak = false;
   const drop = (re) => {
     const x = (t) => t.replace(re, (n) => "x".repeat(n.length));
@@ -16115,6 +16667,17 @@ function sure(lin, kids, wrap) {
     weak = true;
   };
   if (/\bpermission_classes[ \t]*=(?!=)[^\n]*(?:\||~|\bif\b)/.test(masked) && /\bpermission_classes[ \t]*=(?!=)[^\n]*(?:\bAllowAny\b|ReadOnly\b|~|\bif\b)/.test(masked)) drop(/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/g);
+  for (const a of first([...masked.matchAll(/^[ \t]+(\w+)[ \t]*(?::[^=\n]{0,200})?=(?!=)[ \t]*/gm)], 400)) {
+    if (a[1] === "permission_classes") continue;
+    const v = a.index + a[0].length, o = masked[v], close = o === "[" ? "]" : o === "(" ? ")" : "";
+    let e = masked.indexOf(close || "\n", v);
+    if (e < 0) e = masked.length;
+    if (!/\b(?:IsAuthenticated\w*|IsAdminUser|IsSuperUser|HasAPIKey)\b/.test(masked.slice(v, e))) continue;
+    const x = (t) => t.slice(0, v) + t.slice(v, e).replace(/\w/g, "x") + t.slice(e);
+    masked = x(masked);
+    code = x(code);
+    weak = true;
+  }
   for (const c of lin.classes) {
     if (!c.d.paren) continue;
     let view2 = false;
@@ -16128,7 +16691,7 @@ function sure(lin, kids, wrap) {
     if (!/^(?:test_func|dispatch|get_permissions|check_permissions|initial)$/.test(d.name)) continue;
     const m = pf.src.masked.slice(d.at, d.body.end), c = pf.src.code.slice(d.at, d.body.end);
     if (d.name === "test_func") {
-      if (![...m.matchAll(/^[ \t]*return\b[ \t]*([^\n]*)/gm)].some((x) => /user|perm|role|staff|owner|member/i.test(x[1])) || /^[ \t]*return[ \t]+True\b/m.test(m)) drop(/\bUserPassesTestMixin\b/g);
+      if (!repo.asksWho(pf, m)) drop(/\bUserPassesTestMixin\b/g);
       continue;
     }
     if (d.name === "get_permissions") {
@@ -16207,7 +16770,9 @@ function mapDjango(repo, settings, cover2, emit2, defText2, decText) {
     else classView(vf, d, line, pf, prefix);
   };
   const functionView = (vf, d, line, urlFile, path) => {
-    const decs = decText(vf, d);
+    const api = d.decorators.findIndex((x) => /^@\s*(?:\w+\.)?api_view\b/.test(vf.src.masked.slice(x.start, x.end)));
+    const idle = api > 0 && d.decorators.slice(0, api).some((x) => /^@\s*(?:\w+\.)?permission_classes\b/.test(vf.src.masked.slice(x.start, x.end)));
+    const decs = idle ? addWrap(decText(vf, { ...d, decorators: d.decorators.filter((x, k2) => k2 >= api || !/^@\s*(?:\w+\.)?permission_classes\b/.test(vf.src.masked.slice(x.start, x.end))) }), { ...EMPTY, weak: "auth" }) : decText(vf, d);
     let methods = null;
     let drf = false;
     for (const dec of d.decorators) {
@@ -16218,8 +16783,8 @@ function mapDjango(repo, settings, cover2, emit2, defText2, decText) {
         drf = drf || /api_view/.test(t);
         const open8 = dec.start + t.indexOf("(");
         const args = t.includes("(") ? pySplitArgs(vf.src, open8) ?? [] : [];
-        const first = positional(vf, args)[0] ?? kwarg(vf, args, "http_method_names") ?? kwarg(vf, args, "request_method_list");
-        methods = first ? literalList(vf, first) : ["GET"];
+        const first2 = positional(vf, args)[0] ?? kwarg(vf, args, "http_method_names") ?? kwarg(vf, args, "request_method_list");
+        methods = first2 ? literalList(vf, first2) : ["GET"];
         if (methods === null) {
           cover2(urlFile.path, line, "dynamic_method");
           return;
@@ -16460,9 +17025,10 @@ function mapDjango(repo, settings, cover2, emit2, defText2, decText) {
     }
   }
 }
-var MAX_MOUNTS, MAX_DEPTH3, MOUNT_BUDGET, URL_ITEM_BUDGET, HOOK_MAX, SCHEME, DEP_AUTHISH, HOOK_COND, text2, depWrap, positional, SIGN_IN_MODULE, ROLE_WORD, KNOWN_BASE_MODS, Repo, paramNames, joinPath, addWrap, EMPTY, plainWrap, ROUTER_CLASS, VERBS, GENERIC, VIEWSET_ACTIONS, DRF_BASES, ANNOTATED, CHECKS;
+var MAX_MOUNTS, MAX_DEPTH3, MOUNT_BUDGET, URL_ITEM_BUDGET, HOOK_MAX, SCHEME, DEP_AUTHISH, HOOK_COND, text2, depWrap, positional, SIGN_IN_MODULE, ROLE_WORD2, KNOWN_BASE_MODS, Repo, paramNames, joinPath, addWrap, EMPTY, plainWrap, ROUTER_CLASS, VERBS, GENERIC, VIEWSET_ACTIONS, DRF_BASES, ANNOTATED, CHECKS;
 var init_python = __esm({
   "engine/src/mapper/lang/python/index.ts"() {
+    init_limits();
     init_flow();
     init_summary_v1();
     init_facts();
@@ -16487,7 +17053,7 @@ var init_python = __esm({
     };
     positional = (pf, args) => args.filter((a) => !/^\s*\w+\s*=(?!=)/.test(pf.src.masked.slice(a.start, a.end)) && !/^\s*\*/.test(pf.src.masked.slice(a.start, a.end)));
     SIGN_IN_MODULE = /auth|login|jwt|security|principal|permission|^(?:django|rest_framework|fastapi|starlette|flask|ninja|allauth|guardian|functools|slowapi|drf)\w*(?:\.|$)/i;
-    ROLE_WORD = /\b[\w.]*(?:role|admin|superuser|staff|scope|perm)\w*/i;
+    ROLE_WORD2 = /\b[\w.]*(?:role|admin|superuser|staff|scope|perm)\w*/i;
     KNOWN_BASE_MODS = /^(django|rest_framework|fastapi|starlette|flask|pydantic|typing|typing_extensions|abc|enum|collections)(\.|$)/;
     Repo = class {
       files = /* @__PURE__ */ new Map();
@@ -16545,7 +17111,7 @@ var init_python = __esm({
           const imp = pf.imports.from.get(name);
           const f2 = imp ? this.resolve(file, imp.mod) : null;
           if (imp && f2) out = this.passedOn(f2, imp.name, depth + 1);
-          for (const m of out || imp ? [] : pf.imports.stars.slice(0, 40)) {
+          for (const m of out || imp ? [] : first(pf.imports.stars, 40)) {
             const g = this.resolve(file, m);
             if (g) out = this.passedOn(g, name, depth + 1);
             if (out) break;
@@ -16682,7 +17248,10 @@ var init_python = __esm({
       depsIn(pf, masked, depth = 0) {
         const out = [];
         for (const m of masked.matchAll(/\b(Depends|Security)\s*\(\s*([\w.]*)\s*(\(?)/g)) {
-          if (out.length >= 32) break;
+          if (out.length >= 32) {
+            reached();
+            break;
+          }
           const before = masked.slice(Math.max(0, m.index - 160), m.index);
           const param = /(\w+)\s*(?::[^=,()]*)?=\s*$/.exec(before)?.[1] ?? /(\w+)\s*:\s*Annotated\s*\[[^\]=]*$/.exec(before)?.[1] ?? null;
           const own2 = before.slice(Math.max(before.lastIndexOf(","), before.lastIndexOf("(")) + 1);
@@ -16700,15 +17269,22 @@ var init_python = __esm({
             }
             const args = masked.slice(open8, e);
             const scheme = SCHEME.exec(name.split(".").pop());
-            kind = scheme && !/auto_error\s*=\s*False/.test(args) ? scheme[1].startsWith("APIKey") ? "api_key" : "session" : "maybe";
+            kind = "maybe";
+            if (scheme && !/auto_error\s*=\s*False/.test(args)) {
+              out.push({ kind, param, name, scheme: true });
+              continue;
+            }
           } else kind = this.resolveDep(pf, name, depth);
-          out.push({ kind, param, name });
+          out.push({ kind, param, name, ...kind === "maybe" && name && this.isScheme(pf, name) ? { scheme: true } : {} });
         }
         let tries = 0;
         for (const m of masked.matchAll(/(?:^|[(,])\s*(\w+)\s*:\s*([A-Z]\w*)\s*(?=[,)=]|$)/g)) {
-          if (++tries > 32 || out.length >= 32) break;
+          if (++tries > 32 || out.length >= 32) {
+            reached();
+            break;
+          }
           const alias = this.aliasDeps(pf, m[2], depth);
-          for (const d of alias) out.push({ kind: d.kind, param: m[1], name: d.name });
+          for (const d of alias) out.push({ kind: d.kind, param: m[1], name: d.name, ...d.scheme ? { scheme: true } : {} });
         }
         return out;
       }
@@ -16720,9 +17296,9 @@ var init_python = __esm({
         const key = `${sym.file}#${sym.name}`;
         const hit = this.aliasMemo.get(key);
         if (hit) return hit;
-        const cut = [{ kind: "maybe", param: null, name: typeName }];
-        if (depth > 3 || --this.depBudget < 0) return cut;
-        this.aliasMemo.set(key, cut);
+        const cut2 = [{ kind: "maybe", param: null, name: typeName }];
+        if (depth > 3 || --this.depBudget < 0) return cut2;
+        this.aliasMemo.set(key, cut2);
         const at = this.assignment(sym.file, sym.name);
         const f2 = this.files.get(sym.file);
         let out = [];
@@ -16730,10 +17306,35 @@ var init_python = __esm({
         if (a && f2 && at !== null) {
           const open8 = at + a[0].length - 1;
           const close = pyMatchClose(f2.src, open8);
-          out = close < 0 || close - open8 > 2e3 ? cut : this.depsIn(f2, f2.src.masked.slice(open8, close), depth + 1).map((d) => ({ ...d, param: null }));
+          out = close < 0 || close - open8 > 2e3 ? cut2 : this.depsIn(f2, f2.src.masked.slice(open8, close), depth + 1).map((d) => ({ ...d, param: null }));
         }
         this.aliasMemo.set(key, out);
         return out;
+      }
+      /** `security = HTTPBearer()` of this repo. */
+      isScheme(pf, name) {
+        const sym = this.symbol(pf, name), at = sym && /^\w+$/.test(sym.name) ? this.assignment(sym.file, sym.name) : null, f2 = sym ? this.files.get(sym.file) : void 0;
+        const rhs = at !== null && f2 ? /^[ \t]*(?:\w+\.)*(\w+)[ \t]*\(/.exec(f2.src.masked.slice(at, at + 300)) : null;
+        return !!rhs && SCHEME.test(rhs[1]);
+      }
+      replaced = null;
+      /** `app.dependency_overrides[get_current_user] = lambda: ...` outside the tests: FastAPI calls the other function. */
+      overridden(name) {
+        if (!this.replaced) {
+          this.replaced = /* @__PURE__ */ new Set();
+          for (const [path, f2] of this.files) {
+            if (/(?:^|\/)(?:tests?|testing)\/|(?:^|\/)(?:test_[^/]*|conftest)\.py$|_test\.py$/.test(path)) continue;
+            for (const m of f2.src.masked.matchAll(/\bdependency_overrides\b[ \t]*(\[[ \t]*([\w.]+)[ \t]*\][ \t]*=(?!=)|=(?!=)|\.(?:update|setdefault|__setitem__)\b)/g)) this.replaced.add(m[2]?.split(".").pop() ?? "*");
+          }
+        }
+        return this.replaced.has("*") || this.replaced.has(name);
+      }
+      /** does `test_func`, or what `user_passes_test` is given, say yes to signed-in people only? */
+      asksWho(pf, masked) {
+        const back = /^\s*lambda\b[^:\n]*:([\s\S]*)$/.exec(masked)?.[1], returns = back !== void 0 ? [back] : [...masked.matchAll(/^[ \t]*return\b[ \t]*([^\n]*)/gm)].map((x) => x[1]);
+        void pf;
+        const good = (x) => x.split(/\bor\b/).every((part) => !/^[\s(]*not\b/.test(part) && /\.(?:is_authenticated|is_staff|is_superuser|is_admin|is_\w*(?:member|owner|moderator|editor|manager)\w*|has_\w+|role|groups|user_permissions|can_\w+)\b|(?:==|\bin\b)[ \t]*(?:self\.)?request\.user\b(?!\.)|(?:request\.user|\buser|\bu)[ \t]*(?:==|\bin\b)|\bsuper\s*\(/.test(part));
+        return returns.length > 0 && returns.some(good) && returns.every((x) => good(x) || /^\s*False\b/.test(x));
       }
       /** the dependency's code is in the repo and does not do what its name says (`get_current_user` that may return None, a
        *  `require_admin` that asks for no role). */
@@ -16750,6 +17351,11 @@ var init_python = __esm({
        *  unknown get to the call of the handler. Code that cannot be followed is not trusted either. */
       hollowDecorator(pf, masked) {
         const n = /^@\s*([\w.]+)/.exec(masked)?.[1];
+        if (n && /(?:^|\.)user_passes_test$/.test(n)) {
+          const arg = /^@\s*[\w.]+\s*\(\s*([\s\S]*)\)\s*$/.exec(masked)?.[1] ?? "", fn = /^(\w+)\s*(?:,|$)/.exec(arg)?.[1];
+          const s2 = fn ? this.symbol(pf, fn) : null, f22 = s2 ? this.files.get(s2.file) : void 0, d2 = s2 && f22 ? this.def(s2.file, s2.name, "def") : null;
+          return (d2 && f22 ? this.asksWho(f22, f22.src.masked.slice(d2.at, d2.body.end)) : this.asksWho(pf, arg.replace(/,[ \t]*(?:login_url|redirect_field_name)[ \t]*=[\s\S]*$/, ""))) ? [] : ["user_passes_test"];
+        }
         if (!n || !DEP_AUTHISH.test(n) && !/user|require|session|role|member|staff|owner|guard|protect|secur/i.test(n)) return [];
         const sym = n ? this.symbol(pf, n) : null, f2 = sym ? this.files.get(sym.file) : void 0;
         const d = sym && f2 ? this.def(sym.file, sym.name, "def") : null;
@@ -16770,7 +17376,7 @@ var init_python = __esm({
       resolveDep(pf, name, depth) {
         if (depth > 3) return "maybe";
         const sym = this.symbol(pf, name);
-        if (!sym || !/^\w+$/.test(sym.name)) return "maybe";
+        if (!sym || !/^\w+$/.test(sym.name) || this.overridden(sym.name) || this.overridden(name)) return "maybe";
         const key = `${sym.file}#${sym.name}`;
         const hit = this.depMemo.get(key);
         if (hit) return hit;
@@ -16793,6 +17399,8 @@ var init_python = __esm({
           if (is401(code.slice(m.index, Math.min(nl < 0 ? code.length : nl, m.index + 300)))) return true;
           const at = /^\w+$/.test(m[1]) ? this.assignment(f2.path, m[1]) : null;
           if (at !== null && is401(f2.src.code.slice(at, at + 200))) return true;
+          const here = /^\w+$/.test(m[1]) ? new RegExp(`^[ \\t]+${m[1]}[ \\t]*=(?!=)`, "m").exec(body) : null;
+          if (here && is401(code.slice(here.index, here.index + 200))) return true;
         }
         return false;
       }
@@ -16803,9 +17411,7 @@ var init_python = __esm({
           const rhs = /^[ \t]*(?:\w+\.)*(\w+)[ \t]*\(/.exec(f2.src.masked.slice(at, at + 300));
           const scheme = rhs ? SCHEME.exec(rhs[1]) : null;
           if (!rhs || !scheme) return "maybe";
-          const args = pySplitArgs(f2.src, at + rhs[0].length - 1) ?? [];
-          if (args.some((x) => /\bauto_error\s*=\s*False\b/.test(f2.src.masked.slice(x.start, x.end)))) return "maybe";
-          return scheme[1].startsWith("APIKey") ? "api_key" : "session";
+          return "maybe";
         }
         const d = this.def(file, name);
         if (!d || d.kind !== "def" || !d.paren) return "maybe";
@@ -17191,7 +17797,10 @@ function ownerFinderArgs(masked) {
       } else if (c === "\n" && depth === 1 && k2 > open8 + 300) break;
     }
     if (close > 0) out.push(masked.slice(open8 + 1, close));
-    if (out.length > 200) break;
+    if (out.length > 200) {
+      reached();
+      break;
+    }
   }
   return out;
 }
@@ -17367,6 +17976,7 @@ function jvmFactsFor(h, sig) {
 var SIG3, ADMIN_NAMED2, ADMIN_ATTR2, ADMIN_ROLE2, APIKEY_NAMED2, SESSION_FIXED, PRINCIPAL_OR_DENY, DENY2, DENY_AUTH, AUTH_WRAP_WORD, AUTH_BODY_WORD, AUTHISH_FIXED, AUTH_ANNO_NAME, authishBody, authishWrap, OWNER_MENTION2, OWNER_ACCESSOR, DOT_CALL, OWNER_WORD, DB_BY_ID3, MONEY3, CREDITS3, AI3, PERSONAL3, PERSONAL_SEGMENT3, PERSONAL_MODEL3, CREDS3, UPLOAD3, VALIDATES3, RAW_BODY, RAW_READ, TYPED_RECEIVE, JVM_RATE, IDEMP3, ADMIN_NAME, ANON_NAME, ROLE_NAME, quoted, rank;
 var init_facts3 = __esm({
   "engine/src/mapper/lang/jvm/facts.ts"() {
+    init_limits();
     init_flow();
     init_summary_v1();
     SIG3 = /\bWebhook\.constructEvent\s*\(|\bMessageDigest\.isEqual\s*\(|\bverify(Signature|Webhook\w*|Header)\s*\(|\bvalidateSignature\s*\(|\bsvix\b|\bWebhooks?\s*\([^)\n]{0,200}\)\s*\.verify\s*\(|\bwebhook\w*\.verify\s*\(/;
@@ -18103,10 +18713,10 @@ function mapSpringFunctional(jf, all, homes, cover2, emit2) {
   for (const g of m.matchAll(/(?:\.\s*path|\bnest)\s*\(/g)) {
     const a = argsAt(g.index + g[0].length - 1);
     if (!a || a.spans.length < 2) continue;
-    const first = a.spans[0], t = m.slice(first.start, first.end);
+    const first2 = a.spans[0], t = m.slice(first2.start, first2.end);
     const inner = /^\s*(?:RequestPredicates\s*\.\s*)?path\s*\(/.exec(t);
-    const plain2 = inner ? argsAt(first.start + inner[0].length - 1) : null;
-    const prefix = inner ? plain2 && plain2.spans.length === 1 && m.slice(plain2.end, first.end).trim() === "" ? lit(plain2.spans[0]) : null : /^\s*(?:RequestPredicates\s*\.\s*)?(?:accept|contentType)\s*\([^()]*\)\s*$/.test(t) ? "" : lit(first);
+    const plain2 = inner ? argsAt(first2.start + inner[0].length - 1) : null;
+    const prefix = inner ? plain2 && plain2.spans.length === 1 && m.slice(plain2.end, first2.end).trim() === "" ? lit(plain2.spans[0]) : null : /^\s*(?:RequestPredicates\s*\.\s*)?(?:accept|contentType)\s*\([^()]*\)\s*$/.test(t) ? "" : lit(first2);
     groups.push({ at: { start: g.index, end: a.end }, prefix });
   }
   const beans = [];
@@ -19227,7 +19837,10 @@ function mapGo(files) {
       const name = c[2];
       if (seen.has(c[0]) || /^(?:if|for|switch|return|func|string|len|append|make|panic)$/.test(name)) continue;
       seen.add(c[0]);
-      if (seen.size > 40) break;
+      if (seen.size > 40) {
+        reached();
+        break;
+      }
       const ds = c[1] && c[1] === fn.recvName && fn.recv ? methodsOf(fn.gf, fn.recv, name) : c[1] ? [] : funcsFor(fn.gf, name);
       if (ds.length !== 1 || ds[0].key === fn.key) continue;
       const d = ds[0], b = d.gf.src.masked.slice(d.body.start, Math.min(d.body.end, d.body.start + BODY_CAP));
@@ -19247,10 +19860,10 @@ function mapGo(files) {
     let t = bodyTraits.get(fn.key);
     if (!t) {
       let b = fn.gf.src.masked.slice(fn.body.start, Math.min(fn.body.end, fn.body.start + BODY_CAP));
-      let cut = fn.body.end - fn.body.start > BODY_CAP;
+      let cut2 = fn.body.end - fn.body.start > BODY_CAP;
       const seen = /* @__PURE__ */ new Set([fn.key]);
       let todo = [fn];
-      for (let hop = 0; hop < 3 && todo.length && !cut; hop++) {
+      for (let hop = 0; hop < 3 && todo.length && !cut2; hop++) {
         const next = [];
         for (const f2 of todo) {
           if (!f2.recv || !f2.recvName) continue;
@@ -19260,7 +19873,7 @@ function mapGo(files) {
             if (d.length !== 1 || seen.has(d[0].key)) continue;
             seen.add(d[0].key);
             if (seen.size > 24 || d[0].body.end - d[0].body.start > BODY_CAP) {
-              cut = true;
+              cut2 = true;
               break;
             }
             next.push(d[0]);
@@ -19271,10 +19884,81 @@ function mapGo(files) {
       }
       b = b.replace(/\b(?:slog|log|logger|zap)\.\w+\([^()\n]*\)/g, " ");
       const soft = !gateHolds(fn);
-      t = { rejects: !cut && !soft && (REJECTS.test(b) || LIB_GUARD.test(b)), pathSkip: cut || PATH_SKIP.test(b), gate: cut || MAYBE_GATE.test(b), says401: !cut && !soft && SAYS_4012.test(b) };
+      t = { rejects: !cut2 && !soft && (REJECTS.test(b) || LIB_GUARD.test(b)), pathSkip: cut2 || PATH_SKIP.test(b), gate: cut2 || MAYBE_GATE.test(b), says401: !cut2 && !soft && SAYS_4012.test(b) };
       bodyTraits.set(fn.key, t);
     }
     return t;
+  };
+  const saysYesOnlyTo = (body, names) => {
+    const P = `\\b(?:${names.join("|")})\\b`, CALL2 = `[\\w.]*(?:Compare|Equal|[vV]alid|[vV]erify|[cC]heck|[lL]ookup|[fF]ind|[gG]et|[eE]xist|[mM]atch)\\w*\\s*\\((?=[^{}\\n]{0,300}${P})[^{}\\n]{0,400}?\\)`;
+    const EMPTY5 = `(?:""|\`\`|nil\\b|\\d|len\\b|true\\b|false\\b|[\\w.]*(?:Request|Query|Header|Param|Form|Cookie)\\w*\\s*\\()`;
+    const got = [...body.matchAll(new RegExp(`(?:^|[\\n;{]|\\bif\\s)\\s*((?:\\w+\\s*,\\s*){0,2}\\w+)\\s*:?=(?!=)\\s*(?:${CALL2}|\\w+\\[\\s*${P}\\s*\\])`, "g"))].flatMap((x) => x[1].split(",").map((y) => y.trim())).filter((x) => x !== "_");
+    const OK = got.filter((x) => !/^err/i.test(x)).map((x) => `(?<![\\w.!])${x}\\b(?!\\s*[=!]=)|\\b${x}\\s*!=\\s*nil\\b`), ERR = got.filter((x) => /^err/i.test(x));
+    const yes = new RegExp([`(?<!len\\(\\s*)${P}\\s*==\\s*(?!${EMPTY5})[\\w"\`]`, `(?<![\\w")\`])(?!${EMPTY5})[\\w.]+(?:\\(\\s*"[^"\\n]*"\\s*\\))?\\s*==\\s*${P}`, `(?<![!\\w.])${CALL2}(?!\\s*(?:==\\s*0|!=\\s*1))`, ...OK, ...ERR.map((x) => `\\b${x}\\s*==\\s*nil\\b`)].join("|"));
+    const no = new RegExp([`(?<!len\\(\\s*)${P}\\s*!=\\s*(?!${EMPTY5})[\\w"\`]`, `(?<![\\w")\`])(?!${EMPTY5})[\\w.]+(?:\\(\\s*"[^"\\n]*"\\s*\\))?\\s*!=\\s*${P}`, `!\\s*${CALL2}`, `${CALL2}\\s*(?:==\\s*0|!=\\s*1)\\b`, ...got.filter((x) => !/^err/i.test(x)).map((x) => `!\\s*${x}\\b|\\b${x}\\s*==\\s*nil\\b`), ...ERR.map((x) => `\\b${x}\\s*!=\\s*nil\\b`)].join("|"));
+    const only = (cond) => yes.test(cond) && !/\|\|/.test(cond);
+    let n = 0;
+    for (const r of body.matchAll(/\breturn\s+([^\n;}]*)/g)) {
+      const first2 = splitTop7(r[1])[0].trim();
+      if (/^false\b/.test(first2)) continue;
+      n++;
+      if (first2 !== "true") {
+        if (only(first2)) continue;
+        if (!/^(?:true|ok|valid)$/.test(first2) || !got.includes(first2)) return false;
+        continue;
+      }
+      const before = body.slice(0, r.index), open8 = enclosing(before);
+      const head = open8 >= 0 ? /\bif\b([^{}]*)$/.exec(before.slice(0, open8))?.[1] : void 0;
+      if (head !== void 0 && only(head)) continue;
+      if ([...before.matchAll(/\bif\b([^{}]*)\{[^{}]*\breturn\s+false\b[^{}]*\}/g)].some((x) => no.test(x[1]) && !/&&/.test(x[1]))) continue;
+      return false;
+    }
+    return n > 0;
+  };
+  const blockOf = (t, open8) => {
+    let d = 0, i = open8;
+    for (; i < t.length; i++) {
+      if (t[i] === "{") d++;
+      else if (t[i] === "}" && --d === 0) break;
+    }
+    return t.slice(open8 + 1, i);
+  };
+  const splitTop7 = (t) => {
+    const out = [];
+    let d = 0, from = 0;
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if ("([{".includes(c)) d++;
+      else if (")]}".includes(c)) d--;
+      else if (c === "," && d === 0) {
+        out.push(t.slice(from, i));
+        from = i + 1;
+      }
+    }
+    out.push(t.slice(from));
+    return out;
+  };
+  const enclosing = (t) => {
+    let d = 0;
+    for (let i = t.length - 1; i >= 0; i--) {
+      if (t[i] === "}") d++;
+      else if (t[i] === "{" && d-- === 0) return i;
+    }
+    return -1;
+  };
+  const asksKey = (gf, masked, sc) => {
+    let fn = /\bfunc\s*\(([^()]*)\)[^{]{0,80}\{/.exec(masked), body = fn ? blockOf(masked, fn.index + fn[0].length - 1) : "", params = fn?.[1] ?? "";
+    if (!fn) {
+      const n = /\bValidator\s*:\s*([\w.]+)|(?:KeyAuth|BasicAuth)\s*\(\s*([\w.]+)\s*\)/.exec(masked), name = n?.[1] ?? n?.[2];
+      if (!name) return !/\bValidator\s*:/.test(masked);
+      const d = named2(gf, name, sc);
+      if (d.length !== 1) return false;
+      params = d[0].gf.src.masked.slice(d[0].params.start, d[0].params.end).replace(/^\(|\)$/g, "");
+      body = d[0].gf.src.masked.slice(d[0].body.start + 1, d[0].body.end);
+    }
+    const names = [...params.matchAll(/(?:^|,)\s*(\w+)/g)].map((x) => x[1]).filter((x) => !/^(?:c|ctx|_)$/.test(x));
+    if (!names.length) return false;
+    return saysYesOnlyTo(body, names);
   };
   const classify = (gf, s, sc) => {
     const t = text6(gf, { start: s.start, end: Math.min(s.end, s.start + PIECE_CAP) });
@@ -19289,6 +19973,7 @@ function mapGo(files) {
     })) {
       return { ...EMPTY3, posMasked: t.masked + "\nRequireAuth", posCode: t.code + "\nRequireAuth" };
     }
+    if (!fns.length && /KeyAuth|keyauth|BasicAuth|basicauth/.test(name) && !asksKey(gf, t.masked, sc)) return { ...EMPTY3, weak: t.masked };
     if (NAMED_GUARD.test(name)) {
       if (!fns.length || fns.every((fn) => {
         const x = traitsOf(fn);
@@ -19305,8 +19990,8 @@ function mapGo(files) {
     let r = handlerMemo.get(fn.key);
     if (!r) {
       const s = { start: fn.params.start, end: fn.body.end };
-      const cut = s.end - s.start > BODY_CAP;
-      r = { ...text6(fn.gf, { start: s.start, end: cut ? s.start + BODY_CAP : s.end }), bodyKnown: !cut, mw: EMPTY3, imports: fn.gf.importPaths, file: fn.gf.path };
+      const cut2 = s.end - s.start > BODY_CAP;
+      r = { ...text6(fn.gf, { start: s.start, end: cut2 ? s.start + BODY_CAP : s.end }), bodyKnown: !cut2, mw: EMPTY3, imports: fn.gf.importPaths, file: fn.gf.path };
       handlerMemo.set(fn.key, r);
     }
     return r;
@@ -19327,8 +20012,8 @@ function mapGo(files) {
       const key = `${gf.path}@${a}:${s.end}`;
       let r = handlerMemo.get(key);
       if (!r) {
-        const cut = s.end - a > BODY_CAP;
-        r = { ...text6(gf, { start: a, end: cut ? a + BODY_CAP : s.end }), bodyKnown: !cut, mw: EMPTY3, imports: gf.importPaths };
+        const cut2 = s.end - a > BODY_CAP;
+        r = { ...text6(gf, { start: a, end: cut2 ? a + BODY_CAP : s.end }), bodyKnown: !cut2, mw: EMPTY3, imports: gf.importPaths };
         handlerMemo.set(key, r);
       }
       return r;
@@ -19831,23 +20516,23 @@ function mapGo(files) {
     busy.add(n);
     const node2 = nodes[n];
     const out = [];
-    let cut = node2.overflow;
+    let cut2 = node2.overflow;
     if (node2.root && node2.edges.length === 0) out.push({ prefix: "", pos: EMPTY3, key: `${n}.r` });
     for (const e of node2.edges) {
       if (out.length >= MAX_MOUNTS2) {
-        cut = true;
+        cut2 = true;
         break;
       }
       for (const p of paths(e.parent)) {
         if (out.length >= MAX_MOUNTS2) {
-          cut = true;
+          cut2 = true;
           break;
         }
         const prefix = p.prefix === null || e.prefix === null ? null : joinPath3(p.prefix, e.prefix);
         out.push({ prefix, pos: join22(join22(p.pos, e.pos < 0 ? EMPTY3 : usesAt(e.parent, e.pos, e.file).p), e.mw), key: `${n}.${out.length}` });
       }
     }
-    if (cut || !out.length) out.push({ prefix: null, pos: EMPTY3, key: `${n}.x` });
+    if (cut2 || !out.length) out.push({ prefix: null, pos: EMPTY3, key: `${n}.x` });
     busy.delete(n);
     memo3.set(n, out);
     return out;
@@ -20105,6 +20790,7 @@ function bodyMethods(masked, code) {
 var MAX_MOUNTS2, MOUNT_BUDGET2, MAX_USES, PIECE_CAP, BODY_CAP, MAX_NEST, MAX_PARAM_EDGES, EMPTY3, OVERFLOW, W, join22, asWeak, CTORS, ROUTER_TYPE, HANDLER_TYPE, UNSUPPORTED, SERVE, methodEnum, firstResult;
 var init_go = __esm({
   "engine/src/mapper/lang/go/index.ts"() {
+    init_limits();
     init_flow();
     init_summary_v1();
     init_facts();
@@ -20285,13 +20971,13 @@ function prepareCs(text6) {
       continue;
     }
     const start = prefixStart(i);
-    const first = opener(start, i);
-    const stack = [first.ctx];
-    let j = start + first.len;
+    const first2 = opener(start, i);
+    const stack = [first2.ctx];
+    let j = start + first2.len;
     const bodyStart = j;
     let hasExpr = false;
     let bodyEnd = n;
-    let unsure = first.bad;
+    let unsure = first2.bad;
     let listTo = -1;
     let fileListed = false;
     const holes = [];
@@ -20517,11 +21203,11 @@ function prepareCs(text6) {
       unsure = true;
       if (end >= n && !fileListed) broken.push(start);
     }
-    if (first.ctx.dollars) tpls.push(listTo > end ? { start, end, holes, unsure, to: Math.min(listTo, n) } : { start, end, holes, unsure });
+    if (first2.ctx.dollars) tpls.push(listTo > end ? { start, end, holes, unsure, to: Math.min(listTo, n) } : { start, end, holes, unsure });
     blank(bodyStart, bodyEnd, false);
     let value = text6.slice(bodyStart, bodyEnd);
-    if (first.ctx.verbatim) value = value.replace(/""/g, '"');
-    else if (!first.ctx.raw) value = value.replace(/\\(.)/g, (_m, x) => x === "n" ? "\n" : x === "t" ? "	" : x);
+    if (first2.ctx.verbatim) value = value.replace(/""/g, '"');
+    else if (!first2.ctx.raw) value = value.replace(/\\(.)/g, (_m, x) => x === "n" ? "\n" : x === "t" ? "	" : x);
     literals.push({ start, end, quote: '"', value, hasExpr });
     i = end;
   }
@@ -20530,11 +21216,11 @@ function prepareCs(text6) {
     broken.push(s);
   }
   if (ifs > MAX_IF_GROUPS || cond.length > MAX_IF_GROUPS) {
-    const first = broken.length ? broken[0] : 0;
+    const first2 = broken.length ? broken[0] : 0;
     cond.length = 0;
     cond.push([0, n]);
     broken.length = 0;
-    broken.push(first);
+    broken.push(first2);
   }
   return { code: code.join(""), masked: masked.join(""), literals, lineStarts, cond, broken, tpls };
 }
@@ -21085,20 +21771,20 @@ function mapDotnet(files) {
   const uncovered = [];
   const cover2 = (file, line, reason, method) => uncovered.push(method ? { file, line, reason, method } : { file, line, reason });
   for (const f2 of cs) {
-    let first = -1;
-    for (const b of f2.src.broken) if (first < 0 || b < first) first = b;
+    let first2 = -1;
+    for (const b of f2.src.broken) if (first2 < 0 || b < first2) first2 = b;
     for (let k2 = 0; k2 < f2.pair.length; k2++) if (f2.src.masked[k2] === "{" && f2.pair[k2] < 0) {
-      if (first < 0 || k2 < first) first = k2;
+      if (first2 < 0 || k2 < first2) first2 = k2;
       break;
     }
-    if (first >= 0) cover2(f2.path, lineAt2(f2.src, first), "unparsed_export");
+    if (first2 >= 0) cover2(f2.path, lineAt2(f2.src, first2), "unparsed_export");
   }
   const validated = /* @__PURE__ */ new Set();
   const adminPolicies = /* @__PURE__ */ new Set(), loosePolicies = /* @__PURE__ */ new Set(), knownPolicies = /* @__PURE__ */ new Set();
   const constText = /* @__PURE__ */ new Map(), constName2 = /* @__PURE__ */ new Map();
   for (const f2 of cs) for (const k2 of f2.src.code.matchAll(/\bconst\s+string\s+(\w{1,200})\s*=\s*"([^"\n]{1,200})"/g)) {
-    constText.set(k2[1], [...constText.get(k2[1]) ?? [], k2[2]].slice(0, 20));
-    constName2.set(k2[2], [...constName2.get(k2[2]) ?? [], k2[1]].slice(0, 20));
+    constText.set(k2[1], first([...constText.get(k2[1]) ?? [], k2[2]], 20));
+    constName2.set(k2[2], first([...constName2.get(k2[2]) ?? [], k2[1]], 20));
   }
   let weak = "";
   for (const f2 of cs) {
@@ -21107,13 +21793,13 @@ function mapDotnet(files) {
     for (const p of m.matchAll(/\bAdd(?:Policy)\s*\(/g)) {
       const o = p.index + p[0].length - 1;
       const args = splitTop(m, f2.pair, o);
-      const first = args && args.length ? argLiteral2(f2, args[0]) ?? policyName(f2.src.code.slice(args[0].start, args[0].end)) : null;
+      const first2 = args && args.length ? argLiteral2(f2, args[0]) ?? policyName(f2.src.code.slice(args[0].start, args[0].end)) : null;
       const body = f2.src.code.slice(o, f2.pair[o] + 1);
-      if (first === null) {
+      if (first2 === null) {
         if (LOOSE_POLICY.test(body)) loosePolicies.add("");
         continue;
       }
-      const names = [first, ...constText.get(first) ?? [], ...constName2.get(first) ?? []], nm = first;
+      const names = [first2, ...constText.get(first2) ?? [], ...constName2.get(first2) ?? []], nm = first2;
       for (const n of names) knownPolicies.add(n);
       if (LOOSE_POLICY.test(body) && !/\bRequire(?:AuthenticatedUser|Role|Claim|UserName)\s*\(/.test(body)) for (const n of names) loosePolicies.add(n);
       if (/\bRequireRole\s*\(|\bRequireClaim\s*\(\s*(ClaimTypes\s*\.\s*Role|"role")/.test(body) || /admin|owner|superuser|staff/i.test(nm)) adminPolicies.add(nm);
@@ -21426,6 +22112,7 @@ function mapDotnet(files) {
 var MAX_DEPTH4, RESOLVE_BUDGET, VERBS2, HTTP_ATTR, FRAMEWORK_OWNED, MAP_CALL, ROOT_CALL, CONVENTION, AUTHISH_NAME, ENDPOINT_TYPES, text3, handlerText, addWrap2, EMPTY4, dirOf, CONTROL_PAREN, CONTROL_WORD, scopeSpan, Repo2, paramNames3, positional2, STRICT_POLICY, LOOSE_POLICY;
 var init_dotnet = __esm({
   "engine/src/mapper/lang/dotnet/index.ts"() {
+    init_limits();
     init_summary_v1();
     init_facts();
     init_source();
@@ -22389,9 +23076,9 @@ function indexFile5(f2) {
     }
   });
   for (const c of rf.classes) {
-    c.stmts = statements(rf, stmtEnd(src.masked, c.block.start), innerEnd(rf, c.block));
+    c.stmts = statements2(rf, stmtEnd(src.masked, c.block.start), innerEnd(rf, c.block));
     const inc = c.stmts.find((s) => s.head === "included" && s.block);
-    if (inc) c.included = statements(rf, inc.block.start + 2, innerEnd(rf, inc.block));
+    if (inc) c.included = statements2(rf, inc.block.start + 2, innerEnd(rf, inc.block));
   }
   return rf;
 }
@@ -22407,7 +23094,7 @@ function firstBlockFrom(blocks, from) {
   }
   return lo;
 }
-function statements(rf, from, to) {
+function statements2(rf, from, to) {
   const { masked, blocks } = rf.src;
   const out = [];
   let k2 = from;
@@ -22457,12 +23144,12 @@ function parseVal(rf, a, b, depth = 0) {
   const l = literalAt(rf.src, a);
   if (l && l.start === a && l.end === b) {
     if (l.hasExpr) return { t: "dyn", raw: head };
-    if (l.kind === "words" || l.kind === "symbols") return { t: "list", v: l.value.split(/\s+/).filter(Boolean).slice(0, 200) };
+    if (l.kind === "words" || l.kind === "symbols") return { t: "list", v: first(l.value.split(/\s+/).filter(Boolean), 200) };
     if (l.kind === "str") return { t: "str", v: l.value };
     return { t: "dyn", raw: head };
   }
   if (m[a] === "[" && m[b - 1] === "]" && depth < 4) {
-    const items2 = splitTop2(m, a + 1, b - 1).slice(0, 200).map((s) => parseVal(rf, s.start, s.end, depth + 1));
+    const items2 = first(splitTop2(m, a + 1, b - 1), 200).map((s) => parseVal(rf, s.start, s.end, depth + 1));
     const out = [];
     for (const it of items2) {
       if (it.t === "sym" || it.t === "str") out.push(it.v);
@@ -22485,7 +23172,7 @@ function parseArgs(rf, from, to) {
     }
   }
   const out = [];
-  for (const s of splitTop2(m, a, to).slice(0, 64)) {
+  for (const s of first(splitTop2(m, a, to), 64)) {
     let p = s.start;
     while (p < s.end && /\s/.test(m[p])) p++;
     const head = m.slice(p, Math.min(s.end, p + 80));
@@ -22582,7 +23269,7 @@ function mapRubyUnsafe(files) {
   }
   for (const f2 of rfs) {
     if (!CONFIG_RU.test(f2.path) || !f2.src.blocksOk) continue;
-    for (const st of statements(f2, 0, f2.src.masked.length)) {
+    for (const st of statements2(f2, 0, f2.src.masked.length)) {
       if (st.head === "map") coverOnce(ctx, f2.path, st.line, "mount_unresolved");
       else if (st.head === "use") {
         const v = positional3(argsOf(f2, st))[0];
@@ -22920,7 +23607,7 @@ function walkRoutes(ctx, rc, rf, from, to, sc, depth) {
     return;
   }
   if (spent(ctx, rf.path, line)) return;
-  const st = statements(rf, from, to);
+  const st = statements2(rf, from, to);
   ctx.steps += st.length + 1;
   for (const s of st) routeStmt(ctx, rc, rf, s, sc, depth);
 }
@@ -23165,21 +23852,21 @@ function verbRoute(ctx, rc, s, at, h, args, sc) {
   for (const b of bad) cover(ctx, at.file, at.line, "unsupported_method", b.slice(0, 16));
   if (!methods.length) return;
   const pair2 = args.find((a) => a.pathKey);
-  const first = positional3(args)[0];
+  const first2 = positional3(args)[0];
   let path = null, symName = null, to = str2(opt(args, "to"));
   if (pair2) {
     path = str2(pair2.pathKey);
     if (pair2.val.t === "str") to = pair2.val.v;
     else if (pair2.val.t !== "sym") to = null;
-  } else if (first) {
-    if (first.val.t === "str") path = first.val.v;
-    else if (first.val.t === "sym") {
-      path = first.val.v;
-      symName = first.val.v;
+  } else if (first2) {
+    if (first2.val.t === "str") path = first2.val.v;
+    else if (first2.val.t === "sym") {
+      path = first2.val.v;
+      symName = first2.val.v;
     }
   }
   const toVal = pair2 ? pair2.val : opt(args, "to");
-  const dynamicPath = sc.dynamic || path === null || first && first.val.t === "dyn" || pair2 && pair2.pathKey.t === "dyn";
+  const dynamicPath = sc.dynamic || path === null || first2 && first2.val.t === "dyn" || pair2 && pair2.pathKey.t === "dyn";
   if (dynamicPath) {
     for (const m of methods) cover(ctx, at.file, at.line, "dynamic_path", m);
     return;
@@ -23255,14 +23942,14 @@ function mapSinatraFile(ctx, rf, find2, lineOf4) {
     const from = stmtEnd(rf.src.masked, c.block.start), to = innerEnd(rf, c.block);
     const line = lineOf4(c);
     if (line === null) {
-      for (const s of statements(rf, from, to)) if (SINATRA_VERBS.has(s.head)) coverOnce(ctx, rf.path, s.line, "mount_unresolved", VERB3[s.head]);
+      for (const s of statements2(rf, from, to)) if (SINATRA_VERBS.has(s.head)) coverOnce(ctx, rf.path, s.line, "mount_unresolved", VERB3[s.head]);
       continue;
     }
     const inherited = [], globals = [];
     for (const a of line) {
       const af = stmtEnd(a.file.src.masked, a.block.start), ab = innerEnd(a.file, a.block);
       globals.push(...usesOf(a.file, af, ab));
-      inherited.push(...filtersOf(a.file, statements(a.file, af, ab), [], find2));
+      inherited.push(...filtersOf(a.file, statements2(a.file, af, ab), [], find2));
     }
     globals.push(...usesOf(rf, from, to));
     walkSinatra(ctx, rf, from, to, [], inherited, globals, find2, 0, false);
@@ -23270,7 +23957,7 @@ function mapSinatraFile(ctx, rf, find2, lineOf4) {
 }
 function usesOf(rf, a, b) {
   const out = [];
-  for (const s of statements(rf, a, b)) {
+  for (const s of statements2(rf, a, b)) {
     if (s.head !== "use") continue;
     const v = positional3(argsOf(rf, s))[0];
     const nm = v ? constName(v.val) : null;
@@ -23319,7 +24006,7 @@ function walkSinatra(ctx, rf, from, to, prefix, inherited, globals, find2, depth
     coverOnce(ctx, rf.path, lineAt2(rf.src, from), "mount_unresolved");
     return;
   }
-  const stmts = statements(rf, from, to);
+  const stmts = statements2(rf, from, to);
   ctx.steps += stmts.length + 1;
   const filters = [...inherited, ...filtersOf(rf, stmts, prefix, find2)];
   for (const s of stmts) {
@@ -23379,6 +24066,7 @@ function walkSinatra(ctx, rf, from, to, prefix, inherited, globals, find2, depth
 var MAX_EXPANDED3, MAX_DEPTH5, MAX_DRAW, MAX_SEGS, MAX_STEPS, RAILS_ROOTS, BENIGN_INCLUDE, AUTHISH_CONST, CLEAR_CALLBACKS, BEFORE, SKIP, VERB3, MAYBE, HEAD_CLASS, ARGS, opt, positional3, str2, list, constName, text4, defText, ROUTES_FILE, CONFIG_RU, DEF_KIND, DEF_ASKS, ASKS, UNREAD_HOOK, CANCAN_SKIP, camel, SINATRA_FILE, SINATRA_VERBS, SINATRA_BASE;
 var init_ruby = __esm({
   "engine/src/mapper/lang/ruby/index.ts"() {
+    init_limits();
     init_flow();
     init_summary_v1();
     init_facts();
@@ -23797,7 +24485,10 @@ function phpCheck(masked, code, hit) {
   for (const m of masked.matchAll(/\b(if|elseif|abort_if|abort_unless|throw_if|throw_unless)\s*\(/g)) {
     const open8 = m.index + m[0].length - 1;
     const close = closeOf3(t, open8);
-    if (close < 0 || close - open8 > COND_MAX) continue;
+    if (close < 0 || close - open8 > COND_MAX) {
+      if (close >= 0) reached();
+      continue;
+    }
     const isIf = m[1] === "if" || m[1] === "elseif";
     const ce = isIf ? close - 1 : firstArgEnd(masked, t, open8, close);
     if (!hit(masked.slice(open8, ce), code.slice(open8, ce))) continue;
@@ -23839,14 +24530,14 @@ function phpHandlerFacts(h, sig) {
   const tags = new Set(h.shape.filter((s) => s.startsWith("lit:")).map((s) => s.slice(4)));
   const b = h.scan ?? scanBody(h.code, h.masked);
   let guard = "unknown";
-  const inside = b.signature || b.admin || b.apiKey || b.session;
-  const proven = inside ? proof(h.code, h.masked, "php") : null;
+  const inside2 = b.signature || b.admin || b.apiKey || b.session;
+  const proven = inside2 ? proof(h.code, h.masked, "php") : null;
   const held = proven === null ? null : provenKind(proven, b.signature ? "signature" : b.admin ? "admin" : b.apiKey ? "api_key" : "session");
   if (k2.has("signature") || held === "signature") guard = "signature";
   else if (k2.has("admin") || held === "admin") guard = "admin";
   else if (k2.has("api_key") || held === "api_key") guard = "api_key";
   else if (k2.has("session") || held === "session") guard = "session";
-  else if (h.bodyKnown && !inside && !k2.has("maybe") && !h.weak && !sig.globalWeak && !b.authish) guard = "none";
+  else if (h.bodyKnown && !inside2 && !k2.has("maybe") && !h.weak && !sig.globalWeak && !b.authish) guard = "none";
   const t = /* @__PURE__ */ new Set();
   if (b.money || tags.has("billing")) t.add("money");
   if (b.credits) t.add("credits");
@@ -23898,6 +24589,7 @@ function ownerScoped5(code, extra) {
 var SIG7, SIG_COND, ADMIN_ATTR5, ADMIN_CODE, ADMIN_DIRECT, SESSION_DIRECT, SESSION_COND, APIKEY_COND, DENY6, AUTHISH2, OWNER_KEY4, SIGNED_IN2, OWNER_MENTION6, POLICY, DB_BY_ID7, MONEY6, CREDITS7, AI7, AI_URL, AI_IMPORT4, PERSONAL7, PERSONAL_KEY, PERSONAL_SEGMENT7, PERSONAL_MODEL7, CREDS7, CREDS_KEY, UPLOAD7, VALIDATES7, READS_INPUT5, RATE5, IDEMP7, PHP_RATE_ANYWHERE, COND_MAX;
 var init_facts7 = __esm({
   "engine/src/mapper/lang/php/facts.ts"() {
+    init_limits();
     init_flow();
     init_summary_v1();
     init_source2();
@@ -24403,6 +25095,7 @@ function classifyMw(name, aliases) {
     case "ability":
       return "session";
     case "can":
+      if (aliases.has(OPEN_RULE + param.split(",")[0].trim()) || aliases.has(OPEN_RULE + "*")) return "maybe";
       return allAdmin(param) ? "admin" : "session";
     // spatie/laravel-permission's documented aliases
     case "role":
@@ -24430,7 +25123,29 @@ function classifyMw(name, aliases) {
   if (/^[A-Z]/.test(short)) return ofClass(short);
   return "maybe";
 }
+function openRules(pf, aliases) {
+  const m = pf.src.masked, c = pf.src.code, GUEST = /^\s*(?:\?\s*[\w\\]+|null\s*\|\s*[\w\\]+|[\w\\]+\s*\|\s*null)\s*\$\w+|^\s*[\w\\]*\s*\$\w+\s*=\s*null\b/;
+  for (const x of m.matchAll(/\bGate::(define|before|after)\s*\(/g)) {
+    const at = x.index + x[0].length, fn = /\b(?:function|fn)\s*\(/.exec(m.slice(at, at + 300));
+    if (!fn || !GUEST.test(m.slice(at + fn.index + fn[0].length, at + fn.index + fn[0].length + 120))) continue;
+    aliases.set(OPEN_RULE + (x[1] === "define" ? /^\s*["']([\w.: -]{1,80})["']/.exec(c.slice(at, at + 100))?.[1] ?? "*" : "*"), "1");
+  }
+  if (/Policy\.php$/.test(pf.path)) for (const x of m.matchAll(/\bfunction\s+(\w{1,80})\s*\(/g)) {
+    if (!GUEST.test(m.slice(x.index + x[0].length, x.index + x[0].length + 120))) continue;
+    aliases.set(OPEN_RULE + (x[1] === "before" ? "*" : x[1]), "1");
+    aliases.set(OPEN_RULE + x[1].replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase(), "1");
+  }
+}
 function readMiddleware(cls, masked, code) {
+  for (const x of masked.matchAll(/\bfunction\s+(?:unauthenticated|authenticate)\s*\([^(){}]{0,300}\)\s*(?::\s*[\w\\|?]+\s*)?\{/g)) {
+    let k2 = x.index + x[0].length, d2 = 1, own2 = "";
+    for (; k2 < masked.length && d2 > 0 && own2.length < 16384; k2++) {
+      if (masked[k2] === "{") d2++;
+      else if (masked[k2] === "}") d2--;
+      else if (d2 === 1) own2 += masked[k2];
+    }
+    if (!/\bthrow\b|\babort\s*\(|\bparent::\w+\s*\(/.test(own2) || /\bif\s*\([^;]*\)\s*(?:throw|abort|parent)/.test(own2)) return "maybe";
+  }
   const h = /\bfunction\s+handle\s*\(/.exec(masked);
   if (!h) return void 0;
   const open8 = masked.indexOf("{", h.index);
@@ -24540,9 +25255,9 @@ function mapPhp(files) {
   };
   const resolve3 = (pf, name, fallbackNs = "") => {
     if (name.startsWith("\\")) return findFq(name.slice(1));
-    const first = name.split("\\")[0];
-    const imp = pf.uses.get(first);
-    if (imp) return findFq(imp + name.slice(first.length));
+    const first2 = name.split("\\")[0];
+    const imp = pf.uses.get(first2);
+    if (imp) return findFq(imp + name.slice(first2.length));
     return byFq.get((fallbackNs || pf.ns ? (fallbackNs || pf.ns) + "\\" : "").toLowerCase() + name.toLowerCase()) ?? findFq(name);
   };
   const parentOf = (c) => c.parent ? resolve3(c.pf, c.parent) : null;
@@ -24752,6 +25467,7 @@ function mapPhp(files) {
     }
     const twice = /* @__PURE__ */ new Set();
     for (const pf of pfs.values()) {
+      openRules(pf, aliases);
       if (!/\/Middleware\//.test(pf.path)) continue;
       const cls = pf.path.split("/").pop().replace(/\.php$/, "");
       const k2 = readMiddleware(cls, pf.src.masked, pf.src.code);
@@ -24788,7 +25504,7 @@ function mapPhp(files) {
       const parts = shape.split("");
       if (parts.length < 2 || parts.length > 4 || !/^\/?routes\//.test(parts[0]) || !/\.php$/.test(parts[parts.length - 1])) return [];
       const re = new RegExp(`^${parts.map((x) => x.replace(/^\//, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\w-]+")}$`);
-      return [...pfs.keys()].filter((p) => p.startsWith(root + "routes/") && re.test(p.slice(root.length))).slice(0, 16);
+      return first([...pfs.keys()].filter((p) => p.startsWith(root + "routes/") && re.test(p.slice(root.length))), 16);
     };
     const walkFile = (path, ctx) => {
       const pf = pfs.get(path);
@@ -25302,7 +26018,7 @@ function mapPhp(files) {
       reachedAll.add(pf.path);
       walk(pf, 0, pf.src.masked.length, { ...start(NO_GUARDS, ""), stack: [pf.path] });
     }
-    const reached = (p) => reachedAll.has(p);
+    const reached2 = (p) => reachedAll.has(p);
     let usingCustom = false;
     let apiPrefix = "api";
     if (boot) {
@@ -25317,11 +26033,11 @@ function mapPhp(files) {
       }
     }
     if (!usingCustom) {
-      if (!reached(root + "routes/web.php")) walkFile(root + "routes/web.php", start(groupGuards("web"), ""));
-      if (!reached(root + "routes/api.php")) walkFile(root + "routes/api.php", start(groupGuards("api"), apiPrefix));
+      if (!reached2(root + "routes/web.php")) walkFile(root + "routes/web.php", start(groupGuards("web"), ""));
+      if (!reached2(root + "routes/api.php")) walkFile(root + "routes/api.php", start(groupGuards("api"), apiPrefix));
     }
     for (const pf of pfs.values()) {
-      if (!pf.path.startsWith(root + "routes/") || reached(pf.path) || !/\bRoute::/.test(pf.src.masked)) continue;
+      if (!pf.path.startsWith(root + "routes/") || reached2(pf.path) || !/\bRoute::/.test(pf.src.masked)) continue;
       walkFile(pf.path, { ...start(NO_GUARDS, ""), unresolved: true });
     }
   }
@@ -25588,9 +26304,10 @@ function m0(masked, from, to, ch) {
   const k2 = masked.indexOf(ch, from);
   return k2 >= 0 && k2 < to ? k2 : -1;
 }
-var MAX_DEPTH6, WALK_BUDGET2, MAX_YAML_FILES, MAX_EXPANSIONS, slice2, classOf, firstNonSpace, joinPath5, dirOf2, CLEAR_CLASSES, ADMIN_CLASSES, ADMIN_NAME2, allAdmin, READ_CLASS, NO_USER, NO_GUARDS;
+var MAX_DEPTH6, WALK_BUDGET2, MAX_YAML_FILES, MAX_EXPANSIONS, slice2, classOf, firstNonSpace, joinPath5, dirOf2, CLEAR_CLASSES, ADMIN_CLASSES, ADMIN_NAME2, allAdmin, READ_CLASS, OPEN_RULE, NO_USER, NO_GUARDS;
 var init_php = __esm({
   "engine/src/mapper/lang/php/index.ts"() {
+    init_limits();
     init_flow();
     init_summary_v1();
     init_facts();
@@ -25644,6 +26361,7 @@ var init_php = __esm({
       return xs.length > 0 && xs.every((x) => ADMIN_NAME2.test(x));
     };
     READ_CLASS = "\0class:";
+    OPEN_RULE = "\0open:";
     NO_USER = /\bHTTP_UNAUTHORIZED\b|\b401\b|\bAuthenticationException\b|->unauthenticated\s*\(/;
     NO_GUARDS = { kinds: [], weak: false, rate: false, rateUnknown: false, policy: false };
   }
@@ -26019,10 +26737,10 @@ function compoundWrites(code, masked, lang) {
     work.budget -= last - starts[0];
     if (work.budget < 0) for (const l of lhs) out.push({ lhs: l, code: "", masked: "", cut: true });
     else {
-      const { end, cut } = stmtEnd2(masked, last, lang, work);
+      const { end, cut: cut2 } = stmtEnd2(masked, last, lang, work);
       for (let k2 = lhs.length - 1; k2 >= 0; k2--) {
         const e = k2 === lhs.length - 1 ? end : starts[k2 + 1];
-        if (e > starts[k2] || cut) out.push({ lhs: lhs[k2], code: code.slice(starts[k2], e), masked: masked.slice(starts[k2], e), cut });
+        if (e > starts[k2] || cut2) out.push({ lhs: lhs[k2], code: code.slice(starts[k2], e), masked: masked.slice(starts[k2], e), cut: cut2 });
       }
     }
     COMPOUND.lastIndex = last;
@@ -26090,8 +26808,8 @@ function braceKind(masked, open8, rev, lang) {
   return "unknown";
 }
 function walkStmt(masked, from, lang, o) {
-  const first = !!o.firstLine && !o.table, work = o.work;
-  let lim = first ? masked.length : Math.min(masked.length, from + MULTI_CHARS), capped = !first, depth = 0, lines2 = 0;
+  const first2 = !!o.firstLine && !o.table, work = o.work;
+  let lim = first2 ? masked.length : Math.min(masked.length, from + MULTI_CHARS), capped = !first2, depth = 0, lines2 = 0;
   let outer = "", ctl = false, block2 = false, unsure = false;
   for (let i = from; i < lim; i++) {
     if (work && --work.budget < 0) return { end: Math.min(lim, i + 1), cut: true, over: true };
@@ -26300,10 +27018,10 @@ function shellForm(c) {
 function sqlAcrossStatements(ctx, sqlVars) {
   const { code, masked, table, R, lang } = ctx;
   const st = { budget: 4 * masked.length + 1e5, partial: false, unsure: false };
-  let cut = false;
+  let cut2 = false;
   const span = (from) => {
     const w = walkStmt(masked, from, lang, { expr: true, table, work: st });
-    cut = w.cut;
+    cut2 = w.cut;
     if (w.over) st.partial = true;
     return w.end;
   };
@@ -26324,7 +27042,7 @@ function sqlAcrossStatements(ctx, sqlVars) {
   const add = (at, name, kind, s) => {
     const e = span(s), text6 = piece(s, e);
     st.budget -= e - s;
-    evs.push({ at, name, kind, cut, sql: SQL_TEXT2.test(text6.code), src: readsRequest(text6.code, text6.masked, R, lang), join: joinOp(text6), names: namesIn(text6) });
+    evs.push({ at, name, kind, cut: cut2, sql: SQL_TEXT2.test(text6.code), src: readsRequest(text6.code, text6.masked, R, lang), join: joinOp(text6), names: namesIn(text6) });
   };
   for (const a of ctx.assigns) {
     const names = a.lhs.split(",").map((t) => t.trim()).filter((n) => IDENT3.test(n) || /^\$\w+$/.test(n));
@@ -26769,9 +27487,9 @@ function destructured(t, depth = 0) {
   const obj = t[0] === "{", inner = t.slice(1, end - 1);
   const names = [];
   let ok2 = true, from = 0;
-  for (const cut of [...topLevel(inner, ","), inner.length]) {
-    let e = inner.slice(from, cut).trim();
-    from = cut + 1;
+  for (const cut2 of [...topLevel(inner, ","), inner.length]) {
+    let e = inner.slice(from, cut2).trim();
+    from = cut2 + 1;
     if (!e) continue;
     e = e.replace(/^\.\.\./, "").replace(/^(?:mut|ref)\s+/, "").trim();
     const eq = topLevel(e, "=").find((i) => e[i + 1] !== "=" && e[i + 1] !== ">" && e[i - 1] !== "=" && e[i - 1] !== "!");
@@ -28344,8 +29062,8 @@ var init_sinks = __esm({
         for (let k2 = 0; k2 < pos.length; k2++) {
           const p = pos[k2];
           const write = /^\s*(?:[.[]|[-+*/%|&^]?=(?!=)|<<)/.test(this.masked.slice(p + v.length, p + v.length + 4)) ? 1 : 0;
-          const { end: e, cut } = this.stmtEnd(p, write === 1);
-          const carry = this.carries({ code: this.code.slice(p, e), masked: this.masked.slice(p, e) }) ? 1 : 0, unsure = cut && !carry ? 1 : 0;
+          const { end: e, cut: cut2 } = this.stmtEnd(p, write === 1);
+          const carry = this.carries({ code: this.code.slice(p, e), masked: this.masked.slice(p, e) }) ? 1 : 0, unsure = cut2 && !carry ? 1 : 0;
           u.n.push(k2 + 1);
           u.c.push(u.c[k2] + carry);
           u.wn.push(u.wn[k2] + write);
@@ -28402,12 +29120,12 @@ var init_sinks = __esm({
         this.readyPath();
         const src = this.lastAssign(v, at);
         const o = this.otherUses(v);
-        const lo = lowerBound2(o.pos, src ? src.index : 0), hi = lowerBound2(o.pos, src ? src.rhsAt : 0), cut = lowerBound2(o.pos, at);
-        const inLhs = (n) => src && cut > lo ? n[Math.min(hi, cut)] - n[lo] : 0;
-        const extraCount = o.n[cut] - inLhs(o.n) + (o.wn[o.pos.length] - o.wn[cut]);
-        const touched = o.c[cut] - inLhs(o.c) + (o.wc[o.pos.length] - o.wc[cut]) > 0;
+        const lo = lowerBound2(o.pos, src ? src.index : 0), hi = lowerBound2(o.pos, src ? src.rhsAt : 0), cut2 = lowerBound2(o.pos, at);
+        const inLhs = (n) => src && cut2 > lo ? n[Math.min(hi, cut2)] - n[lo] : 0;
+        const extraCount = o.n[cut2] - inLhs(o.n) + (o.wn[o.pos.length] - o.wn[cut2]);
+        const touched = o.c[cut2] - inLhs(o.c) + (o.wc[o.pos.length] - o.wc[cut2]) > 0;
         const tainted = this.carries(a) || touched;
-        const unsure = !tainted && o.x[cut] - inLhs(o.x) + (o.wx[o.pos.length] - o.wx[cut]) > 0;
+        const unsure = !tainted && o.x[cut2] - inLhs(o.x) + (o.wx[o.pos.length] - o.wx[cut2]) > 0;
         const lead = src ? src.rhsMasked.length - src.rhsMasked.trimStart().length : 0;
         const m = src ? containerAt(src.rhsMasked.slice(lead), this.lang) : null;
         if (!src || !m) return { shaped: false, certain: false, tainted, touched, unsure };
@@ -30218,7 +30936,7 @@ function readCargo(files) {
         continue;
       }
       if (mode === "deps") {
-        const k2 = KEY.exec(line);
+        const k2 = KEY2.exec(line);
         if (!k2) continue;
         const r = RENAME.exec(k2[2]);
         add(r ? r[1] : k2[1], k2[2]);
@@ -30267,12 +30985,12 @@ function rsAppFacts(files, crates) {
   else if (paths.some((p) => /(^|\/)Dockerfile$/.test(p))) deployHint = "docker";
   return { framework: "unknown", frameworkMajor: 0, auth: authProvider === "unknown" ? "unknown" : "session", authProvider, dataStore, deployHint };
 }
-var DEPS_TABLE, ONE_DEP_TABLE, KEY, RENAME, RS_DEP_TAGS, PG_FEATURE_CRATES, AUTH_CRATES, RS_RATE_CRATES;
+var DEPS_TABLE, ONE_DEP_TABLE, KEY2, RENAME, RS_DEP_TAGS, PG_FEATURE_CRATES, AUTH_CRATES, RS_RATE_CRATES;
 var init_manifest7 = __esm({
   "engine/src/mapper/lang/rust/manifest.ts"() {
     DEPS_TABLE = /^(?:workspace\.)?dependencies$|^target\..{1,200}\.dependencies$/;
     ONE_DEP_TABLE = /^(?:workspace\.|target\..{1,200}\.)?dependencies\.["']?([A-Za-z0-9_-]{1,64})["']?$/;
-    KEY = /^\s*["']?([A-Za-z0-9_-]{1,64})["']?\s*=(.*)$/;
+    KEY2 = /^\s*["']?([A-Za-z0-9_-]{1,64})["']?\s*=(.*)$/;
     RENAME = /\bpackage\s*=\s*["']([A-Za-z0-9_-]{1,64})["']/;
     RS_DEP_TAGS = {
       "async-stripe": "stripe",
@@ -30476,7 +31194,7 @@ function classifyGuardBody(masked, code) {
   if (!authish && !mayReject) return "clear";
   return "maybe";
 }
-var SIG8, DENY7, ADMIN_CODE2, APIKEY_CODE, SESSION_CODE, AUTHISH_BODY4, SESSION_CALL, OK_OR_DENY, OWNER2, OWNER_MENTION7, ID_FIELD, OWNER_CMP, OWNER_CMP_REV, OWNER_EQ, SQL_OWNER, BIND_ID, DB_BY_ID8, MONEY7, CREDITS8, AI8, AI_IMPORT5, PERSONAL8, PERSONAL_SEGMENT8, PERSONAL_MODEL8, CREDS8, UPLOAD8, VALIDATES8, RS_RATE, IDEMP8, AUTHISH_BODY_G, AUTHISH_NOT_ROLE, BODY_MEMO, VERIFY, PRESENCE;
+var SIG8, DENY7, ADMIN_CODE2, APIKEY_CODE, SESSION_CODE, AUTHISH_BODY4, SESSION_CALL, OK_OR_DENY, OWNER3, OWNER_MENTION7, ID_FIELD, OWNER_CMP, OWNER_CMP_REV, OWNER_EQ, SQL_OWNER, BIND_ID, DB_BY_ID8, MONEY7, CREDITS8, AI8, AI_IMPORT5, PERSONAL8, PERSONAL_SEGMENT8, PERSONAL_MODEL8, CREDS8, UPLOAD8, VALIDATES8, RS_RATE, IDEMP8, AUTHISH_BODY_G, AUTHISH_NOT_ROLE, BODY_MEMO, VERIFY, PRESENCE;
 var init_facts8 = __esm({
   "engine/src/mapper/lang/rust/facts.ts"() {
     init_summary_v1();
@@ -30488,13 +31206,13 @@ var init_facts8 = __esm({
     AUTHISH_BODY4 = /\b\w{0,40}(?:auth|Auth|login|Login|session|Session|token|Token|verify|Verify|permission|Permission|role|Role|guard|Guard|protect|Protect|admin|Admin|jwt|Jwt|JWT|claims|Claims|identity|Identity)\w{0,40}\b|\bheaders\b|\bHeaderMap\b|\bcookie\w{0,20}|\bCookie\w{0,20}/;
     SESSION_CALL = /\b(?:verify_token|verify_jwt|validate_token|require_auth|require_user|check_auth|current_user)\s*\(|\bdecode\s*::\s*<\s*[A-Za-z_]{0,40}Claims\w{0,20}\s*>\s*\(/;
     OK_OR_DENY = /\.ok_or(?:_else)?\s*\([^;]{0,120}\b(?:UNAUTHORIZED|Unauthorized|FORBIDDEN|Forbidden)\b/;
-    OWNER2 = "(?:user|owner|author|created_by|account|tenant|org|organization|workspace)_id";
+    OWNER3 = "(?:user|owner|author|created_by|account|tenant|org|organization|workspace)_id";
     OWNER_MENTION7 = /\b(?:user_id|owner_id|created_by|author_id|account_id|tenant_id|org_id|organization_id|workspace_id)\b/;
     ID_FIELD = "(?:id|sub|user_id|0)";
-    OWNER_CMP = new RegExp(`\\b${OWNER2}\\s*(?:==|!=)\\s*&?\\s*([a-z_]\\w{0,60})\\s*\\.\\s*${ID_FIELD}\\b`, "g");
-    OWNER_CMP_REV = new RegExp(`\\b([a-z_]\\w{0,60})\\s*\\.\\s*${ID_FIELD}\\s*(?:==|!=)\\s*&?\\s*[a-z_]\\w{0,60}\\s*\\.\\s*${OWNER2}\\b`, "g");
-    OWNER_EQ = new RegExp(`\\b${OWNER2}\\s*\\.\\s*eq\\s*\\(\\s*&?\\s*([a-z_]\\w{0,60})\\s*\\.\\s*${ID_FIELD}\\b`, "g");
-    SQL_OWNER = new RegExp(`\\b${OWNER2}\\s*=\\s*(?:\\$\\d{1,3}|\\?)`, "i");
+    OWNER_CMP = new RegExp(`\\b${OWNER3}\\s*(?:==|!=)\\s*&?\\s*([a-z_]\\w{0,60})\\s*\\.\\s*${ID_FIELD}\\b`, "g");
+    OWNER_CMP_REV = new RegExp(`\\b([a-z_]\\w{0,60})\\s*\\.\\s*${ID_FIELD}\\s*(?:==|!=)\\s*&?\\s*[a-z_]\\w{0,60}\\s*\\.\\s*${OWNER3}\\b`, "g");
+    OWNER_EQ = new RegExp(`\\b${OWNER3}\\s*\\.\\s*eq\\s*\\(\\s*&?\\s*([a-z_]\\w{0,60})\\s*\\.\\s*${ID_FIELD}\\b`, "g");
+    SQL_OWNER = new RegExp(`\\b${OWNER3}\\s*=\\s*(?:\\$\\d{1,3}|\\?)`, "i");
     BIND_ID = new RegExp(`(?:\\bbind\\s*\\(|,)\\s*&?\\s*([a-z_]\\w{0,60})\\s*\\.\\s*${ID_FIELD}\\b`, "g");
     DB_BY_ID8 = /\bsqlx::query\w{0,10}\s*[!(:<]|\bquery(?:_as|_scalar)?!\s*\(|\bquery_as\s*::|\.fetch_(?:one|optional|all)\s*\(|\.execute\s*\(|\.query_(?:one|opt)\s*\(|\.find\s*\(\s*&?[a-z_]\w{0,60}\s*\)|\.find_by_id\s*\(|\.get_result\s*\(|\bdiesel::(?:delete|update)\s*\(/;
     MONEY7 = /\bstripe::|\bPaymentIntent\b|\bCheckoutSession\b|\bCreateCheckoutSession\b|\bCharge::create\b|\bRefund::create\b|\bCreateRefund\b|\bSubscription::(?:create|update|cancel)\b|\bpaddle\b/i;
@@ -30978,25 +31696,25 @@ function mapRustUnsafe(files) {
     const base = { path, file: rf.path, line, wraps: [] };
     if (!calls2 || !calls2.length) return [{ ...base, method: null, cov: "unparsed_export", h: null }];
     let method = null, cov, covMethod, h = null, sawTo = false;
-    const first = calls2[0].name;
-    if (METHOD_FNS[first]) method = METHOD_FNS[first];
-    else if (UNSUPPORTED2.has(first)) {
+    const first2 = calls2[0].name;
+    if (METHOD_FNS[first2]) method = METHOD_FNS[first2];
+    else if (UNSUPPORTED2.has(first2)) {
       cov = "unsupported_method";
-      covMethod = first.toUpperCase();
-    } else if (first === "method") cov = "dynamic_method";
-    else if (first !== "route" && first !== "new") cov = "unparsed_export";
+      covMethod = first2.toUpperCase();
+    } else if (first2 === "method") cov = "dynamic_method";
+    else if (first2 !== "route" && first2 !== "new") cov = "unparsed_export";
     for (const k2 of calls2.slice(1)) {
       if (k2.name === "to" || k2.name === "to_async") {
         sawTo = true;
         h = href(rf, k2.args[0]);
-      } else if (k2.name === "guard" && k2.args[0] && first === "route" && !method) {
+      } else if (k2.name === "guard" && k2.args[0] && first2 === "route" && !method) {
         const g = /\bguard\s*::\s*(Get|Post|Put|Patch|Delete|Head|Options|Trace|Connect)\s*\(\s*\)/.exec(rf.src.masked.slice(k2.args[0].start, k2.args[0].end));
         if (g && METHOD_FNS[g[1].toLowerCase()]) method = METHOD_FNS[g[1].toLowerCase()];
         else if (g) {
           cov = "unsupported_method";
           covMethod = g[1].toUpperCase();
         }
-      } else if (k2.name === "method" && first === "route") cov = "dynamic_method";
+      } else if (k2.name === "method" && first2 === "route") cov = "dynamic_method";
     }
     if (!cov && !method && sawTo) return [{ ...base, method: "POST", any: true, h }];
     if (!cov && !method) cov = "unparsed_export";
@@ -31233,7 +31951,7 @@ function mapRustUnsafe(files) {
 function usesOf2(src) {
   const out = [];
   for (const m of src.masked.matchAll(/^[ \t]*(?:pub(?:\([\w\s:]{0,40}\))?\s+)?use\s+([^;]{1,300});/gm)) out.push(m[1].replace(/\s+/g, ""));
-  return out.slice(0, 500);
+  return first(out, 500);
 }
 function indexFile7(rf, byName, models, extractors) {
   const m = rf.src.masked, code = rf.src.code;
@@ -31527,6 +32245,7 @@ function combine(parts, rate) {
 var MAX_EXPANDED4, MAX_STEPS2, MAX_WORK, MAX_DEPTH7, MAYBE2, SB_CLEAR, PASS_FNS, PASS_QUAL_NEW, FW_METHODS, STD_MACROS, addWrap3, METHOD_FNS, UNSUPPORTED2, AXUM_OP, ACTIX_OP, IDENT_CH, CLEAR_LAYERS, CLEAR_TYPES, ID_NAME;
 var init_rust = __esm({
   "engine/src/mapper/lang/rust/index.ts"() {
+    init_limits();
     init_summary_v1();
     init_facts();
     init_source();
@@ -31715,6 +32434,116 @@ var init_rust = __esm({
   }
 });
 
+// engine/src/mapper/doubt.ts
+function empty(value, above, depth = 0) {
+  const v = value.trim();
+  if (!v || NOTHING2.test(v)) return false;
+  if (LITERAL.test(v) || byCaller(v)) return true;
+  if (/(?:\|\||\?\?|\bor\b|\?:|\belse\b)\s*(?!(?:None|nil|null|false|raise|abort|throw|halt|redirect)\b)[\w"'`:{[]/.test(v) && /guest|anonym|default|demo|\.new\b|["'`{]|\w\(\s*\)/i.test(v.replace(/^[\s\S]*?(?:\|\||\?\?|\bor\b|\?:|\belse\b)/, ""))) return true;
+  const names = [...v.matchAll(/(?<![.\w"'>])(\$?[a-z_]\w*)(?![\w(])/g)];
+  if (v.length >= 300 || names.length > 12) return true;
+  if (/^\$?\w+$/.test(v) && new RegExp(`^[^(\\n]{0,120}\\([^()]*(?<![\\w$])${v.replace("$", "\\$")}(?![\\w$])`).test(above.trimStart())) return true;
+  for (const n of names) {
+    const name = n[1].replace("$", "\\$");
+    const last = [...above.matchAll(new RegExp(`(?:^|[\\n;{])[ \\t]*${name}(?:\\s*,\\s*\\w+)?\\s*:?=(?!=)\\s*([^\\n]{1,300})`, "g"))].pop();
+    if (last && depth > 2) return true;
+    if (last && empty(last[1], above.slice(0, last.index), depth + 1)) return true;
+  }
+  return false;
+}
+function filledByCaller(files, lang) {
+  const ext = { python: ".py", ruby: ".rb", php: ".php", go: ".go" }[lang], out = /* @__PURE__ */ new Set();
+  const mine = files.filter((f2) => f2.path.endsWith(ext) && !NO_APP_CODE.test(f2.path));
+  if (mine.some((f2) => f2.text.length > MAX_FILE)) return /* @__PURE__ */ new Set([EVERYBODY]);
+  let n = 0;
+  for (const f2 of mine) {
+    const t = lang === "python" || lang === "ruby" ? f2.text.replace(/(^|\n)[ \t]*#[^\n]*/g, "$1") : f2.text.replace(/(^|\n)[ \t]*\/\/[^\n]*/g, "$1");
+    for (const { head, re } of PLACES2[lang]) for (const m of t.matchAll(re)) {
+      if (++n > MAX_PLACES2) return /* @__PURE__ */ new Set([EVERYBODY]);
+      const above = since(t, m.index, head), value = m[m.length - 1].replace(/[;)]+\s*$/, "");
+      if (/^(?:session|\$_SESSION|login\w*)$/.test(m[1]) && !LITERAL.test(value) && /passw|compare|verif|check|valid|authenticate/i.test(above)) continue;
+      if (!empty(value, above)) continue;
+      const place = lang === "python" && m[2] && m.length > 3 ? m[2] : m[1];
+      if (lang === "php" && place !== "$_SESSION" || lang === "python" && place === "user" && !/^(?:flask\.)?g$/.test(m[1])) return /* @__PURE__ */ new Set([EVERYBODY]);
+      for (const x of MEANS[place] ?? [place]) out.add(x);
+    }
+  }
+  if (lang === "python") for (const f2 of mine) for (const m of f2.text.matchAll(/(?:^|\n)([ \t]*)@\w+\.(?:verify_password|verify_token|request_loader|get_password|user_loader)\b[^\n]*\n(?:[ \t]*@[^\n]*\n)*[ \t]*(?:async[ \t]+)?def[ \t]([^\n]*)((?:\n[ \t]+[^\n]*|\n[ \t]*(?=\n)){1,80})/g)) {
+    const body = m[3];
+    if (!/user_loader\b/.test(m[0]) && byCaller(body) || /^[ \t]*return[ \t]+(?:True|["'{]|\w*(?:[Gg]uest|[Dd]efault)\w*)/m.test(body) && !/check|verif|compar|==|hash|decode|loads|\bin\b/.test(body)) return /* @__PURE__ */ new Set([EVERYBODY]);
+  }
+  if (lang === "ruby") currentUser(mine, out);
+  return out;
+}
+function currentUser(files, out) {
+  const bodies = [];
+  for (const f2 of files) {
+    if (!/\bdef[ \t]+(?:current_|logged_in|signed_in|user_signed_in|authenticated)/.test(f2.text)) continue;
+    for (const m of f2.text.matchAll(/(?:^|\n)([ \t]*)def[ \t]+(current_[a-z]\w{0,30}|logged_in\?|signed_in\?|user_signed_in\?|authenticated\?)(?![\w=])([^\n]{0,300})/g)) {
+      if (bodies.length >= 200) {
+        out.add(EVERYBODY);
+        return;
+      }
+      const from = m.index + m[0].length, end = f2.text.indexOf(`
+${m[1]}end`, from);
+      if (end < 0 || end - from > 2e3) {
+        out.add(EVERYBODY);
+        return;
+      }
+      bodies.push([m[2], (m[3] + "\n" + f2.text.slice(from, end)).replace(/\n[ \t]*#[^\n]*/g, "")]);
+    }
+  }
+  const SEEN = /\bsession\b|\bcookies\.(?:signed|encrypted)\b|\bCurrent\.|\bwarden\b|\bsuper\b|token|jwt|credential|authenticat/i;
+  for (const [name, b] of bodies) {
+    const guest = /(?:\|\|(?!=)|\bor\b|:)\s*(?:::)?[A-Z]\w*(?:::\w+)*\.(?:new|guest|anonymous|first|create|build)\b|\|\|(?!=)\s*(?:["':{]|\w*(?:guest|anonymous)\w*)/i.test(b) || /\.(?:first|new)\b(?!\s*\()\s*$/.test(b.trim());
+    const asked = /\bparams\b(?!\s*\[\s*:?["']?\w*(?:token|key|jwt))/.test(b) || /^(?:person|other)$/.test(sentName(b) ?? "");
+    if (guest || asked || /^(?:true|1)?$/.test(b.trim().split("\n").pop().trim())) out.add(name);
+    else if (!SEEN.test(b) && !bodies.some(([n]) => n !== name && b.includes(n)) && !/^[\s(]*@?\w+\s*$/.test(b.trim())) out.add(name);
+  }
+  for (let hop = 0; hop < 3; hop++) for (const [name, b] of bodies) if (!out.has(name) && [...out].some((x) => b.includes(x) && x !== "session")) out.add(name);
+}
+var MAX_FILE, MAX_PLACES2, KEY3, LITERAL, NOTHING2, ASKED, byCaller, since, PY_HEAD, RB_HEAD, GO_HEAD, PHP_HEAD, PLACES2, MEANS;
+var init_doubt = __esm({
+  "engine/src/mapper/doubt.ts"() {
+    init_flow();
+    init_limits();
+    MAX_FILE = 512 * 1024;
+    MAX_PLACES2 = 400;
+    KEY3 = "(?:\\w*(?:user|account|member|auth|admin|login|logged_in|identity|principal)\\w*|uid)";
+    LITERAL = /^\s*(?:["'`:\d{[]|True\b|true\b|dict\s*\(|\w*(?:[Gg]uest|[Aa]nonymous|[Dd]efault|[Dd]emo)\w*)/;
+    NOTHING2 = /^\s*(?:None|nil|null|false|False|""|''|0|undefined)\s*$/;
+    ASKED = /\bparams\b|\brequest\.(?:args|form|json|values|GET|POST|data|query_params|params|get_json)\b|\$_(?:GET|POST|REQUEST|COOKIE)\b|->(?:input|query|post|get|cookie)\s*\(|\.(?:FormValue|PostFormValue|PathValue)\s*\(|\.URL\.Query\s*\(|\b[cC](?:tx)?\.(?:Query|Param|FormValue|QueryParam|DefaultQuery|PostForm)\s*\(/;
+    byCaller = (x) => ASKED.test(x) || /^(?:person|other)$/.test(sentName(x) ?? "");
+    since = (t, at, head) => {
+      const from = Math.max(0, at - 2e3), x = t.slice(from, at);
+      let cut2 = 0;
+      for (const m of x.matchAll(head)) cut2 = m.index;
+      return x.slice(cut2);
+    };
+    PY_HEAD = /(?:^|\n)[ \t]*(?:async[ \t]+)?def[ \t]/g;
+    RB_HEAD = /(?:^|\n)[ \t]*def[ \t]/g;
+    GO_HEAD = /\bfunc\b/g;
+    PHP_HEAD = /\bfunction\b/g;
+    PLACES2 = {
+      python: [
+        { head: PY_HEAD, re: new RegExp(`\\b(g|request|request\\.state|self\\.request|flask\\.g)\\.(user|current_user|auth|account|role|is_admin|user_id)[ \\t]*=(?!=)[ \\t]*([^\\n]{1,300})`, "g") },
+        { head: PY_HEAD, re: new RegExp(`\\b(session)[ \\t]*\\[[ \\t]*["']${KEY3}["'][ \\t]*\\][ \\t]*=(?!=)[ \\t]*([^\\n]{1,300})`, "g") }
+      ],
+      ruby: [{ head: RB_HEAD, re: new RegExp(`\\b(session)[ \\t]*\\[[ \\t]*:?["']?${KEY3}["']?[ \\t]*\\][ \\t]*(?:\\|\\|)?=(?!=)[ \\t]*([^\\n]{1,300})`, "g") }],
+      php: [
+        // Laravel: whoever the caller says he is becomes the signed-in person
+        { head: PHP_HEAD, re: /\b(?:Auth::|auth\s*\([^()]*\)\s*->\s*(?:guard\([^()]*\)\s*->\s*)?)(loginUsingId|onceUsingId|login|setUser)\s*\(\s*([^\n;]{1,300})/g },
+        { head: PHP_HEAD, re: new RegExp(`(\\$_SESSION)[ \\t]*\\[[ \\t]*["']${KEY3}["'][ \\t]*\\][ \\t]*(?:\\?\\?)?=(?!=)[ \\t]*([^\\n;]{1,300})`, "g") }
+      ],
+      go: [
+        { head: GO_HEAD, re: /\b(WithValue)\s*\(\s*[^,\n]{1,80},\s*[^,\n]{0,60}(?:[uU]ser|[aA]uth|[aA]ccount|[sS]ession|[cC]laims|[rR]ole|[pP]rincipal|[iI]dentity)[^,\n]{0,40},\s*([^\n]{1,300})/g },
+        { head: GO_HEAD, re: /\b\w{1,8}\.(Set|Locals)\s*\(\s*"?\w*(?:[uU]ser|[aA]uth|[aA]ccount|[sS]ession|[cC]laims|[rR]ole|[pP]rincipal|[iI]dentity)\w*"?\s*,\s*([^\n]{1,300})/g }
+      ]
+    };
+    MEANS = { WithValue: ["Value"], Set: ["Get", "MustGet", "GetString", "GetInt", "GetUint", "Value"], Locals: ["Locals"] };
+  }
+});
+
 // engine/src/mapper/map.ts
 function packFramework(files, pack) {
   const any = (pathRe, re) => files.filter((f2) => pathRe.test(f2.path)).slice(0, 400).some((f2) => re.test(f2.text.slice(0, 64 * 1024)));
@@ -31760,6 +32589,7 @@ function skippedToCoverage(s) {
 }
 function mapFiles(allFiles, skipped = [], listTruncated = false, opts = {}) {
   const files = allFiles.filter((f2) => !PY_ONLY.test(f2.path) && !JVM_ONLY.test(f2.path) && !GO_ONLY.test(f2.path) && !PHP_ONLY.test(f2.path) && !RS_ONLY.test(f2.path) && !NET_ONLY.test(f2.path) && !RB_ONLY.test(f2.path));
+  const jsGap = listTruncated || skipped.some((s) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(s.path) && !NO_APP_CODE.test(s.path));
   const cacheMap = /* @__PURE__ */ new Map();
   const cache = (f2) => {
     let s = cacheMap.get(f2.path);
@@ -31772,13 +32602,22 @@ function mapFiles(allFiles, skipped = [], listTruncated = false, opts = {}) {
   const pkg = readPackages(files);
   const lay = layout(files, pkg);
   const jsApp = detectApp(files, pkg, lay);
-  const py = mapPython(allFiles);
-  const jvm = mapJvm(allFiles);
-  const go = mapGo(allFiles);
-  const rs = mapRust(allFiles);
-  const php = runPack("php", allFiles, /\.php$/, () => mapPhp(allFiles));
-  const net = runPack("net", allFiles, /\.cs$/, () => mapDotnet(allFiles));
-  const rb = runPack("ruby", allFiles, /\.rb$/, () => mapRuby(allFiles));
+  const unread = (ext) => listTruncated || skipped.some((s) => ext.test(s.path) && !NO_APP_CODE.test(s.path));
+  const careful = (lang, ext, read) => {
+    const gap = unread(ext), names = gap ? /* @__PURE__ */ new Set([EVERYBODY]) : lang === "python" || lang === "go" || lang === "php" || lang === "ruby" ? filledByCaller(allFiles, lang) : /* @__PURE__ */ new Set();
+    const r = watched(() => doubting(names, read));
+    if (gap || r.cut || names.has(EVERYBODY)) {
+      for (const x of r.value.found) if (x.facts && x.facts.guard !== "none") x.facts.guard = "unknown";
+    }
+    return r.value;
+  };
+  const py = careful("python", /\.py$/, () => mapPython(allFiles));
+  const jvm = careful("jvm", /\.(?:java|kt|kts)$/, () => mapJvm(allFiles));
+  const go = careful("go", /\.go$/, () => mapGo(allFiles));
+  const rs = careful("rust", /\.rs$/, () => mapRust(allFiles));
+  const php = runPack("php", allFiles, /\.php$/, () => careful("php", /\.php$/, () => mapPhp(allFiles)));
+  const net = runPack("net", allFiles, /\.cs$/, () => careful("dotnet", /\.cs$/, () => mapDotnet(allFiles)));
+  const rb = runPack("ruby", allFiles, /\.rb$/, () => careful("ruby", /\.rb$/, () => mapRuby(allFiles)));
   const pack = py.app ?? jvm.app ?? go.app ?? php.app ?? rs.app ?? net.app ?? rb.app;
   const packName = py.app ? "python" : jvm.app ? "jvm" : go.app ? "go" : php.app ? "php" : rs.app ? "rust" : net.app ? "dotnet" : rb.app ? "ruby" : null;
   const app = jsApp.framework === "unknown" && pack ? {
@@ -31814,7 +32653,7 @@ function mapFiles(allFiles, skipped = [], listTruncated = false, opts = {}) {
     }
   }
   if (lay.express || lay.hono || lay.fastify) {
-    const d = findNode(files, cache);
+    const d = findNode(files, cache, jsGap);
     found.push(...d.found);
     uncovered.push(...d.uncovered);
     nodeSignals = { globalGuard: d.signals.globalGuard, globalRateLimit: nodeSignals.globalRateLimit || d.signals.globalRateLimit };
@@ -31841,7 +32680,7 @@ function mapFiles(allFiles, skipped = [], listTruncated = false, opts = {}) {
     supabaseData: app.dataStore === "supabase"
   };
   const jsByPath = new Map(files.map((f2) => [f2.path, f2]));
-  const js = new JsGuards(jsByPath, new Set(jsByPath.keys()), cache);
+  const js = new JsGuards(jsByPath, new Set(jsByPath.keys()), cache, jsGap);
   const rows = found.map((r) => {
     const shape = shapeOf(r.segments);
     const help = r.facts || !r.bodyKnown ? null : js.flowOf(r);
@@ -32079,6 +32918,8 @@ var init_map = __esm({
     init_source8();
     init_rust();
     init_jsguard();
+    init_doubt();
+    init_limits();
     init_flow();
     init_summary_v1();
     MapperInvariantError = class extends Error {
@@ -32512,8 +33353,8 @@ function buildSummary(facts, opts) {
     });
   }
   const ranked = candidates.map((c, i) => ({ ...c, i, key: serializeRoute({ h: "", ...c.route }) })).sort((a, b) => b.route.touches.length - a.route.touches.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : a.i - b.i));
-  const empty = { v: SCHEMA_VERSION, client: wireClientVersion(), repoTag: opts.repoTag, app, routes: [], deps, ...opts.share === true ? { share: 1 } : {} };
-  let bytes = new TextEncoder().encode(serializeSummary(empty)).length;
+  const empty2 = { v: SCHEMA_VERSION, client: wireClientVersion(), repoTag: opts.repoTag, app, routes: [], deps, ...opts.share === true ? { share: 1 } : {} };
+  let bytes = new TextEncoder().encode(serializeSummary(empty2)).length;
   let keep = 0;
   for (const c of ranked) {
     if (keep >= MAX_ROUTES) break;
@@ -32529,7 +33370,7 @@ function buildSummary(facts, opts) {
     map.set(hs[i], target(c.raw));
     return { h: hs[i], ...c.route };
   });
-  const summary = validateSummary({ ...empty, routes });
+  const summary = validateSummary({ ...empty2, routes });
   const body = serializeSummary(summary);
   if (new TextEncoder().encode(body).length > MAX_SUMMARY_BYTES) throw new Error("summary over the size cap (bug)");
   return { summary, body, handles: map, notAssessed: notAssessed2 };
@@ -33093,21 +33934,21 @@ function installBody(install, ts, opts = {}) {
   return JSON.stringify({ v: 1, pub: install.pub, ts, nonce, pow, sig: signWithInstall(install, installSigMessage(install.pub, ts, nonce)) });
 }
 async function readState(home) {
-  const empty = { v: 1, registered: null, lastTs: 0, runs: [] };
+  const empty2 = { v: 1, registered: null, lastTs: 0, runs: [] };
   let fh;
   try {
     fh = await open4(join12(home, "state.json"), FS3.O_RDONLY | FS3.O_NOFOLLOW);
   } catch {
-    return empty;
+    return empty2;
   }
   try {
     const st = await fh.stat();
-    if (!st.isFile() || st.size > 8192) return empty;
+    if (!st.isFile() || st.size > 8192) return empty2;
     const o = JSON.parse(await fh.readFile("utf8"));
-    if (o?.v !== 1 || !Number.isSafeInteger(o.lastTs) || !Array.isArray(o.runs)) return empty;
+    if (o?.v !== 1 || !Number.isSafeInteger(o.lastTs) || !Array.isArray(o.runs)) return empty2;
     return { v: 1, registered: typeof o.registered === "string" ? o.registered : null, lastTs: o.lastTs, runs: o.runs.filter((r) => typeof r === "string").slice(-RECENT_RUNS) };
   } catch {
-    return empty;
+    return empty2;
   } finally {
     await fh.close();
   }
@@ -33344,19 +34185,19 @@ var init_adapter = __esm({
 });
 
 // engine/src/iac/ctx.ts
-function statements2(doc) {
+function statements3(doc) {
   const st = fieldCI(doc, "Statement");
   return items(st).filter((s) => s.k === "obj");
 }
 function wildcardStatementLine(doc) {
-  for (const s of statements2(doc)) {
+  for (const s of statements3(doc)) {
     if (!allow(s)) continue;
     if (strs(f(s, "Action")).includes("*") && strs(f(s, "Resource")).includes("*")) return s.line;
   }
   return 0;
 }
 function publicPrincipalLine(doc) {
-  for (const s of statements2(doc)) {
+  for (const s of statements3(doc)) {
     if (!allow(s) || f(s, "Condition")) continue;
     const p = f(s, "Principal");
     if (!p) continue;
@@ -36140,10 +36981,10 @@ function scanAiText(file, text6) {
     }
   }
   const findings = [];
-  const first = (k2) => entries.find((e) => e.kind === k2);
+  const first2 = (k2) => entries.find((e) => e.kind === k2);
   const rules = [["agent_tool", "XW-AI-TOOL-SINK"], ["retrieval", "XW-AI-RETRIEVAL-SINK"], ["model_call", "XW-AI-OUTPUT-SINK"]];
   for (const [kind, rule] of rules) {
-    const e = first(kind);
+    const e = first2(kind);
     if (!e) continue;
     const seen = /* @__PURE__ */ new Set();
     for (const s of sinks) {
@@ -36849,6 +37690,18 @@ async function runAppCheck(repoTop, deps) {
     const m = t.method.toUpperCase();
     add({ method: m, path: t.path, file: t.file, line: t.line, reason: METHODS3.includes(m) ? REASONS.over_cap : REASONS.unsupported_method });
   }
+  let signInUnknown = 0;
+  const unreadBy = new Map(notAssessed2.map((n) => [`${n.file}:${n.line}:${n.method}:${n.path}`, n]));
+  for (const r of facts.routes ?? []) {
+    if (r.guard !== "unknown") continue;
+    signInUnknown++;
+    const at = { method: String(r.method).toUpperCase(), path: r.path, file: r.file, line: r.line };
+    const had = unreadBy.get(`${at.file}:${at.line}:${at.method}:${at.path}`);
+    if (had) {
+      had.reason += `; also, ${REASONS.sign_in}`;
+      had.signIn = true;
+    } else notAssessed2.push({ ...at, reason: REASONS.sign_in, signIn: true });
+  }
   const picture = {
     // a language pack's framework has no name in schema v1 (the summary says "unknown"): the local label names it here
     framework: built.summary.app.framework === "unknown" && mapper.last?.frameworkLabel ? mapper.last.frameworkLabel : (FRAMEWORK_NAMES[built.summary.app.framework] ?? "framework not recognised") + (built.summary.app.frameworkMajor > 0 ? ` ${built.summary.app.frameworkMajor}` : ""),
@@ -36917,6 +37770,7 @@ async function runAppCheck(repoTop, deps) {
           areas: res.answer.coverage.areas,
           findings: findings2,
           notAssessed: notAssessed2,
+          signInUnknown,
           closing,
           tips: noTips ? [] : tips,
           sentLog,
@@ -36928,7 +37782,7 @@ async function runAppCheck(repoTop, deps) {
     }
   }
   const findings = [...baselineFindings(built.summary).map((f2) => toReport(f2, "baseline")).filter((f2) => f2 !== null), ...local].sort(sortF);
-  return { mode: "offline", offlineWhy: why, consent, picture, checked: built.summary.routes.length, routesSent: built.summary.routes.length, areas: null, findings, notAssessed: notAssessed2, closing: [], tips: noTips ? [] : clientTips(findings, picture, liveRoutes), sentLog, infra, ai };
+  return { mode: "offline", offlineWhy: why, consent, picture, checked: built.summary.routes.length, routesSent: built.summary.routes.length, areas: null, findings, notAssessed: notAssessed2, signInUnknown, closing: [], tips: noTips ? [] : clientTips(findings, picture, liveRoutes), sentLog, infra, ai };
 }
 function plainSafe(s) {
   return String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]/g, " ").replace(/\s+/g, " ").trim();
@@ -36942,7 +37796,9 @@ function renderReport(r, esc2 = PLAIN) {
   L.push("1. Understood your app");
   L.push(`   ${p.framework} · ${p.signIn} · ${p.routes} routes`);
   L.push(`   ${p.money} touch money or credits · ${p.ai} call an AI model · ${p.customerData} read customer data`);
-  L.push(`   Checked: ${r.checked} routes · Not understood: ${r.notAssessed.length}${r.notAssessed.length ? ' (listed under "Not assessed", with why)' : ""}`);
+  const noSignIn = r.signInUnknown ?? 0, notUnderstood = r.notAssessed.filter((n2) => !onlySignIn(n2)).length;
+  L.push(`   Checked: ${r.checked} routes · Not understood: ${notUnderstood}${notUnderstood ? ' (listed under "Not assessed", with why)' : ""}`);
+  if (noSignIn) L.push(`   Sign-in not known: ${noSignIn} route${noSignIn === 1 ? "" : "s"} (neither open nor safe; listed under "Not assessed")`);
   L.push("");
   if (r.mode === "online") {
     L.push(`2. Picked ${r.areas} check areas for this app (free Xtarwall brain)`);
@@ -36957,6 +37813,7 @@ function renderReport(r, esc2 = PLAIN) {
   const counts = SEV_ORDER.filter((s) => n(s) > 0).map((s) => `${n(s)} ${s}`).join(", ");
   L.push(`3. Suspected weak spots: ${shown.length}${counts ? `  (${counts})` : ""}`);
   if (shown.length === 0) L.push("   None found by these checks. That is not proof there are none (see what was not assessed).");
+  if (noSignIn) L.push(`   This says nothing about who may reach ${noSignIn === 1 ? "the 1 route" : `the ${noSignIn} routes`} whose sign-in is not known.`);
   for (const f2 of shown) {
     L.push(`   [${f2.sev}]  ${esc2.code(`${f2.method} ${f2.path}`)}   ${esc2.code(`${f2.file}:${f2.line}`)}`);
     L.push(`           ${esc2.text(f2.title)} (${f2.cwe})`);
@@ -37025,7 +37882,7 @@ function renderReport(r, esc2 = PLAIN) {
   }
   return L.join("\n") + "\n";
 }
-var SEV_ORDER, REASONS, FRAMEWORK_NAMES, SIGN_IN_NAMES, LOCAL_TEXT, ANY_METHOD_NOTE, weakNote, TIPS_HEADING, TIPS_FOOTER, XGUARD_GENERIC, PLAIN, NA_SHOWN;
+var SEV_ORDER, REASONS, onlySignIn, FRAMEWORK_NAMES, SIGN_IN_NAMES, LOCAL_TEXT, ANY_METHOD_NOTE, weakNote, TIPS_HEADING, TIPS_FOOTER, XGUARD_GENERIC, PLAIN, NA_SHOWN;
 var init_check_app = __esm({
   "engine/src/app/check-app.ts"() {
     init_payload();
@@ -37055,12 +37912,14 @@ var init_check_app = __esm({
       file_cap: "past the file-count cap",
       symlink: "a linked file (never followed)",
       unreadable: "the file could not be read",
+      sign_in: "whether a visitor has to sign in first is not known: XWatch saw something that may be a check and cannot prove that it holds",
       local_too_large: "the local code checks (command injection, SSRF, path traversal, SQL) did not read this handler: it is over 256 KB",
       local_unreadable: "the local code checks (command injection, SSRF, path traversal, SQL) could not read this handler's text",
       local_calls_unread: "the local code checks (command injection, SSRF, path traversal, SQL) could not read a call in this handler to its end, so it was not fully checked",
       local_over_budget: "the local code checks (command injection, SSRF, path traversal, SQL) stopped at their fixed reading budget for this handler (helper calls followed, or SQL built over many statements), so it was not fully checked",
       local_body_not_read: "the local code checks (command injection, SSRF, path traversal, SQL) did not read this handler: its body is in another file or over the read cap"
     };
+    onlySignIn = (n) => n.signIn === true && n.reason === REASONS.sign_in;
     FRAMEWORK_NAMES = {
       "next-app": "Next.js (app router)",
       "next-pages": "Next.js (pages router)",
@@ -37138,14 +37997,14 @@ function codeReportFrom(rootRel, change, read, m) {
   const helpersNotChecked = [];
   const noServer = !!m && m.allRoutes.length === 0 && m.localSkipped.length === 0 && (m.localRead ?? []).length === 0 && !(m.coverage ?? []).some((c) => !READER_REASONS.has(c.reason));
   if (m && read.paths && !noServer) {
-    const reached = /* @__PURE__ */ new Set();
+    const reached2 = /* @__PURE__ */ new Set();
     for (const x of m.localRead ?? m.allRoutes) {
-      reached.add(x.file);
-      for (const f2 of x.files ?? []) reached.add(f2);
+      reached2.add(x.file);
+      for (const f2 of x.files ?? []) reached2.add(f2);
     }
     const covered = new Set((m.coverage ?? []).filter((c) => !COVERAGE_OK.has(c.reason)).map((c) => c.file));
     for (const p of read.paths) {
-      if (changed.has(p) && CODE_EXT.test(p) && !reached.has(p) && !covered.has(p) && !files.has(p) && (!read.sinkPaths || read.sinkPaths.has(p))) helpersNotChecked.push(p);
+      if (changed.has(p) && CODE_EXT.test(p) && !reached2.has(p) && !covered.has(p) && !files.has(p) && (!read.sinkPaths || read.sinkPaths.has(p))) helpersNotChecked.push(p);
     }
     helpersNotChecked.sort();
   }
@@ -37154,6 +38013,7 @@ function codeReportFrom(rootRel, change, read, m) {
     routesInChange: m ? (m.localRead ?? m.allRoutes).filter(touches).length : 0,
     findings: m ? m.localChecks.filter((h) => h.kind in LOCAL_TEXT && touches(h)) : [],
     notRead: m ? m.localSkipped.filter(touches) : [],
+    signInUnknown: m ? m.allRoutes.filter((x) => x.facts?.guard === "unknown" && changed.has(x.file)).map(({ method, path, file, line }) => ({ method, path, file, line })) : [],
     filesNotRead: [...files].map(([file, reason]) => ({ file, reason })).sort((a, b) => a.file < b.file ? -1 : a.file > b.file ? 1 : 0),
     routesNotChecked,
     helpersNotChecked,
@@ -37264,6 +38124,7 @@ function codeMcpView(r, clean2, maxList) {
     })),
     more: Math.max(0, r.findings.length - maxList),
     routesNotRead: r.notRead.length,
+    routesSignInNotKnown: (r.signInUnknown ?? []).length,
     notReadCounts: notReadCounts(r),
     routesNotChecked: r.routesNotChecked.length,
     helpersNotChecked: r.helpersNotChecked.length,
@@ -40597,10 +41458,10 @@ var init_schemas = __esm({
         }
         return void 0;
       });
-      const first = def.options.length === 1 ? def.options[0]._zod.run : null;
+      const first2 = def.options.length === 1 ? def.options[0]._zod.run : null;
       inst._zod.parse = (payload, ctx) => {
-        if (first) {
-          return first(payload, ctx);
+        if (first2) {
+          return first2(payload, ctx);
         }
         let async = false;
         const results = [];
@@ -41277,15 +42138,15 @@ var init_memoizer = __esm({
     PROVEN = 2;
     open7 = [];
     memo2 = {
-      alloc(_inst, payload, empty) {
+      alloc(_inst, payload, empty2) {
         const bucket = handoff;
         if (!bucket)
-          return empty;
+          return empty2;
         handoff = void 0;
-        const entry2 = { value: empty, issues: null };
+        const entry2 = { value: empty2, issues: null };
         bucket.set(payload.value, entry2);
         open7.push(entry2);
-        return empty;
+        return empty2;
       },
       guard(inst) {
         var _a3;
@@ -42905,9 +43766,9 @@ var init_json_schema_processors = __esm({
           else
             handleUnrepresentable(schema, ctx, json, params, `A multipleOf divisor of ${divisor} cannot be represented in JSON Schema`);
         }
-        const [first, ...rest] = divisors;
-        if (first !== void 0)
-          json.multipleOf = first;
+        const [first2, ...rest] = divisors;
+        if (first2 !== void 0)
+          json.multipleOf = first2;
         if (rest.length)
           json.allOf = [...json.allOf ?? [], ...rest.map((m) => ({ multipleOf: m }))];
       }

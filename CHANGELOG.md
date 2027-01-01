@@ -14,6 +14,15 @@
   and helpers of the project are judged by their code, not by their name. A package is trusted for the name of its check
   only when it is about sign-in or signatures. The tests hold more than 430 small unsafe apps and none of them reads as
   protected.
+- Harder still to fool after an attack of our own with 138 small unsafe apps, 34 of which got through. None does now.
+  A role or id the caller sends, a `req.user` that the app fills with a guess, an answer that is there for everybody
+  (Clerk, iron-session, Supabase), FastAPI's `HTTPBearer()` and its like alone, an Express check with four parameters
+  and a check whose code is not found no longer count. The full list, and what can still fool it: docs/COVERAGE.md.
+- "Not known" is shown: routes whose sign-in cannot be proven either way are counted and listed under "Not assessed" in
+  the report, the MCP answer, SARIF (as notes, never alerts) and `scan --json`. Exit codes stay the same.
+- The owner check says "yes" in JavaScript only when the signed-in person stands in the condition that picks the record.
+- Where a limit is reached or a file was not read, nothing that depends on it is called protected.
+- Fastify plugins written in place (`app.register(async (f) => { ... })`) are read. Their routes were lost in silence.
 - Work is recognised better: an answer already sent to a stranger, raw SQL and a call whose name only contains a harmless
   word (`disableAccount`, `resetAll`) count as work done before the check.
 - The kind of check is the one that was proven: a route where "admin" is only shown reads as signed in, not as admin.

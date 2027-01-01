@@ -78,30 +78,91 @@ dependency for this (`engine/src/mapper/flow.ts`) and says "not known" for a che
 - refuses with an answer that is not plainly empty. An answer counts only when all of it is a fixed text, a number, a
   status, a caught error and its message, a literal object or list of these, or a known answer or error call around these
   (`engine/src/mapper/answer.ts`). `unauthorized(loadRows())`, a spread, a joined text or a field of the request do not;
-- compares two things the caller sent, or unpacks a token without verifying it;
+- compares two things the caller sent, or unpacks a token without verifying it, or verifies it with a key the caller sent
+  (`jwt.verify(token, req.headers["x-key"])`);
+- believes what the caller says about himself: `req.body.role !== "admin"`, `!req.query.isAdmin`, or a user looked up by
+  a plain id from a header or cookie (`findById(req.headers["x-user-id"])`, `User.find_by(id: cookies[:user_id])`). A
+  signed cookie, a token or a key is a credential, a user id is not;
+- looks at a place that code of the project fills with a guess: `req.user = req.headers["x-user"]`, a guest in
+  `req.user`, `g.user` or `session[:user_id]`, a `current_user` that ends in `|| User.new`. One such place anywhere in
+  the app is enough, wherever it stands;
+- looks at an answer that is there for everybody: Clerk's `auth()` and `getAuth()`, `getIronSession()`, the `data` of
+  Supabase. Only the part that a signed-in caller has counts (`userId`, `data.user`);
+- compares a person who may be missing with a record that may be missing (`session?.user?.id !== post?.authorId`):
+  nobody equals nothing. The same holds for a comparison with an empty text or a secret that may be empty (`KEY || ""`);
+- has four parameters in Express (`(err, req, res, next)`): Express runs it only after an error;
+- is FastAPI's `HTTPBearer()`, `OAuth2PasswordBearer(...)`, `HTTPBasic()` or `APIKeyHeader(...)` alone: any text passes.
+  The function that verifies what they hand over counts. So does a dependency replaced by `app.dependency_overrides`
+  outside the tests: it reads as "not known";
+- stands where the framework never looks: `@permission_classes` above `@api_view`, a misspelled `permissions_classes`,
+  a `test_func` or `user_passes_test` that asks only whether there is a user object;
+- is Laravel's `can:` with a rule that is also asked for guests (`?User $user`), or Laravel's `Authenticate` class with
+  an empty `unauthenticated()`;
+- is a key or password function that says yes to everybody: Echo's `KeyAuth` with `return true, nil` or `key != ""`,
+  Rails' `authenticate_or_request_with_http_basic { true }`, Flask-HTTPAuth's `verify_password` that returns `True`;
 - is a middleware, decorator, dependency or helper of the project whose own code does not refuse a stranger or cannot be
   read, whatever its name;
 - comes from a package that is not about sign-in or signatures, or that the project's package file does not name
   (JavaScript imports and Python decorators).
 
-"Not known" means neither open nor safe. `engine/test/support/unsafe-twins.ts` and `unsafe-twins-more.ts` hold small apps for
-each.
+"Not known" means neither open nor safe. `engine/test/support/unsafe-twins.ts`, `unsafe-twins-more.ts`,
+`unsafe-apps.ts` and `unsafe-apps-more.ts` hold small apps for each.
 
 ### What can still fool it
 
 XWatch reads text and runs nothing. It takes these on trust, so a route that reads as signed in can still be open when
 
-- a sign-in package is set up wrongly or does not do what the well-known name of its check says. For Go, PHP, Java, Ruby
-  and C# the name alone decides, also for a package XWatch does not know;
-- the app is written in Rust: there the name of a check still decides and the statements around it are not followed;
-- a function with a verifying name (`verifyToken`, `validateSession`) that the handler asks answers wrongly. Its name is
-  read, not its proof;
-- a record looked up by the credential (`sessions.find(token)`) is not the caller's, has expired or was revoked;
-- the work before the check has a name that sounds like a lookup (`getReport()` that deletes), or sits in a getter,
-  a constructor or a signal handler;
-- a rule outside the code opens the route: a proxy, a feature flag service or an environment file.
+- **a sign-in package is set up wrongly** or does not do what the well-known name of its check says. Example: a passport
+  strategy that ends in `done(null, { id: 0 })` for everybody, a Devise strategy or a next-auth callback that hands back a
+  session to everybody. XWatch does not read the setup of packages;
+- **a check has a good name and comes from a package XWatch does not know.** For Go, PHP, Java, Ruby and C# the name
+  alone decides then. Example: `r.Use(mylib.RequireAuth)`;
+- **the app is written in Rust:** there the name of a check still decides and the statements around it are not followed;
+- **a place is filled in a way XWatch does not recognise.** It looks for the usual names (`req.user`, `res.locals.user`,
+  `c.set("user", ...)`, `g.user`, `request.user`, `session[:user_id]`, a Go context value). Example that gets through: an
+  Express helper whose parameter is called `thing` and that sets `thing.user`, or a guess that another function makes: a
+  Rails `current_user` that calls `person_of(session)`, which reads `params[:id]`, or `Auth::login(whoIs($request))`;
+- **a function with a verifying name answers wrongly** and its code is not plainly empty (`verifyToken` that accepts an
+  expired token);
+- **a record looked up by the credential** (`sessions.find(token)`) is not the caller's, has expired or was revoked;
+- **a secret is not set** where the app runs: `req.headers["x-api-key"] !== process.env.API_KEY` lets everybody in without `API_KEY`;
+- **the work before the check has a name that sounds like a lookup** (`getReport()` that deletes), or sits in a getter, a
+  constructor or a signal handler;
+- **a rule outside the code opens the route:** a proxy, a feature flag service or an environment file.
 
-It says who may come in, not what each signed-in user may see: that is the owner check, which is judged apart.
+It says who may come in, not what each signed-in user may see. That is the owner check, which is judged apart.
+In JavaScript and TypeScript it says "yes" only when the signed-in person stands in the condition that picks the record
+(`where: { id, userId: session.user.id }`), or the record's owner is compared with him and everybody else is turned away,
+and the same record is worked on afterwards. Written or selected fields (`data: { userId }`, `$set`) do not count. In the
+other languages it still goes by one such expression in the handler: `note.owner_id == current_user.id` counts there even
+when another record is deleted afterwards.
+
+### Sign-in "not known"
+
+A route whose sign-in cannot be proven either way is neither open nor safe. `xwatch check` counts these routes on a line
+of their own ("Sign-in not known: 3 routes") and lists each under "Not assessed". The MCP answer shows the same report. In
+SARIF they are notes of the run (`invocations[].toolExecutionNotifications`) and two counts in the run's properties, never
+results, so they raise no alert. `xwatch scan --json` lists those of the change as `code.signInNotKnown`. Exit codes do
+not change.
+
+### Limits
+
+Every reader stops somewhere. One rule holds for all: what was left unread is never called protected.
+
+| Limit | What happens when it is reached |
+|---|---|
+| A code file over 512 KB, over the file count (4,000 per language, 20,000 listed), a link or a file that cannot be read | It is listed under "Not assessed". No route of that language reads as signed in. In JavaScript no place such as `req.user` is believed any more; a check from a sign-in package still is. Tests, docs, build output, `public`, `static`, `vendor` and migrations do not count |
+| 400 places that fill `req.user`, `g.user` and the like, or one of them that cannot be followed | Every such name is doubted in that language |
+| A `current_user` of over 2,000 characters, over 200 of them | No Ruby route reads as signed in |
+| Statement reader: 64 KB of text, 40 levels, 4,000 statements, names over 600 characters | The check does not count |
+| JavaScript helpers: 12 per handler, 32 KB each | A helper past that is not trusted for its name |
+| Lists: 200 names or 64 arguments in Ruby, 400 class settings, 32 dependencies or 40 star imports in Python, 40 calls in a Go middleware, 16 route files per pattern or a condition over 2,000 characters in PHP, 20 values per constant in C#, 200 lookups by owner in one Java handler, 500 imports in Rust | No route of that language reads as signed in |
+| Go middleware: 64 per router, 16 KB each, 64 KB per function; FastAPI hooks over 16 KB; Spring's `ignoring()` over 50 places; C# files with over 256 `#if` | The check does not count |
+| Mounts and router graphs (8 levels and a fixed number of steps) | The route is listed under "Not assessed" |
+| 500 routes or 128 KB in the summary | The rest is listed under "Not assessed"; the local code checks still read it |
+| The owner check in JavaScript: 64 KB, 400 statements | "Not known" |
+| The local code checks: 256 KB per handler, 3 helpers deep, 8 helper bodies, a time limit for `scan` | The route is listed under "Not assessed" |
+
 A POST route that is the way in itself (sign in, sign up, forgot password) is not reported as unprotected.
 
 Also tested:

@@ -706,7 +706,7 @@ What goes in: exactly what the terminal shows for that run, nothing hidden and n
 finding with its fix steps, file and line; for `scan`, the Confirmed findings (the terminal shows the others as counts).
 No file contents, code, secrets, proof-of-concept or captured evidence go into any export. Exports also carry, as
 labels, where each result came from (`origin`: local check, offline public check or brain), the repo id below and, for
-proven results, the proof's sha256 digest. Routes listed as "Not assessed" are not exported. `scan --sarif` and
+proven results, the proof's sha256 digest. Routes listed as "Not assessed" are never exported as findings; SARIF alone carries them as notes of the run and as two counts. `scan --sarif` and
 `scan --format sarif` write the same code-scanning run, so use one (`--format sarif` supersedes `--sarif`); giving both is
 refused.
 
