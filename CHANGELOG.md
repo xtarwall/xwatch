@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- ARM: nested property names are read without regard to case, and classic Front Door reports a missing WAF policy when any endpoint is unprotected, not only when all are.
+
 ## 0.2.15 (2 January 2027)
 
 - With your own OpenAI key and no model named, XWatch now uses `gpt-6-luna`. OpenAI shut down the earlier default,
