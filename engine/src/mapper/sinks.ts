@@ -2177,7 +2177,7 @@ function classTargetOnce(f: HelperFile, ix: HelperIndex, lang: SinkLang, name: s
   let ctor: HelperDef | undefined, base: string | null | undefined; // undefined: no base; null: a base that cannot be followed
   let baseNs: string | undefined;
   /** XW39 (0.2.10 item 5): a PHP base written qualified (`\\Exception`, `\\Vendor\\Base`, `Sub\\Base`): resolved by the
-   *  file's link (libBase) as written, never taken for a class of this file */
+   *  file's linker as written, never taken for a class of this file by its short name */
   let phpQ: string | undefined;
   let pyNew: HelperDef | undefined, pyPost: HelperDef | undefined;
   const afterName = cls.afterName;
@@ -2233,17 +2233,17 @@ function classTargetOnce(f: HelperFile, ix: HelperIndex, lang: SinkLang, name: s
   } else return "inert"; // Go has no classes; Ruby `Foo.new(..)` is not a call to `Foo(`
   const fromBase = (): HelperDef | "inert" | null => {
     if (base === undefined) return "inert"; // no constructor of its own and no base: nothing runs but field set-up
-    if (base === null || (base === name && baseNs === undefined)) return null;
+    if (base === null || (base === name && baseNs === undefined && phpQ === undefined)) return null;
     // the base's constructor runs: a class of this file is read here; XW37 (item 18) a base from another file is read
     // there, through this file's own link (an import, a required / included file); a base the link names as a library
     // or built-in (`extends Error`) runs library code (not followed, like a library call); a base that cannot be read: null
-    if (phpQ !== undefined) return f.libBase?.(phpQ) ? "inert" : null;
+    if (phpQ !== undefined && f.libBase?.(phpQ)) return "inert";
     const bci = classIndex(f, lang);
-    if (baseNs === undefined && (bci.classes.has(base) || bci.types.has(base) || bci.values.has(base) || !f.link)) return classTarget(f, ix, lang, base, depth + 1);
-    const ln = f.link?.(base, baseNs, lang === "php" ? "class" : undefined);
+    if (phpQ === undefined && baseNs === undefined && (bci.classes.has(base) || bci.types.has(base) || bci.values.has(base) || !f.link)) return classTarget(f, ix, lang, base, depth + 1);
+    const ln = f.link?.(phpQ ?? base, baseNs, lang === "php" ? "class" : undefined);
     // XW37B (review item 1): a base no project link names runs library code only when it is known to be library code
     // (a built-in, an *Error / *Exception, a library import); otherwise it cannot be read (null: listed)
-    if (ln === undefined) return f.libBase?.(base, baseNs) ? "inert" : null;
+    if (ln === undefined) return f.libBase?.(phpQ ?? base, baseNs) ? "inert" : null;
     if (typeof ln === "string" || !ln.length) return null;
     // W12C-2 (REVIEW-XW-PR47 HIGH, AUTO-SEC-W12C 4): a base link with several targets (an autoload `files` entry declaring
     // the short name in another namespace, a PSR-4 file beside a required one) follows EVERY target's constructor: the first
