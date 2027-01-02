@@ -5,7 +5,7 @@
  * The checks read with the null-aware field / fieldCI: an explicit null (ARM JSON null, Bicep `null`) is unset.
  */
 import { Ctx, secretInMap, secretInPairs } from "./ctx.ts";
-import { Budget, DepthExceeded, MAX_DEPTH, adminPortIn, field, fieldCI, get, getCI, isAnySource, isTrue, items, jsonLineOf, portRange, str, strs, type Value } from "./model.ts";
+import { Budget, DepthExceeded, MAX_DEPTH, adminPortIn, fieldCI, get, getCI, isAnySource, isTrue, items, jsonLineOf, portRange, str, strs, type Value } from "./model.ts";
 
 export interface ArmResource { type: string; name: string; props: Value | undefined; line: number; body: Value }
 
@@ -80,25 +80,25 @@ export function checkArm(resources: ArmResource[], ctx: Ctx): void {
         if ((str(fieldCI(p, "state")) ?? "").toLowerCase() === "disabled") ctx.hit("XW-IAC-UNENCRYPTED-DATA", r.line, name, "transparent data encryption disabled");
         break;
       case "microsoft.network/applicationgateways": {
-        const tier = (str(field(fieldCI(p, "sku"), "tier")) ?? "").toLowerCase();
+        const tier = (str(fieldCI(fieldCI(p, "sku"), "tier")) ?? "").toLowerCase();
         const hasWaf = tier.startsWith("waf") || !!fieldCI(p, "webApplicationFirewallConfiguration") || !!fieldCI(p, "firewallPolicy");
-        const isPublic = items(fieldCI(p, "frontendIPConfigurations")).some((f) => !!field(fieldCI(f, "properties"), "publicIPAddress"));
+        const isPublic = items(fieldCI(p, "frontendIPConfigurations")).some((f) => !!fieldCI(fieldCI(f, "properties"), "publicIPAddress"));
         if (isPublic && !hasWaf) ctx.hit("XW-IAC-PUBLIC-ENTRY-NO-WAF", r.line, name, "application gateway");
         break;
       }
       case "microsoft.cdn/profiles": {
-        const sku = (str(field(fieldCI(r.body, "sku"), "name")) ?? "").toLowerCase();
+        const sku = (str(fieldCI(fieldCI(r.body, "sku"), "name")) ?? "").toLowerCase();
         if (FRONT_DOOR_SKUS.has(sku) && !types.has("microsoft.cdn/profiles/securitypolicies")) ctx.hit("XW-IAC-PUBLIC-ENTRY-NO-WAF", r.line, name, "Front Door with no security policy");
         break;
       }
       case "microsoft.network/frontdoors": {
         const eps = items(fieldCI(p, "frontendEndpoints"));
-        if (eps.length && eps.every((e) => !field(fieldCI(e, "properties"), "webApplicationFirewallPolicyLink"))) ctx.hit("XW-IAC-PUBLIC-ENTRY-NO-WAF", r.line, name, "Front Door with no WAF policy link");
+        if (eps.some((e) => !fieldCI(fieldCI(e, "properties"), "webApplicationFirewallPolicyLink"))) ctx.hit("XW-IAC-PUBLIC-ENTRY-NO-WAF", r.line, name, "Front Door with no WAF policy link");
         break;
       }
       case "microsoft.web/sites": {
-        const l = secretInPairs(field(fieldCI(p, "siteConfig"), "appSettings"));
-        if (l) ctx.hit("XW-IAC-PLAIN-SECRET", lineIn(field(fieldCI(p, "siteConfig"), "appSettings"), r, l), name, `in ${r.type}.siteConfig.appSettings`);
+        const l = secretInPairs(fieldCI(fieldCI(p, "siteConfig"), "appSettings"));
+        if (l) ctx.hit("XW-IAC-PLAIN-SECRET", lineIn(fieldCI(fieldCI(p, "siteConfig"), "appSettings"), r, l), name, `in ${r.type}.siteConfig.appSettings`);
         break;
       }
       case "microsoft.web/sites/config": {
@@ -108,7 +108,7 @@ export function checkArm(resources: ArmResource[], ctx: Ctx): void {
         break;
       }
       case "microsoft.app/containerapps":
-        for (const c of items(field(fieldCI(p, "template"), "containers"))) {
+        for (const c of items(fieldCI(fieldCI(p, "template"), "containers"))) {
           const l = secretInPairs(fieldCI(c, "env"));
           if (l) { ctx.hit("XW-IAC-PLAIN-SECRET", lineIn(fieldCI(c, "env"), r, l), name, `in ${r.type}.template.containers.env`); break; }
         }
