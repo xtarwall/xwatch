@@ -105,7 +105,7 @@ function attrsBefore(pf: PhpFile, idx: number): Span[] {
   let k = idx;
   for (let guard = 0; guard < 30; guard++) {
     while (k > 0 && /\s/.test(m[k - 1])) k--;
-    const mod = /(?:^|[^\w$])(public|protected|private|static|final|abstract|readonly)$/.exec(m.slice(Math.max(0, k - 12), k));
+    const mod = /(?:^|[^\w$])(public|protected|private|static|final|abstract|readonly)$/i.exec(m.slice(Math.max(0, k - 12), k));
     if (mod) { k -= mod[1].length; continue; }
     if (m[k - 1] === "]" && pf.attrEnd.has(k)) { const s = pf.attrEnd.get(k)!; out.unshift({ start: s, end: k }); k = s; continue; }
     break;
