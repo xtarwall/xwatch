@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `xwatch defend` keeps the snippet in JavaScript for an existing `middleware.js`, `proxy.js` or `.mjs` file, even when the project has a `tsconfig.json`.
+
 ## 0.2.15 (2 January 2027)
 
 - With your own OpenAI key and no model named, XWatch now uses `gpt-6-luna`. OpenAI shut down the earlier default,

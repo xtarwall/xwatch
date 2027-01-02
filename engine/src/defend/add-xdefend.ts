@@ -330,7 +330,7 @@ export function planXdefend(files: RepoFile[], map: MapResult): XdefendPlan {
         placement = `Create {file} (Next.js ${app.frameworkMajor >= 16 ? "16+ calls this file proxy" : "runs this middleware before every matched request"}) with the code below.`;
       }
       entry = entry ?? { file: file!, line: 1, name: nextFn, text: "", cjs: false, ts: usesTs };
-      entry.ts = usesTs;
+      entry.ts = existing ? existing.path.endsWith(".ts") : usesTs;
       break;
     }
     default: break;
