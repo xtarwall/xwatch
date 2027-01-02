@@ -15,7 +15,7 @@
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { git, within, MAX_PATH_LEN, type ResolvedRepo } from "../mcp/repo.ts";
+import { git, rootRelOf, within, MAX_PATH_LEN, type ResolvedRepo } from "../mcp/repo.ts";
 import type { LocalFinding, Sev } from "../export/model.ts";
 
 export type SurfaceKind = "model_call" | "agent_tool" | "retrieval";
@@ -162,7 +162,7 @@ export async function scanAiSurface(repo: ResolvedRepo): Promise<AiSurfaceReport
   const r: AiSurfaceReport = { filesRead: 0, entries: [], findings: [], notUnderstood: [] };
   try {
     const out = await git(repo.top, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
-    const rootRel = repo.root === repo.top ? "" : repo.root.slice(repo.top.length + 1) + "/";
+    const rootRel = rootRelOf(repo);
     const paths = out.split("\0").filter((p) => p !== "" && p.length <= MAX_PATH_LEN && !/[\u0000-\u001f\u007f]/.test(p) && p.startsWith(rootRel) && CODE.test(p) && !DENY.test(p)).sort();
     const top = await realpath(repo.top);
     let total = 0;

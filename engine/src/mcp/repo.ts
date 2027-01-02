@@ -207,6 +207,13 @@ export async function resolveRepo(repoPath: unknown, allowedRoots: string[] = []
   return { root, top };
 }
 
+/** Scan root relative to the git work tree top, always using POSIX '/' separators ("" or "sub/dir/"). */
+export function rootRelOf(repo: ResolvedRepo, relFn: (from: string, to: string) => string = relative, pathSep: string = sep): string {
+  if (repo.root === repo.top) return "";
+  const rel = relFn(repo.top, repo.root).split(pathSep).join("/");
+  return rel === "" ? "" : rel + "/";
+}
+
 /** Check a caller-supplied repo-relative path stays in the root after resolving symlinks.
  *  Returns the top-relative form (git's form) or throws a RepoRefusal. */
 export async function containPath(repo: ResolvedRepo, p: unknown): Promise<string> {

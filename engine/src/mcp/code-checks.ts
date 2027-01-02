@@ -18,7 +18,7 @@
  * "Not read" is only what the reader SAYS it skipped. A changed test file, README, manifest or deleted file is not a
  * code file the checks wanted, so it never makes a run incomplete.
  */
-import type { ChangeSet, ResolvedRepo } from "./repo.ts";
+import { rootRelOf, type ChangeSet, type ResolvedRepo } from "./repo.ts";
 import { readRepoFiles, CODE_EXT, type SkippedFile } from "../mapper/files.ts";
 import { mapFiles, type LocalCheckHit, type LocalSkip, type MapResult } from "../mapper/map.ts";
 import { fileSinkKinds, jsClientSide, sinkLangOf } from "../mapper/sinks.ts";
@@ -72,7 +72,7 @@ export interface CodeReport {
   rootRel: string;
 }
 
-const rootRelOf = (repo: ResolvedRepo) => (repo.root === repo.top ? "" : repo.root.slice(repo.top.length + 1) + "/");
+// rootRelOf is imported from ./repo.ts so subdirectory prefixes always use '/' (even on Windows)
 
 /** Pure core: the report from a change (top-relative paths), the reader's skips and the map. Tests call it directly. */
 export function codeReportFrom(

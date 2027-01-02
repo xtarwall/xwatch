@@ -14,7 +14,7 @@
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { basename, dirname, join, posix } from "node:path";
-import { git, within, MAX_PATH_LEN, type ResolvedRepo } from "../mcp/repo.ts";
+import { git, rootRelOf, within, MAX_PATH_LEN, type ResolvedRepo } from "../mcp/repo.ts";
 import { Ctx } from "./ctx.ts";
 import { checkCfn, looksLikeCfn } from "./cfn.ts";
 import { armNormalize, armResources, checkArm, looksLikeArm } from "./arm.ts";
@@ -144,7 +144,7 @@ export function headLooksIac(path: string, head: string): boolean {
 export async function scanIac(repo: ResolvedRepo): Promise<IacReport> {
   await loadYamlLib();
   const out = await git(repo.top, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
-  const rootRel = repo.root === repo.top ? "" : repo.root.slice(repo.top.length + 1) + "/";
+  const rootRel = rootRelOf(repo);
   const listed = out.split("\0")
     .filter((p) => p !== "" && p.length <= MAX_PATH_LEN && !/[\u0000-\u001f\u007f]/.test(p) && p.startsWith(rootRel))
     .map((p) => p.slice(rootRel.length));

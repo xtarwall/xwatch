@@ -11,7 +11,7 @@
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { join, sep } from "node:path";
-import { git, within, MAX_PATH_LEN } from "../mcp/repo.ts";
+import { git, rootRelOf, within, MAX_PATH_LEN } from "../mcp/repo.ts";
 import type { ResolvedRepo } from "../mcp/repo.ts";
 import { MAX_ASIDE_BYTES, aside } from "./aside.ts";
 import { composerVendorRoots, hasVendorSegment, inVendorRoots } from "./vendor.ts";
@@ -146,7 +146,7 @@ export async function readRepoFiles(repo: ResolvedRepo, opts: ReadOptions = {}):
   const out = await git(repo.top, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
   const listed = out.split("\0").filter((s) => s !== "");
   const listTruncated = listed.length > MAX_FILES_LISTED;
-  const rootRel = repo.root === repo.top ? "" : repo.root.slice(repo.top.length + 1) + "/";
+  const rootRel = rootRelOf(repo);
   const files: RepoFile[] = [];
   const skipped: SkippedFile[] = [];
   // W12C-2: Composer's vendor roots (vendor.ts) from every listed composer.json inside the scan root
