@@ -46,13 +46,14 @@ export function bearer(h: string | undefined): string | null {
   return m ? m[1] : null;
 }
 
-async function tokenFileAuth(path: string): Promise<Authenticator> {
+async function tokenFileAuth(path: string, platform: NodeJS.Platform = process.platform): Promise<Authenticator> {
   if (!isAbsolute(path)) throw new A2aConfigError("DH_A2A_TOKEN_SHA256_FILE must be an absolute path");
   let raw: string;
   try {
     const st = await stat(path);
     if (!st.isFile()) throw new Error("not a file");
-    if ((st.mode & 0o022) !== 0) throw new A2aConfigError("DH_A2A_TOKEN_SHA256_FILE must not be group- or world-writable");
+    // Windows derives st.mode from the read-only attribute alone (0o666 for normal writable files), so skip POSIX mode bits there.
+    if (platform !== "win32" && (st.mode & 0o022) !== 0) throw new A2aConfigError("DH_A2A_TOKEN_SHA256_FILE must not be group- or world-writable");
     raw = await readFile(path, "utf8");
   } catch (e) {
     if (e instanceof A2aConfigError) throw e;
@@ -109,11 +110,11 @@ export async function capabilityAuth(o: { keyring: CapabilityKeyring; records: (
 }
 
 /** Build the authenticator from env. Throws A2aConfigError when none (or both) is configured. */
-export async function loadAuth(env: Record<string, string | undefined>, w: { orgId: string; applicationId: string; target?: string }): Promise<{ auth: Authenticator; mode: "token-file" | "capability" }> {
+export async function loadAuth(env: Record<string, string | undefined>, w: { orgId: string; applicationId: string; target?: string }, seam: { platform?: NodeJS.Platform } = {}): Promise<{ auth: Authenticator; mode: "token-file" | "capability" }> {
   const file = env.DH_A2A_TOKEN_SHA256_FILE?.trim();
   const keys = env.DH_A2A_CAP_KEYS?.trim();
   if (file && keys) throw new A2aConfigError("set DH_A2A_TOKEN_SHA256_FILE or DH_A2A_CAP_KEYS, not both");
-  if (file) return { auth: await tokenFileAuth(file), mode: "token-file" };
+  if (file) return { auth: await tokenFileAuth(file, seam.platform), mode: "token-file" };
   if (keys) {
     const keyring = await keyringFromBinding(keys);
     if (!keyring.signingKid) throw new A2aConfigError("DH_A2A_CAP_KEYS is not a valid keyring (JSON array of 1-2 base64url secrets, >= 32 bytes)");
