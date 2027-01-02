@@ -1122,8 +1122,13 @@ export function makeLinker(paths: ReadonlySet<string>, textOf: (p: string) => st
       // `\App\run_ping($h)`) is bound under its last name (the follower asks for that name), resolved as PHP does: a
       // leading `\` is global, a first segment the file `use`s is that namespace, `namespace\X` and any other name are
       // relative to the file's own namespace
-      for (const m of masked.matchAll(/(?<![\w$\\>:])(?:([nN][eE][wW])[ \t\r\n]+)?(\\?[A-Za-z_]\w*(?:\\[A-Za-z_]\w*)+)[ \t\r\n]*(\(|::)/g)) {
+      // Qualified parents keep their full lookup name, so a bare alias cannot stand for another parent.
+      for (const pattern of [
+        /(?<![\w$\\>:])(?:([nN][eE][wW])[ \t\r\n]+)?(\\?[A-Za-z_]\w*(?:\\[A-Za-z_]\w*)+)[ \t\r\n]*(\(|::)/g,
+        /\b(extends)[ \t\r\n]+(\\[A-Za-z_]\w*(?:\\[A-Za-z_]\w*)*|[A-Za-z_]\w*(?:\\[A-Za-z_]\w*)+)(?![\w\\])/gi,
+      ]) for (const m of masked.matchAll(pattern)) {
         const n = m[2];
+        const isBase = m[1]?.toLowerCase() === "extends";
         let fq: string;
         if (n.startsWith("\\")) fq = n.slice(1);
         else {
@@ -1135,14 +1140,15 @@ export function makeLinker(paths: ReadonlySet<string>, textOf: (p: string) => st
           const u = nsKw ? L.phpFileNs : L.phpUsesExact.has(h) ? L.phpUses.get(h.toLowerCase()) : undefined;
           // W12C (list 55): it marks the short name (phpCaseOnly: its own reading is kept, the call is listed too when it
           // carries input), never "unresolved" in place of the pool
-          if (u === undefined && !nsKw && L.phpUses.has(h.toLowerCase())) { const ck = `${m[1] || m[3] === "::" ? "class" : ""}\0${n.slice(n.lastIndexOf("\\") + 1)}`; L.phpCaseOnly.add(ck); L.phpCaseHead.add(ck); continue; }
+          if (u === undefined && !nsKw && L.phpUses.has(h.toLowerCase())) { const ck = `${m[1] || m[3] === "::" ? "class" : ""}\0${isBase ? n : n.slice(n.lastIndexOf("\\") + 1)}`; L.phpCaseOnly.add(ck); L.phpCaseHead.add(ck); continue; }
           // W11G-4 (AUTO-SEC 12-15): a file of several namespaces is listed whole by phpAuto (each call's section is not
           // tracked): nothing is bound here (no per-namespace expansion to charge)
-          if (L.phpNsAll.length > 1) { const mp = m[1] || m[3] === "::" ? L.phpCls : L.phpFn, sn = n.slice(n.lastIndexOf("\\") + 1); if (!mp.has(sn)) mp.set(sn, [n]); continue; } // AUTO-SEC 19: the short name once
+          if (L.phpNsAll.length > 1) { const mp = m[1] || m[3] === "::" ? L.phpCls : L.phpFn, sn = isBase ? n : n.slice(n.lastIndexOf("\\") + 1); if (!mp.has(sn)) mp.set(sn, [n]); continue; } // AUTO-SEC 19: the lookup name once
           fq = u !== undefined ? [u, ...rest].filter(Boolean).join("\\") : L.phpFileNs ? `${L.phpFileNs}\\${n}` : n;
         }
-        if (!fq.includes("\\") || phpLib(fq)) continue;
-        bindPhp(m[1] || m[3] === "::" ? L.phpCls : L.phpFn, fq.slice(fq.lastIndexOf("\\") + 1), fq);
+        if ((!isBase && !fq.includes("\\")) || phpLib(fq)) continue;
+        // A qualified parent must not borrow a bare `use` alias with the same short name.
+        bindPhp(m[1] || m[3] === "::" ? L.phpCls : L.phpFn, isBase ? n : fq.slice(fq.lastIndexOf("\\") + 1), fq);
       }
     } else if (lang === "dotnet") {
       // XW37 (item 27): `using static App.Net;` puts Net's members in scope like a wildcard; a project type named before
@@ -1496,7 +1502,7 @@ export function makeLinker(paths: ReadonlySet<string>, textOf: (p: string) => st
         // no longer hides `new Pinger` of the file's namespace), and the require'd / included pool (below, always: F2's
         // global `new Pinger` next to `\Other\Pinger::run()`). Qualified targets are added, never used in its place
         const list: { fq: string; strict: boolean }[] = (fqs ?? []).map((fq) => ({ fq, strict: true }));
-        if (kind === "class" && l.phpFileNs && !l.phpUsesExact.has(name) && !l.phpOwnClasses.has(name)) {
+        if (kind === "class" && !name.includes("\\") && l.phpFileNs && !l.phpUsesExact.has(name) && !l.phpOwnClasses.has(name)) {
           const fq = `${l.phpFileNs}\\${name}`;
           if (!list.some((c) => c.fq === fq)) list.push({ fq, strict: false });
         }

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- PHP: a namespace-qualified parent class is followed through Composer when reading its constructor, including namespace aliases and parents with the same short name as the child. Missing parents remain listed as unread.
+
 ## 0.2.15 (2 January 2027)
 
 - With your own OpenAI key and no model named, XWatch now uses `gpt-6-luna`. OpenAI shut down the earlier default,
