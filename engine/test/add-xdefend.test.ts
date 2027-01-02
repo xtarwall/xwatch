@@ -153,6 +153,42 @@ test("Next.js 16: proxy.ts; an existing middleware file is extended, never dupli
   assert.match(p.placement, /already exists: do not create a second one/);
 });
 
+for (const [version, name] of [["^15.0.0", "middleware"], ["^16.0.0", "proxy"]]) {
+  for (const base of ["", "src/"]) for (const extension of ["js", "mjs", "ts"]) {
+    test(`Next.js ${version}: existing ${base}${name}.${extension} determines the snippet syntax`, () => {
+      const file = `${base}${name}.${extension}`;
+      const p = plan([
+        pkg({ next: version!, react: "^19.0.0" }),
+        { path: "tsconfig.json", text: "{}" },
+        { path: file, text: `export function ${name}(request) {}\n` },
+      ]);
+      assert.equal(p.target, "next");
+      assert.equal(p.file, file);
+      assert.equal(p.createFile, false);
+      assert.match(p.placement, /already exists: do not create a second one/);
+      if (extension === "ts") {
+        assert.match(p.code, /type NextRequest/);
+        assert.match(p.code, /request: NextRequest/);
+      } else {
+        assert.doesNotMatch(p.code, /type NextRequest|request: NextRequest/);
+        execFileSync(process.execPath, ["--check", "--input-type=module"], { input: p.code, stdio: ["pipe", "pipe", "pipe"] });
+      }
+      assertObserve(p); assertRealApi(p);
+    });
+  }
+}
+
+test("Next.js: new files still follow the project's TypeScript setting", () => {
+  for (const usesTs of [false, true]) {
+    const files = [pkg({ next: "^16.0.0", react: "^19.0.0" })];
+    if (usesTs) files.push({ path: "tsconfig.json", text: "{}" });
+    const p = plan(files);
+    assert.equal(p.file, `proxy.${usesTs ? "ts" : "js"}`);
+    assert.equal(p.createFile, true);
+    assert.equal(p.code.includes("request: NextRequest"), usesTs);
+  }
+});
+
 test("Cloudflare Worker and node:http: documented setups, wrapper around the existing handler", () => {
   const w = plan([pkg({}), { path: "wrangler.toml", text: 'name = "w"\nmain = "src/worker.js"\n' }, { path: "src/worker.js", text: "export default {\n  async fetch(request) { return new Response('hi'); },\n};\n" }]);
   assert.equal(w.target, "workers"); assert.equal(w.support, "documented"); assert.equal(w.file, "src/worker.js");
