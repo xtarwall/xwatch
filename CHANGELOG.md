@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- PHP: Symfony route attributes are read before uppercase or mixed-case declaration modifiers, including `PUBLIC`, `FINAL` and `READONLY`.
+
 ## 0.2.15 (2 January 2027)
 
 - With your own OpenAI key and no model named, XWatch now uses `gpt-6-luna`. OpenAI shut down the earlier default,
