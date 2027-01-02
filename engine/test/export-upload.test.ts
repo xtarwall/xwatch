@@ -456,3 +456,23 @@ test("close-out: Not assessed files are compared in the stored form (whitespace,
     } finally { await m.close(); }
   }
 });
+
+test("Google SCC close-out sets closeNote when pagination hits MAX_PAGES", async () => {
+  const src = "organizations/1/sources/2";
+  const list = fromLocal(findings(1), { repoId: REPO });
+  let listCalls = 0;
+  const m = await mock((s) => {
+    if (s.method === "PATCH") return { body: {} };
+    if (s.method === "GET" && s.url.startsWith(`/v1/${src}/findings?`)) {
+      listCalls++;
+      return { body: { listFindingsResults: [], nextPageToken: `p${listCalls}` } };
+    }
+    return { status: 404, body: {} };
+  });
+  try {
+    const a: ExportArgs = { formats: ["scc"], out: "/tmp/o", onlyProven: false, scc: { source: src }, upload: ["scc"] };
+    const rs = await uploadExports(list, a, { repoId: REPO, run: "check", now: NOW, close: OPEN }, { env: { GOOGLE_OAUTH_ACCESS_TOKEN: "tok" }, endpoints: { scc: m.url } });
+    assert.equal(listCalls, 200);
+    assert.equal(rs[0]!.closeNote, "more than 200000 open findings: only the first pages were closed");
+  } finally { await m.close(); }
+});

@@ -55,7 +55,7 @@ export interface UploadDeps extends CredDeps {
 
 export interface UploadResult { target: UploadTarget; imported: number; failed: { id: string; why: string }[]; closed: number; closeNote?: string }
 
-const HUB_PAGE = 100, MAX_PAGES = 200;
+const HUB_PAGE = 100, SCC_PAGE = 1000, MAX_PAGES = 200;
 const clean = (s: unknown, n = 200) => String(s ?? "").slice(0, n).replace(/[^\x20-\x7e]/g, "?");
 
 /** Security Hub's host for a partition; undefined = not verified, so the upload is refused. */
@@ -214,7 +214,7 @@ async function toScc(all: readonly ExportFinding[], a: ExportArgs, o: UploadOpti
   let page: string | undefined, pages = 0;
   const vanished: string[] = [];
   do {
-    const q = new URLSearchParams({ filter, pageSize: "1000", ...(page ? { pageToken: page } : {}) });
+    const q = new URLSearchParams({ filter, pageSize: String(SCC_PAGE), ...(page ? { pageToken: page } : {}) });
     const res = await call(f, `${base}/v1/${scc.source}/findings?${q}`, { method: "GET", headers }, "SCC findings.list") as { listFindingsResults?: { finding?: Record<string, unknown> }[]; nextPageToken?: string };
     for (const x of res.listFindingsResults ?? []) {
       const fd = x.finding ?? {};
@@ -227,6 +227,7 @@ async function toScc(all: readonly ExportFinding[], a: ExportArgs, o: UploadOpti
     }
     page = res.nextPageToken || undefined;
   } while (page && ++pages < MAX_PAGES);
+  if (page) r.closeNote = `more than ${SCC_PAGE * MAX_PAGES} open findings: only the first pages were closed`;
   for (const name of vanished) {
     try { await call(f, `${base}/v1/${name}:setState`, { method: "POST", headers, body: JSON.stringify({ state: "INACTIVE", startTime: o.now.toISOString() }) }, "SCC setState"); r.closed++; }
     catch (e) { r.failed.push({ id: name.slice(prefix.length), why: `close: ${clean(e instanceof Error ? e.message : e)}` }); }
